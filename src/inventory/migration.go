@@ -13,6 +13,7 @@ import (
 	"github.com/cloudreve/Cloudreve/v4/ent/group"
 	"github.com/cloudreve/Cloudreve/v4/ent/node"
 	"github.com/cloudreve/Cloudreve/v4/ent/oauthclient"
+	"github.com/cloudreve/Cloudreve/v4/ent/schema"
 	"github.com/cloudreve/Cloudreve/v4/ent/setting"
 	"github.com/cloudreve/Cloudreve/v4/ent/storagepolicy"
 	"github.com/cloudreve/Cloudreve/v4/inventory/debug"
@@ -26,7 +27,9 @@ import (
 
 // needMigration exams if required schema version is satisfied.
 func needMigration(client *ent.Client, ctx context.Context, requiredDbVersion string) bool {
-	c, _ := client.Setting.Query().Where(setting.NameEQ(DBVersionPrefix + requiredDbVersion)).Count(ctx)
+	c, _ := client.Setting.Query().
+		Where(setting.NameEQ(DBVersionPrefix + requiredDbVersion)).
+		Count(schema.SkipSoftDelete(ctx))
 	return c == 0
 }
 
@@ -37,7 +40,9 @@ func migrate(l logging.Logger, client *ent.Client, ctx context.Context, kv cache
 		return fmt.Errorf("Failed creating schema resources: %w", err)
 	}
 
-	migrateDefaultSettings(l, client, ctx, kv)
+	if err := migrateDefaultSettings(l, client, ctx, kv); err != nil {
+		return fmt.Errorf("failed to migrate default settings: %w", err)
+	}
 
 	if err := migrateDefaultStoragePolicy(l, client, ctx); err != nil {
 		return fmt.Errorf("failed migrating default storage policy: %w", err)
@@ -55,41 +60,30 @@ func migrate(l logging.Logger, client *ent.Client, ctx context.Context, kv cache
 		return fmt.Errorf("failed applying schema patches: %w", err)
 	}
 
-	client.Setting.Create().SetName(DBVersionPrefix + requiredDbVersion).SetValue("installed").Save(ctx)
+	// Record the version mark through the same idempotent helper: a
+	// soft-deleted mark still occupies the unique index on settings.name.
+	if _, err := ensureSettingRows(ctx, client, l, map[string]string{
+		DBVersionPrefix + requiredDbVersion: "installed",
+	}, false); err != nil {
+		return fmt.Errorf("failed to record database version: %w", err)
+	}
 	return nil
 }
 
-func migrateDefaultSettings(l logging.Logger, client *ent.Client, ctx context.Context, kv cache.Driver) {
+func migrateDefaultSettings(l logging.Logger, client *ent.Client, ctx context.Context, kv cache.Driver) error {
 	// clean kv cache
 	if err := kv.DeleteAll(); err != nil {
 		l.Warning("Failed to remove all KV entries while schema migration: %s", err)
 	}
 
-	// List existing settings into a map
-	existingSettings := make(map[string]struct{})
-	settings, err := client.Setting.Query().All(ctx)
-	if err != nil {
-		l.Warning("Failed to query existing settings: %s", err)
-	}
-
-	for _, s := range settings {
-		existingSettings[s.Name] = struct{}{}
-	}
-
 	l.Info("Insert default settings...")
-	for k, v := range DefaultSettings {
-		if _, ok := existingSettings[k]; ok {
-			l.Debug("Skip inserting setting %s, already exists.", k)
-			continue
-		}
-
-		if override, ok := os.LookupEnv(EnvDefaultOverwritePrefix + k); ok {
-			l.Info("Override default setting %q with env value %q", k, override)
-			v = override
-		}
-
-		client.Setting.Create().SetName(k).SetValue(v).SaveX(ctx)
+	changed, err := ensureSettingRows(ctx, client, l, DefaultSettings, true)
+	if err != nil {
+		return err
 	}
+
+	l.Info("Inserted or revived %d default setting(s).", changed)
+	return nil
 }
 
 func migrateDefaultStoragePolicy(l logging.Logger, client *ent.Client, ctx context.Context) error {
@@ -620,7 +614,11 @@ var patches = []Patch{
 }
 
 func applyPatches(l logging.Logger, client *ent.Client, ctx context.Context, requiredDbVersion string) error {
-	allVersionMarks, err := client.Setting.Query().Where(setting.NameHasPrefix(DBVersionPrefix)).All(ctx)
+	// Include soft-deleted marks: they still occupy the unique index on
+	// settings.name and the migration they record did run.
+	allVersionMarks, err := client.Setting.Query().
+		Where(setting.NameHasPrefix(DBVersionPrefix)).
+		All(schema.SkipSoftDelete(ctx))
 	if err != nil {
 		return err
 	}

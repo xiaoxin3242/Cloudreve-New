@@ -11,6 +11,7 @@ import (
 	"entgo.io/ent/dialect/sql"
 	"github.com/cloudreve/Cloudreve/v4/ent"
 	_ "github.com/cloudreve/Cloudreve/v4/ent/runtime"
+	"github.com/cloudreve/Cloudreve/v4/ent/schema"
 	"github.com/cloudreve/Cloudreve/v4/inventory/debug"
 	"github.com/cloudreve/Cloudreve/v4/pkg/cache"
 	"github.com/cloudreve/Cloudreve/v4/pkg/conf"
@@ -91,37 +92,17 @@ func InitializeDBClient(l logging.Logger,
 }
 
 // EnsureDefaultSettings inserts settings introduced by additive features into
-// existing installations. Existing values are never overwritten.
+// existing installations. Live values are never overwritten; soft-deleted rows
+// are revived with the default value.
 func EnsureDefaultSettings(ctx context.Context, client *ent.Client, kv cache.Driver, l logging.Logger) error {
-	existing, err := client.Setting.Query().All(ctx)
+	changed, err := ensureSettingRows(ctx, client, l, DefaultSettings, true)
 	if err != nil {
-		return fmt.Errorf("failed to query existing settings: %w", err)
+		return err
 	}
 
-	present := make(map[string]struct{}, len(existing))
-	for _, row := range existing {
-		present[row.Name] = struct{}{}
-	}
-
-	inserted := 0
-	for name, value := range DefaultSettings {
-		if _, ok := present[name]; ok {
-			continue
-		}
-
-		if override, ok := os.LookupEnv(EnvDefaultOverwritePrefix + name); ok {
-			value = override
-		}
-
-		if _, err := client.Setting.Create().SetName(name).SetValue(value).Save(ctx); err != nil {
-			return fmt.Errorf("failed to insert default setting %q: %w", name, err)
-		}
-		inserted++
-	}
-
-	if inserted > 0 {
+	if changed > 0 {
 		if l != nil {
-			l.Info("Inserted %d missing default setting(s).", inserted)
+			l.Info("Inserted or revived %d default setting(s).", changed)
 		}
 		// Only drop cached setting values; wiping the whole KV store would also
 		// discard session and one-time ticket entries.
@@ -131,6 +112,70 @@ func EnsureDefaultSettings(ctx context.Context, client *ent.Client, kv cache.Dri
 	}
 
 	return nil
+}
+
+// ensureSettingRows makes sure every setting in defaults exists. Live rows are
+// never overwritten, while soft-deleted rows are revived with the default
+// value: the unique index on settings.name also covers soft-deleted rows, so a
+// plain INSERT for such a name fails with a constraint error. Failures on a
+// single entry never abort the whole batch.
+func ensureSettingRows(ctx context.Context, client *ent.Client, l logging.Logger, defaults map[string]string, applyEnvOverride bool) (int, error) {
+	// Include soft-deleted rows in the existence check, otherwise they are
+	// invisible here and the INSERT below trips the unique index.
+	skipCtx := schema.SkipSoftDelete(ctx)
+	existing, err := client.Setting.Query().All(skipCtx)
+	if err != nil {
+		return 0, fmt.Errorf("failed to query existing settings: %w", err)
+	}
+
+	present := make(map[string]*ent.Setting, len(existing))
+	for _, row := range existing {
+		present[row.Name] = row
+	}
+
+	changed := 0
+	for name, value := range defaults {
+		if applyEnvOverride {
+			if override, ok := os.LookupEnv(EnvDefaultOverwritePrefix + name); ok {
+				value = override
+			}
+		}
+
+		if row, ok := present[name]; ok {
+			if row.DeletedAt == nil {
+				continue
+			}
+
+			// Reuse the soft-deleted row instead of inserting a duplicate name.
+			if _, err := client.Setting.UpdateOneID(row.ID).
+				SetValue(value).
+				ClearDeletedAt().
+				Save(skipCtx); err != nil {
+				return changed, fmt.Errorf("failed to revive setting %q: %w", name, err)
+			}
+
+			if l != nil {
+				l.Info("Revived soft-deleted default setting %q.", name)
+			}
+			changed++
+			continue
+		}
+
+		if _, err := client.Setting.Create().SetName(name).SetValue(value).Save(ctx); err != nil {
+			// A stale snapshot or a concurrent writer must not abort the
+			// remaining defaults; skip this row and keep going.
+			if ent.IsConstraintError(err) {
+				if l != nil {
+					l.Warning("Skip inserting setting %q, it already exists: %s", name, err)
+				}
+				continue
+			}
+			return changed, fmt.Errorf("failed to insert default setting %q: %w", name, err)
+		}
+		changed++
+	}
+
+	return changed, nil
 }
 
 // NewRawEntClient returns a new ent.Client without additional configurations.
