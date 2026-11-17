@@ -118,17 +118,18 @@ func (f *DBFS) GetEntity(ctx context.Context, entityID int) (fs.Entity, error) {
 		return fs.NewEmptyEntity(f.user), nil
 	}
 
-	files, _, err := f.fileClient.GetEntitiesByIDs(ctx, []int{entityID}, 0)
+	// The creator relation is loaded so callers enforcing per-owner rules
+	// (for example the real-name download guard) can resolve the owner.
+	ctx = context.WithValue(ctx, inventory.LoadEntityUser{}, true)
+	entity, err := f.fileClient.GetEntityByID(ctx, entityID)
 	if err != nil {
+		if ent.IsNotFound(err) {
+			return nil, fs.ErrEntityNotExist
+		}
 		return nil, fmt.Errorf("failed to get entity: %w", err)
 	}
 
-	if len(files) == 0 {
-		return nil, fs.ErrEntityNotExist
-	}
-
-	return fs.NewEntity(files[0]), nil
-
+	return fs.NewEntity(entity), nil
 }
 
 func (f *DBFS) List(ctx context.Context, path *fs.URI, opts ...fs.Option) (fs.File, *fs.ListFileResult, error) {

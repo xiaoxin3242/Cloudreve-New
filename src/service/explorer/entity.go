@@ -44,7 +44,9 @@ func (s *EntityDownloadService) Serve(c *gin.Context) error {
 	entity := entitySource.Entity()
 	ownerID := 0
 	if entity != nil {
-		ownerID = entity.OwnerID()
+		if creator := entity.CreatedBy(); creator != nil {
+			ownerID = creator.ID
+		}
 	}
 	if err := realname.EnsureDownloadPermission(c, dep, user, ownerID); err != nil {
 		if entity == nil || !realname.LegacyFileAllowedForOwner(c, dep, ownerID, entity.CreatedAt()) {
