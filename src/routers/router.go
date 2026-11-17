@@ -1030,6 +1030,12 @@ func initMasterRouter(dep dependency.Dep) *gin.Engine {
 					controllers.FromUri[vasvc.PaymentCallbackService](vasvc.PaymentCallbackParamCtx{}),
 					controllers.PaymentCallback,
 				)
+				// 易支付 posts nothing: it GETs the notify URL and expects the
+				// literal body "success" (see PaymentCallbackEpay).
+				payment.GET("callback_epay/:trade_no",
+					controllers.FromUri[vasvc.PaymentCallbackEpayService](vasvc.PaymentCallbackEpayParamCtx{}),
+					controllers.PaymentCallbackEpay,
+				)
 			}
 		}
 

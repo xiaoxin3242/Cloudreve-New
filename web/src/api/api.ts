@@ -2469,10 +2469,10 @@ export function deleteArchiveJob(id: string): ThunkResponse<void> {
   };
 }
 
-export function cleanupAuditLogs(args: CleanupEventsService): ThunkResponse<void> {
+export function cleanupAuditLogs(args: CleanupEventsService): ThunkResponse<{ deleted: number }> {
   return async (dispatch, _getState) => {
     return await dispatch(
-      send(
+      send<{ deleted: number }>(
         "/admin/event/cleanup",
         { method: "POST", data: args },
         {

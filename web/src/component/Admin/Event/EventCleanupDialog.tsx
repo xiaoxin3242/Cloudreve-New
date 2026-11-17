@@ -4,6 +4,7 @@ import { AdapterDayjs } from "@mui/x-date-pickers/AdapterDayjs";
 import dayjs from "dayjs";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
+import { useSnackbar } from "notistack";
 import { cleanupAuditLogs } from "../../../api/api";
 import { CleanupEventsService } from "../../../api/dashboard";
 import { useAppDispatch } from "../../../redux/hooks";
@@ -20,6 +21,7 @@ export interface EventCleanupDialogProps {
 const EventCleanupDialog = ({ open, onClose, onComplete }: EventCleanupDialogProps) => {
   const { t } = useTranslation("dashboard");
   const dispatch = useAppDispatch();
+  const { enqueueSnackbar } = useSnackbar();
   const [notAfter, setNotAfter] = useState<dayjs.Dayjs | null>(null);
   const [categories, setCategories] = useState<number[]>([]);
   const [loading, setLoading] = useState(false);
@@ -39,7 +41,8 @@ const EventCleanupDialog = ({ open, onClose, onComplete }: EventCleanupDialogPro
         not_after: notAfter.toISOString(),
         categories: categories.length > 0 ? categories : undefined,
       };
-      await dispatch(cleanupAuditLogs(args));
+      const res = await dispatch(cleanupAuditLogs(args));
+      enqueueSnackbar(t("event.cleanupResult", { num: res?.deleted ?? 0 }), { variant: "success" });
       onComplete?.();
       onClose();
     } finally {

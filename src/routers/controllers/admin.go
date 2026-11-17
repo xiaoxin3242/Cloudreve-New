@@ -226,11 +226,12 @@ func AdminArchiveEventDelete(c *gin.Context) {
 // AdminCleanupEvents deletes audit logs in a date range.
 func AdminCleanupEvents(c *gin.Context) {
 	service := ParametersFromContext[*admin.CleanupEventsService](c, admin.CleanupEventsParamCtx{})
-	if err := service.Cleanup(c); err != nil {
+	deleted, err := service.Cleanup(c)
+	if err != nil {
 		c.JSON(200, serializer.Err(c, err))
 		return
 	}
-	c.JSON(200, serializer.Response{})
+	c.JSON(200, serializer.Response{Code: 0, Data: map[string]int{"deleted": deleted}})
 }
 
 // AdminBatchDeleteEvents deletes audit logs by id.

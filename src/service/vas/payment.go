@@ -35,6 +35,7 @@ const (
 	paymentProviderAlipay  = "alipay"
 	paymentProviderWeixin  = "weixin"
 	paymentProviderCustom  = "custom"
+	paymentProviderEpay    = "epay"
 	paymentHTTPTimeout     = 20 * time.Second
 	maxPaymentResponseSize = 2 << 20
 )
@@ -75,6 +76,8 @@ func paymentAdapterFor(provider setting.PaymentProviderConfig) (paymentAdapter, 
 		return alipayPaymentAdapter{}, nil
 	case paymentProviderWeixin:
 		return weixinPaymentAdapter{}, nil
+	case paymentProviderEpay:
+		return epayPaymentAdapter{}, nil
 	default:
 		return nil, fmt.Errorf("unsupported payment provider type %q", provider.Type)
 	}

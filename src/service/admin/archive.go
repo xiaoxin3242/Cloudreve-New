@@ -325,17 +325,19 @@ func (s *ArchiveEventDeleteService) Delete(c *gin.Context) error {
 	return nil
 }
 
-// Cleanup deletes audit logs in the given range.
-func (s *CleanupEventsService) Cleanup(c *gin.Context) error {
+// Cleanup deletes audit logs in the given range and reports how many rows were
+// removed, so the caller can tell "nothing matched" apart from "nothing happened".
+func (s *CleanupEventsService) Cleanup(c *gin.Context) (int, error) {
 	dep := dependency.FromContext(c)
 	notAfter, err := time.Parse(time.RFC3339, s.NotAfter)
 	if err != nil {
-		return serializer.NewError(serializer.CodeParamErr, "Invalid not_after time", err)
+		return 0, serializer.NewError(serializer.CodeParamErr, "Invalid not_after time", err)
 	}
-	if _, err := dep.AuditLogClient().DeleteByRange(c, nil, &notAfter, s.Categories); err != nil {
-		return serializer.NewError(serializer.CodeDBError, "Failed to cleanup audit logs", err)
+	deleted, err := dep.AuditLogClient().DeleteByRange(c, nil, &notAfter, s.Categories)
+	if err != nil {
+		return 0, serializer.NewError(serializer.CodeDBError, "Failed to cleanup audit logs", err)
 	}
-	return nil
+	return deleted, nil
 }
 
 // BatchDelete deletes audit logs by id.

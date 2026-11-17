@@ -5,7 +5,10 @@ import {
   Card,
   CardContent,
   Chip,
+  CircularProgress,
+  Container,
   Divider,
+  Grid2,
   MenuItem,
   Stack,
   TextField,
@@ -26,6 +29,9 @@ import { ProductType } from "../../../api/dashboard.ts";
 import { useAppDispatch, useAppSelector } from "../../../redux/hooks.ts";
 import { formatPrice } from "../../../util/index.ts";
 import PurchaseDialog from "../Shop/PurchaseDialog.tsx";
+import ShieldLock from "../../Icons/ShieldLock.tsx";
+import PageContainer from "../PageContainer.tsx";
+import PageHeader from "../PageHeader.tsx";
 
 const methodKeys: Record<string, string> = {
   face: "realname.methodFace",
@@ -158,7 +164,7 @@ const Realname = () => {
       }
       setError(t("realname.noUrl"));
     } catch (e) {
-      setError(e instanceof Error ? e.message : t("realname.submitFailed"));
+      setError(e instanceof Error && e.message ? e.message : t("realname.submitFailed"));
     } finally {
       setSubmitting(false);
     }
@@ -175,23 +181,31 @@ const Realname = () => {
         window.location.href = resp.url;
       }
     } catch (e) {
-      setError(e instanceof Error ? e.message : t("realname.resumeFailed"));
+      setError(e instanceof Error && e.message ? e.message : t("realname.resumeFailed"));
     }
   };
 
   if (loading) {
     return (
-      <Box sx={{ p: 3 }}>
-        <Typography>{t("realname.loading")}</Typography>
-      </Box>
+      <PageContainer>
+        <Container maxWidth="md">
+          <PageHeader title={t("realname.title")} />
+          <Box sx={{ py: 10, display: "flex", justifyContent: "center" }}>
+            <CircularProgress size={28} />
+          </Box>
+        </Container>
+      </PageContainer>
     );
   }
 
   if (config && !config.enabled) {
     return (
-      <Box sx={{ p: 3 }}>
-        <Alert severity="info">{t("realname.disabled")}</Alert>
-      </Box>
+      <PageContainer>
+        <Container maxWidth="md">
+          <PageHeader title={t("realname.title")} />
+          <Alert severity="info">{t("realname.disabled")}</Alert>
+        </Container>
+      </PageContainer>
     );
   }
 
@@ -199,55 +213,92 @@ const Realname = () => {
   const verified = current?.status === "verified";
 
   return (
-    <Box sx={{ p: { xs: 2, md: 4 }, maxWidth: 760, mx: "auto" }}>
-      <Typography variant="h5" fontWeight={600} gutterBottom>
-        {t("realname.title")}
-      </Typography>
-      {config?.notice && (
-        <Alert severity="info" sx={{ mb: 2 }}>
-          {config.notice}
-        </Alert>
-      )}
+    <PageContainer>
+      <Container maxWidth="md">
+        <PageHeader title={t("realname.title")} />
+        <Stack spacing={2.5}>
+          {config?.notice && <Alert severity="info">{config.notice}</Alert>}
 
       {current && (
-        <Card sx={{ mb: 2 }}>
+        <Card variant="outlined">
           <CardContent>
-            <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap">
-              <Typography variant="subtitle1">{t("realname.statusLabel")}</Typography>
-              <Chip
-                size="small"
-                label={t(statusKeys[current.status ?? ""] ?? current.status ?? "")}
-                color={statusColors[current.status ?? ""] ?? "default"}
-              />
-              {current.method && (
-                <Chip size="small" variant="outlined" label={t(methodKeys[current.method ?? ""] ?? current.method ?? "")} />
-              )}
+            <Stack direction="row" spacing={2} alignItems="flex-start">
+              <Box
+                sx={{
+                  width: 44,
+                  height: 44,
+                  flexShrink: 0,
+                  borderRadius: 2,
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  bgcolor: "action.hover",
+                  color: "text.secondary",
+                }}
+              >
+                <ShieldLock />
+              </Box>
+              <Box sx={{ flexGrow: 1, minWidth: 0 }}>
+                <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap">
+                  <Typography variant="subtitle2" color="text.secondary">
+                    {t("realname.statusTitle")}
+                  </Typography>
+                  <Chip
+                    size="small"
+                    label={t(statusKeys[current.status ?? ""] ?? current.status ?? "")}
+                    color={statusColors[current.status ?? ""] ?? "default"}
+                  />
+                  {current.method && (
+                    <Chip
+                      size="small"
+                      variant="outlined"
+                      label={t(methodKeys[current.method ?? ""] ?? current.method ?? "")}
+                    />
+                  )}
+                </Stack>
+
+                {current.status === "verified" && (
+                  <Grid2 container spacing={2} sx={{ mt: 1.5 }}>
+                    {current.real_name_mask && (
+                      <Grid2 size={{ xs: 12, sm: 6 }}>
+                        <Typography variant="caption" color="text.secondary">
+                          {t("realname.name")}
+                        </Typography>
+                        <Typography variant="body2">{current.real_name_mask}</Typography>
+                      </Grid2>
+                    )}
+                    {current.id_card_mask && (
+                      <Grid2 size={{ xs: 12, sm: 6 }}>
+                        <Typography variant="caption" color="text.secondary">
+                          {t("realname.idcard")}
+                        </Typography>
+                        <Typography variant="body2">{current.id_card_mask}</Typography>
+                      </Grid2>
+                    )}
+                    {current.verified_at && (
+                      <Grid2 size={{ xs: 12, sm: 6 }}>
+                        <Typography variant="body2">
+                          {t("realname.verifiedAt", { time: new Date(current.verified_at).toLocaleString() })}
+                        </Typography>
+                      </Grid2>
+                    )}
+                    {current.expires_at && (
+                      <Grid2 size={{ xs: 12, sm: 6 }}>
+                        <Typography variant="body2">
+                          {t("realname.expiresAt", { date: new Date(current.expires_at).toLocaleDateString() })}
+                        </Typography>
+                      </Grid2>
+                    )}
+                  </Grid2>
+                )}
+
+                {current.fail_reason && current.status !== "verified" && (
+                  <Alert severity="error" sx={{ mt: 1.5 }}>
+                    {current.fail_reason}
+                  </Alert>
+                )}
+              </Box>
             </Stack>
-            {current.status === "verified" && (
-              <Stack spacing={0.5} sx={{ mt: 1.5 }}>
-                {current.real_name_mask && (
-                  <Typography variant="body2">{t("realname.name")}: {current.real_name_mask}</Typography>
-                )}
-                {current.id_card_mask && (
-                  <Typography variant="body2">{t("realname.idcard")}: {current.id_card_mask}</Typography>
-                )}
-                {current.verified_at && (
-                  <Typography variant="body2">
-                    {t("realname.verifiedAt", { time: new Date(current.verified_at).toLocaleString() })}
-                  </Typography>
-                )}
-                {current.expires_at && (
-                  <Typography variant="body2">
-                    {t("realname.expiresAt", { date: new Date(current.expires_at).toLocaleDateString() })}
-                  </Typography>
-                )}
-              </Stack>
-            )}
-            {current.fail_reason && current.status !== "verified" && (
-              <Typography variant="body2" color="error" sx={{ mt: 1 }}>
-                {current.fail_reason}
-              </Typography>
-            )}
           </CardContent>
         </Card>
       )}
@@ -258,8 +309,8 @@ const Realname = () => {
 
       {config?.template && (
         <Card>
-          <CardContent>
-            <Typography variant="subtitle1" fontWeight={600}>
+          <CardContent sx={{ p: { xs: 2, sm: 3 } }}>
+            <Typography variant="h6" fontWeight={600}>
               {config.template.name}
             </Typography>
             {config.template.description && (
@@ -267,76 +318,114 @@ const Realname = () => {
                 {config.template.description}
               </Typography>
             )}
-            <Divider sx={{ my: 1.5 }} />
+
             {!config.template.enabled && (
-              <Alert severity="warning" sx={{ mb: 1.5 }}>
+              <Alert severity="warning" sx={{ mt: 2 }}>
                 {t("realname.templateDisabled")}
               </Alert>
             )}
-            <Stack spacing={0.5}>
-              <Typography variant="body2">
-                {t("realname.fee")}
-                {config.template.price === 0
-                  ? t("realname.free")
-                  : config.template.price_unit === "payment"
-                    ? formatPrice(
-                        paymentSetting?.currency_mark ?? "¥",
-                        config.template.price,
-                        paymentSetting?.currency_unit ?? 100,
-                      )
-                    : `${config.template.price} ${t(priceUnitKeys[config.template.price_unit] ?? config.template.price_unit)}`}
-              </Typography>
-              <Typography variant="body2">{t("realname.freeLeft", { count: config.free_remaining })}</Typography>
-              {config.template.valid_months > 0 && (
-                <Typography variant="body2">
-                    {t("realname.validity", { count: config.template.valid_months })}
+
+            <Box
+              sx={{
+                mt: 2,
+                p: 2,
+                borderRadius: 1,
+                bgcolor: "action.hover",
+                display: "grid",
+                gap: 2,
+                gridTemplateColumns: { xs: "1fr", sm: "repeat(3, 1fr)" },
+              }}
+            >
+              <Box>
+                <Typography variant="caption" color="text.secondary">
+                  {t("realname.feeLabel")}
+                </Typography>
+                <Typography variant="body1" fontWeight={600}>
+                  {config.template.price === 0
+                    ? t("realname.free")
+                    : config.template.price_unit === "payment"
+                      ? formatPrice(
+                          paymentSetting?.currency_mark ?? "¥",
+                          config.template.price,
+                          paymentSetting?.currency_unit ?? 100,
+                        )
+                      : `${config.template.price} ${t(priceUnitKeys[config.template.price_unit] ?? config.template.price_unit)}`}
+                </Typography>
+              </Box>
+              {config.template.price > 0 && (
+                <Box>
+                  <Typography variant="caption" color="text.secondary">
+                    {t("realname.freeLabel")}
                   </Typography>
+                  <Typography variant="body1" fontWeight={600}>
+                    {config.free_remaining}
+                  </Typography>
+                </Box>
               )}
-            </Stack>
+              {config.template.valid_months > 0 && (
+                <Box>
+                  <Typography variant="caption" color="text.secondary">
+                    {t("realname.validityLabel")}
+                  </Typography>
+                  <Typography variant="body1" fontWeight={600}>
+                    {config.template.valid_months} {t("realname.monthsUnit")}
+                  </Typography>
+                </Box>
+              )}
+            </Box>
 
             {!verified && config.template.enabled && (
-              <Stack spacing={2} sx={{ mt: 2 }}>
-                <TextField
-                  label={t("realname.name")}
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  size="small"
-                  fullWidth
-                />
-                <TextField
-                  label={t("realname.idcard")}
-                  value={idcard}
-                  onChange={(e) => setIdcard(e.target.value)}
-                  size="small"
-                  fullWidth
-                />
-                <TextField
-                  select
-                  label={t("realname.method")}
-                  value={method}
-                  onChange={(e) => setMethod(e.target.value)}
-                  size="small"
-                  fullWidth
-                >
-                  {availableMethods.map((m) => (
-                    <MenuItem key={m} value={m}>
-                      {t(methodKeys[m] ?? m)}
-                    </MenuItem>
-                  ))}
-                </TextField>
-                {error && <Alert severity="error">{error}</Alert>}
-                <LoadingButton
-                  variant="contained"
-                  loading={submitting}
-                  onClick={onSubmit}
-                  disabled={!method}
-                >
-                  {t("realname.start")}
-                </LoadingButton>
-                <Typography variant="caption" color="text.secondary">
-                  {t("realname.hint")}
-                </Typography>
-              </Stack>
+              <>
+                <Divider sx={{ my: 2.5 }} />
+                <Stack spacing={2}>
+                  <Stack direction={{ xs: "column", sm: "row" }} spacing={2}>
+                    <TextField
+                      label={t("realname.name")}
+                      value={name}
+                      onChange={(e) => setName(e.target.value)}
+                      size="small"
+                      fullWidth
+                    />
+                    <TextField
+                      label={t("realname.idcard")}
+                      value={idcard}
+                      onChange={(e) => setIdcard(e.target.value)}
+                      size="small"
+                      fullWidth
+                    />
+                  </Stack>
+                  <TextField
+                    select
+                    label={t("realname.method")}
+                    value={method}
+                    onChange={(e) => setMethod(e.target.value)}
+                    size="small"
+                    fullWidth
+                  >
+                    {availableMethods.map((m) => (
+                      <MenuItem key={m} value={m}>
+                        {t(methodKeys[m] ?? m)}
+                      </MenuItem>
+                    ))}
+                  </TextField>
+                  {error && <Alert severity="error">{error}</Alert>}
+                  <Box>
+                    <LoadingButton
+                      variant="contained"
+                      size="large"
+                      loading={submitting}
+                      onClick={onSubmit}
+                      disabled={!method}
+                      sx={{ minWidth: 168 }}
+                    >
+                      {t("realname.start")}
+                    </LoadingButton>
+                  </Box>
+                  <Typography variant="caption" color="text.secondary">
+                    {t("realname.hint")}
+                  </Typography>
+                </Stack>
+              </>
             )}
 
             {verified && (
@@ -360,7 +449,9 @@ const Realname = () => {
           onPaymentCompleted={onPaymentCompleted}
         />
       ) : null}
-    </Box>
+        </Stack>
+      </Container>
+    </PageContainer>
   );
 };
 

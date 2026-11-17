@@ -1,6 +1,8 @@
 package controllers
 
 import (
+	"net/http"
+
 	"github.com/cloudreve/Cloudreve/v4/pkg/serializer"
 	"github.com/cloudreve/Cloudreve/v4/service/vas"
 	"github.com/gin-gonic/gin"
@@ -145,6 +147,18 @@ func PaymentCallback(c *gin.Context) {
 		return
 	}
 	c.JSON(200, serializer.Response{})
+}
+
+// PaymentCallbackEpay receives 易支付's asynchronous GET notification. The
+// gateway retries until the body is exactly "success", so this endpoint answers
+// with plain text instead of the JSON envelope used by the other providers.
+func PaymentCallbackEpay(c *gin.Context) {
+	service := ParametersFromContext[*vas.PaymentCallbackEpayService](c, vas.PaymentCallbackEpayParamCtx{})
+	if err := service.CallbackEpay(c); err != nil {
+		c.String(http.StatusOK, "fail")
+		return
+	}
+	c.String(http.StatusOK, "success")
 }
 
 // AdminListPayments lists all orders.

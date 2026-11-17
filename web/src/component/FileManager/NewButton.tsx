@@ -3,6 +3,7 @@ import Delete from "../Icons/Delete.tsx";
 import DeleteOutlined from "../Icons/DeleteOutlined.tsx";
 import { Button, IconButton, useMediaQuery, useTheme } from "@mui/material";
 import { useTranslation } from "react-i18next";
+import { useLocation } from "react-router-dom";
 import { useAppDispatch, useAppSelector } from "../../redux/hooks.ts";
 import { openNewContextMenu } from "../../redux/thunks/filemanager.ts";
 import { emptyTrash } from "../../redux/thunks/file.ts";
@@ -15,7 +16,13 @@ const NewButton = () => {
   const theme = useTheme();
   const isMobile = useMediaQuery(theme.breakpoints.down("sm"));
   const currentFs = useAppSelector((s) => s.fileManager[FileManagerIndex.main].current_fs);
-  const isTrash = currentFs === Filesystem.trash;
+  // Redux keeps the filesystem of the last visited directory, so after leaving
+  // the trash through a non-file page (shares, shop, realname, ...) current_fs
+  // still points at the trash and the "empty trash" button would stick around
+  // until a full reload. The trash state is only meaningful on the file page.
+  const location = useLocation();
+  const onFilePage = location.pathname === "/home" || location.pathname.startsWith("/home/");
+  const isTrash = onFilePage && currentFs === Filesystem.trash;
 
   if (isTrash) {
     if (isMobile) {

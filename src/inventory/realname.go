@@ -313,7 +313,7 @@ id_card_enc, id_card_mask, id_card_valid_to, token, provider_ref, order_id, fee,
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		now, now, v.UserID, v.TemplateID, v.Provider, v.Method, v.Status, v.RealNameEnc, v.RealNameMask,
 		v.IDCardEnc, v.IDCardMask, v.IDCardValidTo, nullIfEmpty(v.Token), v.ProviderRef, v.OrderID, v.Fee,
-		v.VerifiedAt, v.ExpiresAt, v.FailReason, v.Extra)
+		v.VerifiedAt, v.ExpiresAt, v.FailReason, nullIfEmpty(v.Extra))
 	if err != nil {
 		return nil, fmt.Errorf("failed to create realname verification: %w", err)
 	}
@@ -330,7 +330,8 @@ real_name_enc = ?, real_name_mask = ?, id_card_enc = ?, id_card_mask = ?, id_car
 token = ?, provider_ref = ?, order_id = ?, fee = ?, verified_at = ?, expires_at = ?, fail_reason = ?, extra = ?
 WHERE id = ? AND deleted_at IS NULL`,
 		time.Now(), v.Provider, v.Method, v.Status, v.RealNameEnc, v.RealNameMask, v.IDCardEnc, v.IDCardMask,
-		v.IDCardValidTo, nullIfEmpty(v.Token), v.ProviderRef, v.OrderID, v.Fee, v.VerifiedAt, v.ExpiresAt, v.FailReason, v.Extra, v.ID)
+		v.IDCardValidTo, nullIfEmpty(v.Token), v.ProviderRef, v.OrderID, v.Fee, v.VerifiedAt, v.ExpiresAt, v.FailReason,
+		nullIfEmpty(v.Extra), v.ID)
 
 	var res sql.Result
 	if err := c.client.Driver().Exec(ctx, query, args, &res); err != nil {

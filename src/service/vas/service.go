@@ -2,12 +2,14 @@ package vas
 
 import (
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
+	"math/big"
 	"strconv"
 	"strings"
 	"time"
@@ -752,7 +754,10 @@ func (s *CreatePaymentService) Create(c *gin.Context) (*PaymentResponse, error) 
 		if cfg.CreditPerUnit > math.MaxInt64/quantity {
 			return nil, serializer.NewError(serializer.CodeParamErr, "Quantity is too large", nil)
 		}
-		name = "Credits"
+		name = "积分充值"
+		if strings.HasPrefix(strings.ToLower(s.Language), "en") {
+			name = "Credit top-up"
+		}
 		priceOneUnit = cfg.CreditPerUnit
 		props = json.RawMessage(`{}`)
 		priceMark = cfg.CurrencySymbol
@@ -827,7 +832,7 @@ func (s *CreatePaymentService) Create(c *gin.Context) (*PaymentResponse, error) 
 		providerPtr = &providerID
 	}
 
-	tradeNo := strings.ReplaceAll(uuid.NewString(), "-", "")
+	tradeNo := generateTradeNo()
 	payment, err := dep.VASClient().CreatePayment(c, &inventory.PaymentCreateArgs{
 		TradeNo:        tradeNo,
 		ProductType:    productType,
@@ -1463,7 +1468,7 @@ func createPointPayment(c *gin.Context, dep dependency.Dep, user *ent.User, prod
 
 	totalPoints := pointsPrice * quantity
 	creator := user.ID
-	tradeNo := strings.ReplaceAll(uuid.NewString(), "-", "")
+	tradeNo := generateTradeNo()
 	payment, err := dep.VASClient().CreatePayment(c, &inventory.PaymentCreateArgs{
 		TradeNo:      tradeNo,
 		ProductType:  productType,
@@ -2151,4 +2156,18 @@ func validatePaymentConfirmation(payment *inventory.Payment,
 		return errors.New("Payment currency mismatch")
 	}
 	return nil
+}
+
+// generateTradeNo builds the merchant order number sent to payment gateways:
+// a 14-digit local timestamp followed by 12 random digits. The 26-character,
+// digits-only format stays unique, fits both Alipay (max 64) and WeChat Pay
+// (max 32) merchants' trade_no rules, and is far easier to read over the phone
+// than a raw UUID hex string.
+func generateTradeNo() string {
+	now := time.Now()
+	suffix := fmt.Sprintf("%012d", now.UnixNano()%1_000_000_000_000)
+	if n, err := rand.Int(rand.Reader, big.NewInt(1_000_000_000_000)); err == nil {
+		suffix = fmt.Sprintf("%012d", n.Int64())
+	}
+	return now.Format("20060102150405") + suffix
 }

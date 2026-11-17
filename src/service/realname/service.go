@@ -362,7 +362,7 @@ func Submit(c *gin.Context, req *SubmitRequest) (*SubmitResponse, error) {
 		if errors.Is(err, inventory.ErrRealnameTemplateNotFound) {
 			return nil, ErrTemplateDisabled
 		}
-		return nil, err
+		return nil, serializer.NewError(serializer.CodeDBError, "读取实名认证模板失败", err)
 	}
 	if !tpl.Enabled {
 		return nil, ErrTemplateDisabled
@@ -454,7 +454,7 @@ func Submit(c *gin.Context, req *SubmitRequest) (*SubmitResponse, error) {
 			}
 			created, err := client.CreateVerification(ctx, pending)
 			if err != nil {
-				return nil, err
+				return nil, serializer.NewError(serializer.CodeDBError, "创建实名认证记录失败，请稍后重试", err)
 			}
 			return &SubmitResponse{
 				RequirePayment: true,

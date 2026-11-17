@@ -7,6 +7,7 @@ import {
   Menu,
   MenuItem,
   Stack,
+  TextField,
   Typography,
 } from "@mui/material";
 import { bindMenu, bindTrigger, usePopupState } from "material-ui-popup-state/hooks";
@@ -18,7 +19,7 @@ import Delete from "../../../Icons/Delete";
 import SettingForm from "../../../Pages/Setting/SettingForm";
 import { NoMarginHelperText } from "../Settings";
 
-export type PaymentProviderType = "stripe" | "weixin" | "alipay" | "custom";
+export type PaymentProviderType = "stripe" | "weixin" | "alipay" | "custom" | "epay";
 
 export interface PaymentProviderConfig {
   id: string;
@@ -31,6 +32,7 @@ export interface PaymentProviderConfig {
   merchant_id?: string;
   certificate_serial?: string;
   api_private_key?: string;
+  config?: { pay_type?: string };
 }
 
 export interface PaymentProvidersProps {
@@ -38,7 +40,7 @@ export interface PaymentProvidersProps {
   onChange: (value: string) => void;
 }
 
-const providerTypes: PaymentProviderType[] = ["stripe", "weixin", "alipay", "custom"];
+const providerTypes: PaymentProviderType[] = ["stripe", "weixin", "alipay", "epay", "custom"];
 
 const newID = () => {
   if (typeof crypto !== "undefined" && "randomUUID" in crypto) {
@@ -106,6 +108,7 @@ const PaymentProviders = ({ value, onChange }: PaymentProvidersProps) => {
       weixin: t("settings.weixinProvider"),
       alipay: t("settings.alipayProvider"),
       custom: t("settings.customProvider"),
+      epay: t("settings.epayProvider"),
     }),
     [t],
   );
@@ -261,6 +264,56 @@ const PaymentProviders = ({ value, onChange }: PaymentProvidersProps) => {
                     fullWidth
                   />
                   <NoMarginHelperText>{t("vas.mcAPISecretDes")}</NoMarginHelperText>
+                </SettingForm>
+              </>
+            )}
+
+            {provider.type === "epay" && (
+              <>
+                <Alert severity="info">{t("vas.epayDes")}</Alert>
+                <SettingForm title={t("vas.epayGateway")} lgWidth={12}>
+                  <DenseFilledTextField
+                    value={provider.endpoint ?? ""}
+                    onChange={(e) => update(provider.id, { endpoint: e.target.value })}
+                    required
+                    fullWidth
+                  />
+                  <NoMarginHelperText>{t("vas.epayGatewayDes")}</NoMarginHelperText>
+                </SettingForm>
+                <SettingForm title={t("vas.epayPID")} lgWidth={12}>
+                  <DenseFilledTextField
+                    value={provider.app_id ?? ""}
+                    onChange={(e) => update(provider.id, { app_id: e.target.value })}
+                    required
+                    fullWidth
+                  />
+                  <NoMarginHelperText>{t("vas.epayPIDDes")}</NoMarginHelperText>
+                </SettingForm>
+                <SettingForm title={t("vas.epayKey")} lgWidth={12}>
+                  <DenseFilledTextField
+                    value={provider.secret_key ?? ""}
+                    onChange={(e) => update(provider.id, { secret_key: e.target.value })}
+                    required
+                    fullWidth
+                  />
+                  <NoMarginHelperText>{t("vas.epayKeyDes")}</NoMarginHelperText>
+                </SettingForm>
+                <SettingForm title={t("vas.epayChannel")} lgWidth={12}>
+                  <TextField
+                    select
+                    size="small"
+                    fullWidth
+                    value={provider.config?.pay_type ?? ""}
+                    onChange={(e) =>
+                      update(provider.id, { config: { ...provider.config, pay_type: e.target.value } })
+                    }
+                  >
+                    <MenuItem value="">{t("vas.epayChannelCashier")}</MenuItem>
+                    <MenuItem value="alipay">{t("vas.epayChannelAlipay")}</MenuItem>
+                    <MenuItem value="wxpay">{t("vas.epayChannelWxpay")}</MenuItem>
+                    <MenuItem value="qqpay">{t("vas.epayChannelQqpay")}</MenuItem>
+                  </TextField>
+                  <NoMarginHelperText>{t("vas.epayChannelDes")}</NoMarginHelperText>
                 </SettingForm>
               </>
             )}

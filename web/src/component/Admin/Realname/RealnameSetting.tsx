@@ -5,6 +5,7 @@ import {
   Button,
   Checkbox,
   Chip,
+  Container,
   Dialog,
   DialogActions,
   DialogContent,
@@ -15,14 +16,12 @@ import {
   MenuItem,
   Stack,
   Switch,
-  Tab,
   Table,
   TableBody,
   TableCell,
   TableContainer,
   TableHead,
   TableRow,
-  Tabs,
   TextField,
   Typography,
 } from "@mui/material";
@@ -43,6 +42,10 @@ import { useAppDispatch, useAppSelector } from "../../../redux/hooks.ts";
 import { formatPrice } from "../../../util/index.ts";
 import PageContainer from "../../Pages/PageContainer.tsx";
 import PageHeader from "../../Pages/PageHeader.tsx";
+import ResponsiveTabs from "../../Common/ResponsiveTabs.tsx";
+import { StyledTableContainerPaper } from "../../Common/StyledComponents.tsx";
+import TablePagination from "../Common/TablePagination.tsx";
+import { SavingFloat } from "../Settings/SettingWrapper.tsx";
 
 const methodNames: Record<string, string> = {
   face: "realname.methodFace",
@@ -89,6 +92,7 @@ const SettingTab = () => {
   const dispatch = useAppDispatch();
   const { t } = useTranslation("dashboard");
   const [values, setValues] = useState<Record<string, string>>({});
+  const [initialValues, setInitialValues] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState("");
@@ -98,7 +102,11 @@ const SettingTab = () => {
     setLoading(true);
     setLoadError(false);
     dispatch(getAdminRealnameSettings())
-      .then((resp) => setValues(resp?.values ?? {}))
+      .then((resp) => {
+        const loaded = resp?.values ?? {};
+        setValues(loaded);
+        setInitialValues(loaded);
+      })
       .catch(() => setLoadError(true))
       .finally(() => setLoading(false));
   };
@@ -109,11 +117,21 @@ const SettingTab = () => {
     setValues((prev) => ({ ...prev, [key]: value }));
   };
 
+  const dirty = JSON.stringify(values) !== JSON.stringify(initialValues);
+
+  const revert = () => {
+    setValues(initialValues);
+    setMessage("");
+  };
+
   const save = () => {
     setSaving(true);
     setMessage("");
     dispatch(saveAdminRealnameSettings(values))
-      .then(() => setMessage(t("realname.saved")))
+      .then(() => {
+        setInitialValues(values);
+        setMessage(t("realname.saved"));
+      })
       .catch((e) => setMessage(e instanceof Error ? e.message : t("realname.saveFailed")))
       .finally(() => setSaving(false));
   };
@@ -239,11 +257,7 @@ const SettingTab = () => {
         <MenuItem value="grace">{t("realname.legacyGrace")}</MenuItem>
       </TextField>
 
-      <Box>
-        <Button variant="contained" onClick={save} disabled={saving}>
-          {saving ? t("realname.saving") : t("realname.save")}
-        </Button>
-      </Box>
+      <SavingFloat in={dirty} submitting={saving} revert={revert} submit={save} />
     </Stack>
   );
 };
@@ -514,8 +528,8 @@ const TemplateTab = () => {
           {t("realname.newTemplate")}
         </Button>
       </Box>
-      <TableContainer>
-        <Table size="small">
+      <TableContainer component={StyledTableContainerPaper}>
+        <Table size="small" stickyHeader>
           <TableHead>
             <TableRow>
               <TableCell>{t("realname.colName")}</TableCell>
@@ -602,8 +616,7 @@ const RecordTab = () => {
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-
-  const pageSize = 20;
+  const [pageSize, setPageSize] = useState(20);
 
   const load = () => {
     dispatch(listRealnameVerifications({ page, page_size: pageSize, status: status || undefined }))
@@ -615,7 +628,7 @@ const RecordTab = () => {
       .catch(() => undefined);
   };
 
-  useEffect(load, [dispatch, page, status]);
+  useEffect(load, [dispatch, page, pageSize, status]);
 
   const act = (action: "verified" | "rejected" | "revoked" | "reset") => {
     if (!selected.length) return;
@@ -626,8 +639,6 @@ const RecordTab = () => {
       .catch((e) => setError(e instanceof Error ? e.message : t("realname.saveFailed")))
       .finally(() => setBusy(false));
   };
-
-  const totalPages = Math.max(1, Math.ceil(total / pageSize));
 
   return (
     <Stack spacing={2}>
@@ -676,8 +687,8 @@ const RecordTab = () => {
         </Button>
       </Stack>
 
-      <TableContainer>
-        <Table size="small">
+      <TableContainer component={StyledTableContainerPaper}>
+        <Table size="small" stickyHeader>
           <TableHead>
             <TableRow>
               <TableCell padding="checkbox">
@@ -724,17 +735,17 @@ const RecordTab = () => {
         </Table>
       </TableContainer>
 
-      <Stack direction="row" spacing={2} alignItems="center">
-        <Typography variant="body2">
-          {t("realname.pageInfo", { total, page, pages: totalPages })}
-        </Typography>
-        <Button size="small" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>
-          {t("realname.prev")}
-        </Button>
-        <Button size="small" disabled={page >= totalPages} onClick={() => setPage((p) => p + 1)}>
-          {t("realname.next")}
-        </Button>
-      </Stack>
+      <TablePagination
+        page={page}
+        totalItems={total}
+        rowsPerPage={pageSize}
+        rowsPerPageOptions={[10, 20, 50, 100]}
+        onRowsPerPageChange={(value) => {
+          setPage(1);
+          setPageSize(value);
+        }}
+        onChange={(_, value) => setPage(value)}
+      />
     </Stack>
   );
 };
@@ -743,21 +754,25 @@ const RealnameSetting = () => {
   const { t } = useTranslation("dashboard");
   const [tab, setTab] = useState(0);
   const tabs = useMemo(
-    () => [t("realname.tabSettings"), t("realname.tabTemplates"), t("realname.tabRecords")],
+    () => [
+      { label: t("realname.tabSettings"), value: 0 },
+      { label: t("realname.tabTemplates"), value: 1 },
+      { label: t("realname.tabRecords"), value: 2 },
+    ],
     [t],
   );
 
   return (
     <PageContainer>
-      <PageHeader title={t("realname.title")} />
-      <Tabs value={tab} onChange={(_, value) => setTab(value)} sx={{ mb: 3 }}>
-        {tabs.map((label) => (
-          <Tab key={label} label={label} />
-        ))}
-      </Tabs>
-      {tab === 0 && <SettingTab />}
-      {tab === 1 && <TemplateTab />}
-      {tab === 2 && <RecordTab />}
+      <Container maxWidth="xl">
+        <PageHeader title={t("realname.title")} />
+        <ResponsiveTabs value={tab} onChange={(_, value) => setTab(value)} tabs={tabs} />
+        <Box sx={{ mt: 3 }}>
+          {tab === 0 && <SettingTab />}
+          {tab === 1 && <TemplateTab />}
+          {tab === 2 && <RecordTab />}
+        </Box>
+      </Container>
     </PageContainer>
   );
 };

@@ -61,6 +61,8 @@ func (s *PaymentCallbackService) Callback(c *gin.Context) error {
 		result, err = parseAlipayCallback(provider, c.Request, payment)
 	case paymentProviderWeixin:
 		result, err = parseWeixinCallback(provider, c.Request.Header, body, payment)
+	case paymentProviderEpay:
+		result, err = parseEpayCallback(provider, c.Request, payment)
 	default:
 		err = errors.New("unsupported payment provider")
 	}
@@ -233,4 +235,71 @@ func decryptWeixinResource(apiV3Key, ciphertext, nonce, associatedData string) (
 		return nil, err
 	}
 	return aead.Open(nil, []byte(nonce), raw, []byte(associatedData))
+}
+
+// PaymentCallbackEpayService handles 易支付's unauthenticated GET notification.
+// The gateway retries until the response body is exactly "success", so the
+// controller answers with plain text rather than the JSON envelope used by the
+// other providers.
+type PaymentCallbackEpayService struct {
+	TradeNo string `uri:"trade_no" binding:"required"`
+}
+
+type PaymentCallbackEpayParamCtx struct{}
+
+// CallbackEpay verifies and settles an easypay notification. A nil error means
+// the notification was understood (already settled, not paid yet, or settled
+// now); the controller answers "success" either way so the gateway stops
+// retrying. Only a verification or persistence failure yields an error.
+func (s *PaymentCallbackEpayService) CallbackEpay(c *gin.Context) error {
+	dep := dependency.FromContext(c)
+	payment, err := dep.VASClient().GetPaymentByTradeNo(c, s.TradeNo)
+	if err != nil {
+		if errors.Is(err, inventory.ErrPaymentNotFound) {
+			return serializer.NewError(serializer.CodeNotFound, "Payment not found", err)
+		}
+		return serializer.NewError(serializer.CodeDBError, "Failed to get payment", err)
+	}
+	if payment.ProviderID == nil {
+		return serializer.NewError(serializer.CodeParamErr, "Payment has no provider", nil)
+	}
+
+	provider, err := findPaymentProvider(dep.SettingProvider().VAS(c).Payment, *payment.ProviderID)
+	if err != nil {
+		return serializer.NewError(serializer.CodeParamErr, err.Error(), err)
+	}
+	if strings.ToLower(provider.Type) != paymentProviderEpay {
+		return serializer.NewError(serializer.CodeParamErr, "Payment provider is not easypay", nil)
+	}
+
+	result, err := parseEpayCallback(provider, c.Request, payment)
+	if err != nil {
+		return serializer.NewError(serializer.CodeParamErr, "Invalid payment callback", err)
+	}
+	if result == nil || !result.Paid {
+		return nil
+	}
+
+	vasSetting := dep.SettingProvider().VAS(c)
+	currency := paymentCurrency(vasSetting.Payment, vasSetting.CurrencyCode)
+	if err := confirmPaymentPaid(c, dep, payment, result, currency); err != nil {
+		return err
+	}
+
+	claimed, err := dep.VASClient().MarkPaymentFulfilling(c, payment.ID)
+	if err != nil {
+		return serializer.NewError(serializer.CodeDBError, "Failed to claim payment", err)
+	}
+	if !claimed {
+		return nil
+	}
+	if err := fulfillPayment(c, payment); err != nil {
+		_ = dep.VASClient().UpdatePaymentStatus(c, payment.ID, PaymentStatusFulfillFailed)
+		return err
+	}
+	if err := dep.VASClient().UpdatePaymentStatus(c, payment.ID, PaymentStatusFulfilled); err != nil {
+		return serializer.NewError(serializer.CodeDBError, "Failed to update payment", err)
+	}
+	sendPaymentReceipt(c, dep, payment)
+	return nil
 }
