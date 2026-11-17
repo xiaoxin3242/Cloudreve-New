@@ -29,7 +29,7 @@ Cloudreve-New 是基于 [Cloudreve](https://github.com/cloudreve/Cloudreve) v4 �
 - **站点公告、默认分享快捷方式、邮件模板、默认置顶**等 Pro 设置项
 - 管理端页面布局、字段、图标与 Pro 对齐（**不含**授权/许可证销售相关页面）
 
-本分支（4.9.2）在此基础上新增：
+本分支（4.19.2）在此基础上新增：
 
 - **实名认证**：按用户组绑定的实名模板，8 项独立权限位（总开关、分享、分享下载、直链、
   上传、下载、WebDAV、远程下载），支持人脸 / 视频活体 / 活体人脸 / H5 权威源四种方式，
@@ -70,7 +70,7 @@ sha256sum -c checksums.txt --ignore-missing
 无需额外运行时依赖：
 
 ```bash
-tar -xzf cloudreve_4.19.1_linux_amd64.tar.gz
+tar -xzf cloudreve_4.19.2_linux_amd64.tar.gz
 chmod +x cloudreve
 ./cloudreve -c data/conf.ini server
 ```
@@ -124,7 +124,7 @@ python scripts/pack_assets.py
 # 3. 构建后端（静态资源会被 embed 进二进制）
 cd src
 CGO_ENABLED=0 go build -trimpath \
-  -ldflags "-s -w -X 'github.com/cloudreve/Cloudreve/v4/application/constants.BackendVersion=4.9.2'" \
+  -ldflags "-s -w -X 'github.com/cloudreve/Cloudreve/v4/application/constants.BackendVersion=4.19.2'" \
   -o ../release/cloudreve.exe .
 ```
 
