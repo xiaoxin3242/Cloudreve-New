@@ -74,7 +74,9 @@ changelog:
 
 release:
   github:
-    owner: Dark-CC
+    # Publish to the repository the workflow runs in, so forks (and the
+    # upstream repo) do not share a hard-coded release target.
+    owner: "{{ .Env.GITHUB_REPOSITORY_OWNER }}"
     name: Cloudreve-New
   draft: false
   prerelease: auto
@@ -122,7 +124,7 @@ release:
     docker run -d --name cloudreve \
       -p 5212:5212 -p 6888:6888 -p 6888:6888/udp \
       -v $(pwd)/data:/cloudreve/data \
-      ghcr.io/dark-cc/cloudreve-new:{{ .Version }}
+      ghcr.io/{{ .Env.GITHUB_REPOSITORY_OWNER }}/cloudreve-new:{{ .Version }}
     ```
 
     多架构镜像（`linux/amd64`、`linux/arm64`）由独立的 Docker 工作流构建，
@@ -130,16 +132,16 @@ release:
 
     ## 文档
 
-    - 构建说明：[docs/BUILD.md](https://github.com/Dark-CC/Cloudreve-New/blob/{{ .Tag }}/docs/BUILD.md)
-    - 部署说明：[docs/DEPLOY.md](https://github.com/Dark-CC/Cloudreve-New/blob/{{ .Tag }}/docs/DEPLOY.md)
-    - 功能清单：[docs/FEATURES.md](https://github.com/Dark-CC/Cloudreve-New/blob/{{ .Tag }}/docs/FEATURES.md)
+    - 构建说明：[docs/BUILD.md](https://github.com/{{ .Env.GITHUB_REPOSITORY_OWNER }}/Cloudreve-New/blob/{{ .Tag }}/docs/BUILD.md)
+    - 部署说明：[docs/DEPLOY.md](https://github.com/{{ .Env.GITHUB_REPOSITORY_OWNER }}/Cloudreve-New/blob/{{ .Tag }}/docs/DEPLOY.md)
+    - 功能清单：[docs/FEATURES.md](https://github.com/{{ .Env.GITHUB_REPOSITORY_OWNER }}/Cloudreve-New/blob/{{ .Tag }}/docs/FEATURES.md)
 
   footer: |
     ## 关于本项目
 
     - 基于 Cloudreve v4 社区版源码的非官方增强分支，与 Cloudreve 官方无任何关联。
     - 不包含、不分发、不反编译任何 Pro 版本的二进制、前端产物或授权逻辑。
-    - 遵循 GPL-3.0，对应源码：[{{ .Tag }}](https://github.com/Dark-CC/Cloudreve-New/tree/{{ .Tag }})
+    - 遵循 GPL-3.0，对应源码：[{{ .Tag }}](https://github.com/{{ .Env.GITHUB_REPOSITORY_OWNER }}/Cloudreve-New/tree/{{ .Tag }})
 
 # Docker images are built by .github/workflows/docker.yml so a release does not
 # fail when the registry is unavailable.
