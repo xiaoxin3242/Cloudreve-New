@@ -1,5 +1,6 @@
 import {
   Box,
+  Button,
   Paper,
   Stack,
   styled,
@@ -13,8 +14,10 @@ import {
   useMediaQuery,
   useTheme,
 } from "@mui/material";
+import { LocalMall } from "@mui/icons-material";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { useNavigate } from "react-router-dom";
 import { getStoragePacks } from "../../../api/api.ts";
 import { StoragePack } from "../../../api/dashboard.ts";
 import { Capacity, UserSettings } from "../../../api/user.ts";
@@ -161,15 +164,19 @@ export const CapacityBar = ({ capacity, forceRow }: { capacity?: Capacity; force
 const StorageSetting = ({ setting }: StorageSettingProps) => {
   const { t } = useTranslation();
   const dispatch = useAppDispatch();
+  const navigate = useNavigate();
   const capacity = useAppSelector((state) => state.fileManager[0].capacity);
+  const storageProducts = useAppSelector((state) => state.siteConfig.vas?.config?.storage_products);
   const [packs, setPacks] = useState<StoragePack[] | undefined>(setting.storage_packs);
 
   useEffect(() => {
     dispatch(updateUserCapacity(0));
     dispatch(loadSiteConfig("vas"));
-    dispatch(getStoragePacks()).then((res) => {
-      setPacks(res.packs ?? []);
-    });
+    dispatch(getStoragePacks())
+      .then((res) => {
+        setPacks(res.packs ?? []);
+      })
+      .catch(() => setPacks([]));
   }, [dispatch]);
 
   return (
@@ -177,6 +184,18 @@ const StorageSetting = ({ setting }: StorageSettingProps) => {
       <SettingForm title={t("vas.quota")}>
         <Box sx={{ mt: 1 }}>
           <CapacityBar capacity={capacity} />
+          {storageProducts && storageProducts.length > 0 && (
+            <Box sx={{ mt: 2 }}>
+              <Button
+                variant="contained"
+                disableElevation
+                startIcon={<LocalMall />}
+                onClick={() => navigate("/shop?tab=storage")}
+              >
+                {t("application:vas.buyStorage")}
+              </Button>
+            </Box>
+          )}
         </Box>
       </SettingForm>
       <SettingForm title={t("vas.validStorage")}>

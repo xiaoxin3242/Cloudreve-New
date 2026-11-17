@@ -90,6 +90,13 @@ type capabilityPreparer interface {
 	PrepareCapabilities(ctx context.Context, path *fs.URI) error
 }
 
+// capabilityRecorder is implemented by navigators that need to know which
+// capabilities the current operation requires. It lets a navigator separate
+// content downloads from plain browsing, which share the same traversal path.
+type capabilityRecorder interface {
+	RecordRequiredCapabilities(capabilities []NavigatorCapability)
+}
+
 func navigatorAllows(navigator Navigator, capability NavigatorCapability) bool {
 	if bypass, ok := navigator.(ownerBypassNavigator); ok {
 		return bypass.AllowNonOwnerOperation(capability)

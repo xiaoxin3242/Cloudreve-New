@@ -18,6 +18,7 @@ import OauthCallback from "./StoragePolicy/OauthCallback";
 import StoragePolicySetting from "./StoragePolicy/StoragePolicySetting";
 import TaskList from "./Task/TaskList";
 import UserSetting from "./User/UserSetting";
+import RealnameSetting from "./Realname/RealnameSetting";
 
 export {
   AbuseReportList,
@@ -40,4 +41,5 @@ export {
   StoragePolicySetting,
   TaskList,
   UserSetting,
+  RealnameSetting,
 };

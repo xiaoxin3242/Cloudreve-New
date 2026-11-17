@@ -17,6 +17,7 @@ import (
 	"github.com/cloudreve/Cloudreve/v4/pkg/filemanager/workflows"
 	"github.com/cloudreve/Cloudreve/v4/pkg/queue"
 	"github.com/cloudreve/Cloudreve/v4/pkg/serializer"
+	"github.com/cloudreve/Cloudreve/v4/service/realname"
 	"github.com/gin-gonic/gin"
 	"github.com/gofrs/uuid"
 	"github.com/samber/lo"
@@ -139,6 +140,10 @@ func (service *DownloadWorkflowService) CreateDownloadTask(c *gin.Context) ([]*T
 
 	if !user.Edges.Group.Permissions.Enabled(int(types.GroupPermissionRemoteDownload)) {
 		return nil, serializer.NewError(serializer.CodeGroupNotAllowed, "Group not allowed to download files", nil)
+	}
+
+	if err := realname.EnsurePermission(c, dep, user, types.GroupPermissionRealnameRemoteDownload); err != nil {
+		return nil, err
 	}
 
 	// Src must be set
@@ -291,6 +296,11 @@ func (service *ArchiveWorkflowService) CreateCompressTask(c *gin.Context) (*Task
 
 	if !user.Edges.Group.Permissions.Enabled(int(types.GroupPermissionArchiveTask)) {
 		return nil, serializer.NewError(serializer.CodeGroupNotAllowed, "Group not allowed to compress files", nil)
+	}
+
+	// Compressing files into an archive for download is a download operation.
+	if err := realname.EnsurePermission(c, dep, user, types.GroupPermissionRealnameDownload); err != nil {
+		return nil, err
 	}
 
 	dst, err := fs.NewUriFromString(service.Dst)

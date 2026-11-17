@@ -872,8 +872,8 @@ func (f *DBFS) createDefaultShareShortcuts(ctx context.Context, root *ent.File) 
 		name := share.Edges.File.Name
 		fileType := types.FileType(share.Edges.File.Type)
 		_, _, _, err = f.fileClient.CreateFile(ctx, root, &inventory.CreateFileParameters{
-			FileType: fileType,
-			Name:     name,
+			FileType:   fileType,
+			Name:       name,
 			IsSymbolic: true,
 			Metadata: map[string]string{
 				MetadataSharedRedirect: fs.NewShareUri(hashid.EncodeShareID(f.hasher, share.ID), ""),
@@ -938,6 +938,10 @@ func (f *DBFS) getNavigator(ctx context.Context, path *fs.URI, requiredCapabilit
 		if err := preparer.PrepareCapabilities(ctx, path); err != nil {
 			return nil, err
 		}
+	}
+
+	if recorder, ok := res.(capabilityRecorder); ok {
+		recorder.RecordRequiredCapabilities(requiredCapabilities)
 	}
 
 	// Check fs capabilities

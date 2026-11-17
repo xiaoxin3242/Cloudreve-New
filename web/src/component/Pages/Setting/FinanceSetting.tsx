@@ -68,6 +68,7 @@ const CreditChangeTable = () => {
           setTotal(res.pagination?.total_items ?? 0);
           setPage(nextPage);
         })
+        .catch(() => undefined)
         .finally(() => setLoading(false));
     },
     [dispatch],
@@ -145,6 +146,7 @@ const PaymentTable = () => {
           setTotal(res.pagination?.total_items ?? 0);
           setPage(nextPage);
         })
+        .catch(() => undefined)
         .finally(() => setLoading(false));
     },
     [dispatch],

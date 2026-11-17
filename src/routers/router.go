@@ -1047,14 +1047,43 @@ func initMasterRouter(dep dependency.Dep) *gin.Engine {
 			controllers.UserListGroupOptions,
 		)
 
+		// Real-name verification provider callbacks (no login required).
+		{
+			realnameCallback := v4.Group("realname")
+			realnameCallback.POST("callback/:provider", controllers.RealnameCallback)
+			realnameCallback.GET("return/:provider", controllers.RealnameReturn)
+		}
+
 		// 需要登录保护的
 		auth := v4.Group("")
 		auth.Use(middleware.LoginRequired())
 		{
+			// 实名认证（用户端）
+			realnameUser := auth.Group("realname")
+			{
+				realnameUser.GET("config", controllers.RealnameConfig)
+				realnameUser.GET("status", controllers.RealnameStatus)
+				realnameUser.POST("verify", controllers.RealnameSubmit)
+				realnameUser.GET("verify/:token", controllers.RealnameQuery)
+			}
+
 			// 管理
 			admin := auth.Group("admin", middleware.IsAdmin())
 			admin.Use(middleware.RequiredScopes(types.ScopeAdminRead))
 			{
+				// 实名认证管理
+				adminRealname := admin.Group("realname")
+				{
+					adminRealname.GET("settings", controllers.AdminRealnameSettings)
+					adminRealname.PATCH("settings", controllers.AdminRealnameSaveSettings)
+					adminRealname.GET("template", controllers.AdminRealnameTemplates)
+					adminRealname.POST("template", controllers.AdminRealnameSaveTemplate)
+					adminRealname.PATCH("template", controllers.AdminRealnameSaveTemplate)
+					adminRealname.DELETE("template/:id", controllers.AdminRealnameDeleteTemplate)
+					adminRealname.GET("list", controllers.AdminRealnameList)
+					adminRealname.POST("batch", controllers.AdminRealnameBatch)
+				}
+
 				admin.GET("summary",
 					controllers.FromQuery[adminsvc.SummaryService](adminsvc.SummaryParamCtx{}),
 					controllers.AdminSummary,

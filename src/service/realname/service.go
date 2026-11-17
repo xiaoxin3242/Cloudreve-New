@@ -1,0 +1,1035 @@
+package realname
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"net/url"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/cloudreve/Cloudreve/v4/application/constants"
+	"github.com/cloudreve/Cloudreve/v4/application/dependency"
+	"github.com/cloudreve/Cloudreve/v4/ent"
+	"github.com/cloudreve/Cloudreve/v4/ent/user"
+	"github.com/cloudreve/Cloudreve/v4/inventory"
+	realnamepkg "github.com/cloudreve/Cloudreve/v4/pkg/realname"
+	"github.com/cloudreve/Cloudreve/v4/pkg/serializer"
+	"github.com/gin-gonic/gin"
+)
+
+// Settings keys used by the real-name feature.
+const (
+	SettingEnabled          = "realname_enabled"
+	SettingEnabledAt        = "realname_enabled_at"
+	SettingEntryVisible     = "realname_entry_visible"
+	SettingProvider         = "realname_provider"
+	SettingEndpoint         = "realname_ojwyun_endpoint"
+	SettingKey              = "realname_ojwyun_key"
+	SettingKeyCode          = "realname_ojwyun_keycode"
+	SettingNotice           = "realname_notice"
+	SettingExpiryDays       = "realname_expiry_notify_days"
+	SettingNotifyEmail      = "realname_expiry_notify_email"
+	SettingNotifyLogin      = "realname_expiry_notify_login"
+	SettingLegacyPolicy     = "realname_legacy_file_policy"
+	SettingLegacyGrace      = "realname_legacy_file_grace_days"
+	SettingDefaultFreeCount = "realname_default_free_count"
+	SettingDefaultPriceUnit = "realname_default_price_unit"
+	SettingNewUserPrompt    = "realname_new_user_prompt"
+	SettingNewUserText      = "realname_new_user_prompt_text"
+	SettingProviders        = "realname_providers"
+	SettingSubmitInterval   = "realname_submit_interval_seconds"
+	SettingMaxInflight      = "realname_max_inflight"
+)
+
+var realnameSettingKeys = []string{
+	SettingEnabled, SettingEnabledAt, SettingEntryVisible, SettingProvider, SettingEndpoint, SettingKey, SettingKeyCode,
+	SettingNotice, SettingExpiryDays, SettingNotifyEmail, SettingNotifyLogin, SettingLegacyPolicy,
+	SettingLegacyGrace, SettingDefaultFreeCount, SettingDefaultPriceUnit, SettingNewUserPrompt,
+	SettingNewUserText, SettingProviders, SettingSubmitInterval, SettingMaxInflight,
+}
+
+// Errors surfaced to the API.
+var (
+	ErrDisabled         = serializer.NewError(41001, "实名认证功能未启用", nil)
+	ErrNotRequired      = serializer.NewError(41002, "当前用户组未要求实名认证", nil)
+	ErrTemplateDisabled = serializer.NewError(41003, "实名认证模板已停用", nil)
+	ErrInvalidMethod    = serializer.NewError(41004, "当前模板不支持该认证方式", nil)
+	ErrInvalidParam     = serializer.NewError(41005, "姓名或身份证号码格式不正确", nil)
+	ErrPaymentRequired  = serializer.NewError(41006, "实名认证需要支付费用，支付功能尚未接入", nil)
+	ErrNotFound         = serializer.NewError(41007, "实名认证记录不存在", nil)
+	ErrNotOwner         = serializer.NewError(41008, "无权查看该实名认证记录", nil)
+	ErrCallbackInvalid  = serializer.NewError(41009, "实名认证回调校验失败", nil)
+	ErrProviderMissing  = serializer.NewError(41010, "实名认证服务商配置不完整", nil)
+	ErrNotVerified      = serializer.NewError(41011, "尚未完成实名认证", nil)
+	ErrTooFrequent      = serializer.NewError(41012, "提交过于频繁，请稍后再试", nil)
+	ErrTooManyPending   = serializer.NewError(41013, "存在过多未完成的认证，请先完成或稍后再试", nil)
+	ErrInProgress       = serializer.NewError(41014, "认证正在进行中，请在新窗口中完成；若页面已关闭，请稍后再试", nil)
+	ErrTemplateName     = serializer.NewError(41015, "模板名称不能为空", nil)
+	ErrTemplateNoMethod = serializer.NewError(41016, "请至少选择一种认证方式", nil)
+	ErrUnknownProvider  = serializer.NewError(41017, "指定的认证服务商未注册", nil)
+	ErrInternal         = serializer.NewError(50001, "实名认证服务内部错误", nil)
+)
+
+// Config is the normalized real-name configuration.
+type Config struct {
+	Enabled           bool
+	EnabledAt         time.Time
+	EntryVisible      bool
+	Provider          string
+	Endpoint          string
+	Key               string
+	KeyCode           string
+	Notice            string
+	ExpiryNotifyDays  int
+	NotifyEmail       bool
+	NotifyLogin       bool
+	LegacyFilePolicy  string
+	LegacyFileGrace   int
+	DefaultFreeCount  int
+	DefaultPriceUnit  string
+	NewUserPrompt     bool
+	NewUserPromptText string
+	// Providers holds per-provider connection settings parsed from the
+	// realname_providers setting, keyed by provider name. When a provider is
+	// absent the default ojwyun settings above are used.
+	Providers map[string]realnamepkg.Config
+	// SubmitIntervalSeconds is the minimum gap between two submissions from the
+	// same user; MaxInflight caps how many records may be in flight at once.
+	SubmitIntervalSeconds int
+	MaxInflight           int
+}
+
+// VerificationView is the safe, masked representation exposed to users.
+type VerificationView struct {
+	ID           int        `json:"id"`
+	TemplateID   int        `json:"template_id"`
+	Provider     string     `json:"provider"`
+	Method       string     `json:"method"`
+	Status       string     `json:"status"`
+	RealNameMask string     `json:"real_name_mask,omitempty"`
+	IDCardMask   string     `json:"id_card_mask,omitempty"`
+	VerifiedAt   *time.Time `json:"verified_at,omitempty"`
+	ExpiresAt    *time.Time `json:"expires_at,omitempty"`
+	ExpiringSoon bool       `json:"expiring_soon,omitempty"`
+	FailReason   string     `json:"fail_reason,omitempty"`
+	CreatedAt    time.Time  `json:"created_at"`
+}
+
+// UserConfig is the payload rendered by the user-facing real-name page.
+type UserConfig struct {
+	Enabled           bool                        `json:"enabled"`
+	EntryVisible      bool                        `json:"entry_visible"`
+	Notice            string                      `json:"notice,omitempty"`
+	NotifyLogin       bool                        `json:"notify_login"`
+	NewUserPrompt     bool                        `json:"new_user_prompt"`
+	NewUserPromptText string                      `json:"new_user_prompt_text,omitempty"`
+	Template          *inventory.RealnameTemplate `json:"template,omitempty"`
+	Verification      *VerificationView           `json:"verification,omitempty"`
+	FreeRemaining     int                         `json:"free_remaining"`
+	Price             int64                       `json:"price"`
+	PriceUnit         string                      `json:"price_unit"`
+	Providers         []realnamepkg.MethodInfo    `json:"providers"`
+}
+
+// LoadConfig reads every real-name setting with built-in defaults.
+func LoadConfig(ctx context.Context, dep dependency.Dep) *Config {
+	cfg := &Config{
+		Provider:              "ojwyun",
+		Endpoint:              "https://face.ojwyun.cn",
+		ExpiryNotifyDays:      30,
+		LegacyFilePolicy:      "allow",
+		LegacyFileGrace:       30,
+		DefaultPriceUnit:      inventory.RealnamePriceUnitCredit,
+		SubmitIntervalSeconds: 10,
+		MaxInflight:           3,
+	}
+	values, err := dep.SettingClient().Gets(ctx, realnameSettingKeys)
+	if err != nil {
+		return cfg
+	}
+	cfg.Enabled = atoiBool(values[SettingEnabled])
+	if raw := strings.TrimSpace(values[SettingEnabledAt]); raw != "" {
+		if ts, err := time.Parse(time.RFC3339, raw); err == nil {
+			cfg.EnabledAt = ts
+		}
+	}
+	cfg.EntryVisible = atoiBool(values[SettingEntryVisible])
+	cfg.Provider = firstNonEmpty(values[SettingProvider], cfg.Provider)
+	cfg.Endpoint = firstNonEmpty(values[SettingEndpoint], cfg.Endpoint)
+	cfg.Key = values[SettingKey]
+	cfg.KeyCode = values[SettingKeyCode]
+	cfg.Notice = values[SettingNotice]
+	cfg.ExpiryNotifyDays = atoi(values[SettingExpiryDays], cfg.ExpiryNotifyDays)
+	cfg.NotifyEmail = atoiBool(values[SettingNotifyEmail])
+	cfg.NotifyLogin = atoiBool(values[SettingNotifyLogin])
+	cfg.LegacyFilePolicy = firstNonEmpty(values[SettingLegacyPolicy], cfg.LegacyFilePolicy)
+	cfg.LegacyFileGrace = atoi(values[SettingLegacyGrace], cfg.LegacyFileGrace)
+	cfg.DefaultFreeCount = atoi(values[SettingDefaultFreeCount], 0)
+	cfg.DefaultPriceUnit = firstNonEmpty(values[SettingDefaultPriceUnit], cfg.DefaultPriceUnit)
+	cfg.NewUserPrompt = atoiBool(values[SettingNewUserPrompt])
+	cfg.NewUserPromptText = values[SettingNewUserText]
+	cfg.Providers = parseProviderSettings(values[SettingProviders])
+	cfg.SubmitIntervalSeconds = atoi(values[SettingSubmitInterval], cfg.SubmitIntervalSeconds)
+	cfg.MaxInflight = atoi(values[SettingMaxInflight], cfg.MaxInflight)
+	return cfg
+}
+
+// parseProviderSettings decodes the realname_providers JSON object, which maps
+// a provider name to its connection settings. Invalid input is ignored so that
+// a broken setting never blocks the feature.
+func parseProviderSettings(raw string) map[string]realnamepkg.Config {
+	res := make(map[string]realnamepkg.Config)
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return res
+	}
+
+	var parsed map[string]struct {
+		Endpoint string `json:"endpoint"`
+		Key      string `json:"key"`
+		KeyCode  string `json:"keycode"`
+	}
+	if err := json.Unmarshal([]byte(raw), &parsed); err != nil {
+		return res
+	}
+
+	for name, entry := range parsed {
+		name = strings.TrimSpace(name)
+		if name == "" {
+			continue
+		}
+		res[name] = realnamepkg.Config{
+			Endpoint: strings.TrimSpace(entry.Endpoint),
+			Key:      strings.TrimSpace(entry.Key),
+			KeyCode:  strings.TrimSpace(entry.KeyCode),
+		}
+	}
+	return res
+}
+
+func (c *Config) providerConfig() realnamepkg.Config {
+	return c.providerConfigFor("")
+}
+
+// providerConfigFor returns the connection settings for the given provider. It
+// falls back to the default ojwyun settings when the provider has no dedicated
+// entry in realname_providers.
+func (c *Config) providerConfigFor(name string) realnamepkg.Config {
+	if pc, ok := c.Providers[name]; ok {
+		if pc.Endpoint == "" {
+			pc.Endpoint = c.Endpoint
+		}
+		return pc
+	}
+	return realnamepkg.Config{Endpoint: c.Endpoint, Key: c.Key, KeyCode: c.KeyCode}
+}
+
+// currentUserWithGroup returns the logged-in user with its group edge loaded.
+func currentUserWithGroup(ctx context.Context, dep dependency.Dep) (*ent.User, error) {
+	u := inventory.UserFromContext(ctx)
+	if u == nil || u.ID == 0 {
+		return nil, serializer.NewError(serializer.CodeCheckLogin, "请先登录", nil)
+	}
+	if u.Edges.Group != nil {
+		return u, nil
+	}
+	return dep.DBClient().User.Query().Where(user.IDEQ(u.ID)).WithGroup().Only(ctx)
+}
+
+// GetUserConfig returns the user-facing configuration and current status.
+func GetUserConfig(c *gin.Context) (*UserConfig, error) {
+	ctx := c.Request.Context()
+	dep := dependency.FromContext(c)
+	cfg := LoadConfig(ctx, dep)
+
+	resp := &UserConfig{
+		Enabled:           cfg.Enabled,
+		EntryVisible:      cfg.EntryVisible,
+		Notice:            cfg.Notice,
+		NotifyLogin:       cfg.NotifyLogin,
+		NewUserPrompt:     cfg.NewUserPrompt,
+		NewUserPromptText: cfg.NewUserPromptText,
+		Providers:         realnamepkg.Describe(),
+	}
+
+	if !cfg.Enabled {
+		return resp, nil
+	}
+
+	u, err := currentUserWithGroup(ctx, dep)
+	if err != nil {
+		return nil, err
+	}
+
+	client := inventory.NewRealnameClient(dep.DBClient())
+	if u.Edges.Group != nil && u.Edges.Group.Settings != nil {
+		tplID := u.Edges.Group.Settings.RealnameTemplateID
+		if tplID > 0 {
+			tpl, err := client.GetTemplate(ctx, tplID)
+			if err != nil {
+				// The bound template was deleted. Surface a disabled placeholder so
+				// the page explains the situation instead of claiming that the
+				// group has no requirement, which would leave the user stuck with
+				// restrictions and no way to verify.
+				resp.Template = &inventory.RealnameTemplate{ID: tplID, Enabled: false}
+			} else {
+				// A disabled template is still surfaced: the group is required to
+				// verify, so telling the user "not required" would be misleading.
+				// Submitting it returns ErrTemplateDisabled with the real reason.
+				resp.Template = tpl
+				resp.Price = tpl.Price
+				resp.PriceUnit = tpl.PriceUnit
+				resp.FreeRemaining = remainingFree(ctx, client, u.ID, tpl)
+			}
+		}
+	}
+
+	latest, err := client.GetLatestVerification(ctx, u.ID)
+	if err == nil {
+		resp.Verification = viewVerification(latest, cfg.ExpiryNotifyDays)
+	}
+
+	return resp, nil
+}
+
+// GetStatus returns the latest verification status of the current user.
+func GetStatus(c *gin.Context) (*VerificationView, error) {
+	ctx := c.Request.Context()
+	dep := dependency.FromContext(c)
+	u, err := currentUserWithGroup(ctx, dep)
+	if err != nil {
+		return nil, err
+	}
+
+	client := inventory.NewRealnameClient(dep.DBClient())
+	latest, err := client.GetLatestVerification(ctx, u.ID)
+	if err != nil {
+		if errors.Is(err, inventory.ErrRealnameVerificationNotFound) {
+			return nil, nil
+		}
+		return nil, err
+	}
+
+	cfg := LoadConfig(ctx, dep)
+	view := viewVerification(latest, cfg.ExpiryNotifyDays)
+	return view, nil
+}
+
+// SubmitRequest is the user payload to start a verification.
+type SubmitRequest struct {
+	Method         string `json:"method"`
+	Name           string `json:"name"`
+	IDCard         string `json:"idcard"`
+	H5Type         string `json:"h5_type"`
+	VerificationID int    `json:"verification_id,omitempty"`
+}
+
+// SubmitResponse is returned after a provider session was created.
+type SubmitResponse struct {
+	Token          string `json:"token,omitempty"`
+	URL            string `json:"url,omitempty"`
+	Free           bool   `json:"free"`
+	Price          int64  `json:"price"`
+	PriceUnit      string `json:"price_unit"`
+	RequirePayment bool   `json:"require_payment,omitempty"`
+	VerificationID int    `json:"verification_id,omitempty"`
+}
+
+// Submit starts a verification session.
+func Submit(c *gin.Context, req *SubmitRequest) (*SubmitResponse, error) {
+	ctx := c.Request.Context()
+	dep := dependency.FromContext(c)
+	cfg := LoadConfig(ctx, dep)
+	if !cfg.Enabled {
+		return nil, ErrDisabled
+	}
+
+	u, err := currentUserWithGroup(ctx, dep)
+	if err != nil {
+		return nil, err
+	}
+	if u.Edges.Group == nil || u.Edges.Group.Settings == nil || u.Edges.Group.Settings.RealnameTemplateID <= 0 {
+		return nil, ErrNotRequired
+	}
+
+	client := inventory.NewRealnameClient(dep.DBClient())
+	tpl, err := client.GetTemplate(ctx, u.Edges.Group.Settings.RealnameTemplateID)
+	if err != nil {
+		if errors.Is(err, inventory.ErrRealnameTemplateNotFound) {
+			return nil, ErrTemplateDisabled
+		}
+		return nil, err
+	}
+	if !tpl.Enabled {
+		return nil, ErrTemplateDisabled
+	}
+	if !containsString(tpl.Methods, req.Method) {
+		return nil, ErrInvalidMethod
+	}
+
+	if req.VerificationID > 0 {
+		return resumePaidVerification(c, dep, client, cfg, u, req)
+	}
+
+	// Reuse a record that is still in flight so that a cancelled payment or a
+	// failed resume never spawns a duplicate record or charges the user twice.
+	if latest, err := client.GetLatestVerification(ctx, u.ID); err == nil && latest != nil &&
+		latest.TemplateID == tpl.ID &&
+		(latest.Status == inventory.RealnameStatusPendingPayment || latest.Status == inventory.RealnameStatusPending) {
+		if latest.Status == inventory.RealnameStatusPendingPayment {
+			return &SubmitResponse{
+				RequirePayment: true,
+				VerificationID: latest.ID,
+				Price:          tpl.Price,
+				PriceUnit:      tpl.PriceUnit,
+			}, nil
+		}
+
+		// A session that is still fresh may be open in another window; keep it
+		// instead of rewriting its provider token. Records that never obtained a
+		// provider session, or that are clearly abandoned, are restarted on the
+		// same row so attempts never pile up.
+		if latest.OrderID > 0 || latest.Token == "" || time.Since(latest.CreatedAt) > 30*time.Minute {
+			req.VerificationID = latest.ID
+			return resumePaidVerification(c, dep, client, cfg, u, req)
+		}
+		return nil, ErrInProgress
+	}
+
+	if err := enforceSubmitRateLimit(ctx, client, cfg, u.ID); err != nil {
+		return nil, err
+	}
+
+	name := strings.TrimSpace(req.Name)
+	idCard := strings.TrimSpace(strings.ToUpper(req.IDCard))
+	if !validName(name) || !validIDCard(idCard) {
+		return nil, ErrInvalidParam
+	}
+
+	free := remainingFree(ctx, client, u.ID, tpl) > 0
+	// charged records how much credit was taken up-front so that it can be
+	// refunded if the provider or the database fails afterwards.
+	var charged int64
+	if !free && tpl.Price > 0 {
+		switch tpl.PriceUnit {
+		case inventory.RealnamePriceUnitCredit, inventory.RealnamePriceUnitBalance:
+			// Deduct from the account credit balance. Free attempts and 0-price
+			// templates never reach this branch.
+			if _, err := dep.VASClient().ChangeCredit(ctx, &inventory.CreditChangeArgs{
+				UserID: u.ID,
+				Change: -tpl.Price,
+				Reason: "realname_verification",
+				Detail: tpl.Name,
+			}); err != nil {
+				return nil, serializer.NewError(serializer.CodeParamErr, "余额/积分不足，无法支付实名认证费用", err)
+			}
+			charged = tpl.Price
+		default:
+			// Online payment: persist the verification first, then let the
+			// client open the shop payment dialog with the record id.
+			secret := dep.SettingProvider().SecretKey(ctx)
+			nameEnc, err := realnamepkg.Encrypt(secret, name)
+			if err != nil {
+				return nil, err
+			}
+			idEnc, err := realnamepkg.Encrypt(secret, idCard)
+			if err != nil {
+				return nil, err
+			}
+			pending := &inventory.RealnameVerification{
+				UserID:       u.ID,
+				TemplateID:   tpl.ID,
+				Provider:     tpl.Provider,
+				Method:       req.Method,
+				Status:       inventory.RealnameStatusPendingPayment,
+				RealNameEnc:  nameEnc,
+				RealNameMask: realnamepkg.MaskName(name),
+				IDCardEnc:    idEnc,
+				IDCardMask:   realnamepkg.MaskIDCard(idCard),
+				Fee:          tpl.Price,
+			}
+			created, err := client.CreateVerification(ctx, pending)
+			if err != nil {
+				return nil, err
+			}
+			return &SubmitResponse{
+				RequirePayment: true,
+				VerificationID: created.ID,
+				Price:          tpl.Price,
+				PriceUnit:      tpl.PriceUnit,
+			}, nil
+		}
+	}
+
+	provider, err := realnamepkg.Get(tpl.Provider)
+	if err != nil {
+		refundCredit(ctx, dep, u.ID, charged, tpl.Name)
+		return nil, ErrProviderMissing.WithError(err)
+	}
+
+	secret := dep.SettingProvider().SecretKey(ctx)
+	nameEnc, err := realnamepkg.Encrypt(secret, name)
+	if err != nil {
+		return nil, err
+	}
+	idEnc, err := realnamepkg.Encrypt(secret, idCard)
+	if err != nil {
+		return nil, err
+	}
+
+	base := requestBase(c)
+	submit, err := provider.Submit(ctx, cfg.providerConfigFor(tpl.Provider), realnamepkg.SubmitRequest{
+		Method:    req.Method,
+		Name:      name,
+		IDCard:    idCard,
+		ReturnURL: base + constants.APIPrefix + "/realname/return/" + tpl.Provider,
+		NotifyURL: base + constants.APIPrefix + "/realname/callback/" + tpl.Provider,
+		PageTitle: "实名认证",
+		H5Type:    h5TypeOf(tpl, req.H5Type),
+	})
+	if err != nil {
+		refundCredit(ctx, dep, u.ID, charged, tpl.Name)
+		return nil, ErrInternal.WithError(err)
+	}
+
+	verification := &inventory.RealnameVerification{
+		UserID:       u.ID,
+		TemplateID:   tpl.ID,
+		Provider:     tpl.Provider,
+		Method:       req.Method,
+		Status:       inventory.RealnameStatusPending,
+		RealNameEnc:  nameEnc,
+		RealNameMask: realnamepkg.MaskName(name),
+		IDCardEnc:    idEnc,
+		IDCardMask:   realnamepkg.MaskIDCard(idCard),
+		Token:        submit.Token,
+		Fee:          0,
+	}
+	if !free {
+		verification.Fee = tpl.Price
+	}
+	if _, err := client.CreateVerification(ctx, verification); err != nil {
+		refundCredit(ctx, dep, u.ID, charged, tpl.Name)
+		return nil, err
+	}
+	_ = client.AddLog(ctx, verification.ID, u.ID, 0, "submit", "user started verification")
+
+	return &SubmitResponse{
+		Token:     submit.Token,
+		URL:       submit.URL,
+		Free:      free,
+		Price:     tpl.Price,
+		PriceUnit: tpl.PriceUnit,
+	}, nil
+}
+
+// Query refreshes a verification by token and returns its normalized state.
+func Query(c *gin.Context, token string) (*VerificationView, error) {
+	ctx := c.Request.Context()
+	dep := dependency.FromContext(c)
+	// A return code is a single-use handle for the provider token.
+	if realToken, ok := consumeReturnCode(ctx, dep, token); ok {
+		token = realToken
+	}
+	cfg := LoadConfig(ctx, dep)
+
+	client := inventory.NewRealnameClient(dep.DBClient())
+	v, err := client.GetVerificationByToken(ctx, token)
+	if err != nil {
+		if errors.Is(err, inventory.ErrRealnameVerificationNotFound) {
+			return nil, ErrNotFound
+		}
+		return nil, err
+	}
+
+	u, err := currentUserWithGroup(ctx, dep)
+	if err != nil {
+		return nil, err
+	}
+	if v.UserID != u.ID {
+		return nil, ErrNotOwner
+	}
+
+	if v.Status == inventory.RealnameStatusPending || v.Status == inventory.RealnameStatusProcessing {
+		if err := refreshVerification(ctx, dep, client, cfg, v); err != nil {
+			return nil, err
+		}
+	}
+
+	view := viewVerification(v, cfg.ExpiryNotifyDays)
+	if view.Status == inventory.RealnameStatusVerified && v.ExpiresAt != nil && v.ExpiresAt.Before(time.Now()) {
+		view.Status = inventory.RealnameStatusExpired
+	}
+	return view, nil
+}
+
+func refreshVerification(ctx context.Context, dep dependency.Dep, client inventory.RealnameClient, cfg *Config, v *inventory.RealnameVerification) error {
+	provider, err := realnamepkg.Get(v.Provider)
+	if err != nil {
+		return ErrProviderMissing.WithError(err)
+	}
+
+	result, err := provider.Query(ctx, cfg.providerConfigFor(v.Provider), v.Method, v.Token)
+	if err != nil {
+		return ErrInternal.WithError(err)
+	}
+	if !result.Success {
+		// The query API only reports a final outcome, but it does not tell a
+		// rejection apart from a session that is still open, so the record is
+		// left untouched and the provider callback decides the result.
+		return nil
+	}
+
+	tpl, err := client.GetTemplate(ctx, v.TemplateID)
+	if err != nil {
+		tpl = &inventory.RealnameTemplate{ValidMonths: 0}
+	}
+
+	now := time.Now()
+	v.Status = inventory.RealnameStatusVerified
+	v.VerifiedAt = &now
+	v.ExpiresAt = computeExpiry(tpl, v.IDCardValidTo, now)
+	v.FailReason = ""
+	if err := client.UpdateVerification(ctx, v); err != nil {
+		return err
+	}
+	_ = client.AddLog(ctx, v.ID, v.UserID, 0, "verified", "verification passed")
+	return nil
+}
+
+// HandleCallback processes provider callback parameters (notifyurl).
+func HandleCallback(c *gin.Context, providerName string, params map[string]string) error {
+	ctx := c.Request.Context()
+	dep := dependency.FromContext(c)
+	cfg := LoadConfig(ctx, dep)
+
+	provider, err := realnamepkg.Get(providerName)
+	if err != nil {
+		return ErrProviderMissing.WithError(err)
+	}
+	result, err := provider.VerifyCallback(cfg.providerConfigFor(providerName), params)
+	if err != nil {
+		return ErrCallbackInvalid.WithError(err)
+	}
+
+	client := inventory.NewRealnameClient(dep.DBClient())
+	v, err := client.GetVerificationByToken(ctx, result.Token)
+	if err != nil {
+		if errors.Is(err, inventory.ErrRealnameVerificationNotFound) {
+			return ErrNotFound
+		}
+		return err
+	}
+	// The token must belong to the provider that issued the callback, otherwise
+	// a callback for one vendor could advance a record created by another.
+	if v.Provider != "" && v.Provider != providerName {
+		return ErrNotFound
+	}
+	// The pushed parameters are only a trigger: the callback signature carries no
+	// secret, so the authoritative outcome is fetched from the provider with our
+	// server-side credentials. A forged callback can therefore do nothing but
+	// cause one extra query.
+	confirmed, err := provider.Query(ctx, cfg.providerConfigFor(providerName), v.Method, result.Token)
+	if err != nil {
+		// Keep the record in flight so the provider can retry its notification.
+		return ErrInternal.WithError(err)
+	}
+	if confirmed == nil {
+		return ErrInternal.WithError(errors.New("empty query result"))
+	}
+
+	if confirmed.Success {
+		// Only advance records that are still in flight: an admin decision
+		// (verified manually, revoked, rejected) must not be overwritten by a
+		// late or repeated provider callback.
+		if v.Status != inventory.RealnameStatusPending && v.Status != inventory.RealnameStatusProcessing {
+			return nil
+		}
+		tpl, err := client.GetTemplate(ctx, v.TemplateID)
+		if err != nil {
+			tpl = &inventory.RealnameTemplate{}
+		}
+		now := time.Now()
+		v.Status = inventory.RealnameStatusVerified
+		v.VerifiedAt = &now
+		v.ExpiresAt = computeExpiry(tpl, v.IDCardValidTo, now)
+		v.FailReason = ""
+		if err := client.UpdateVerification(ctx, v); err != nil {
+			return err
+		}
+		_ = client.AddLog(ctx, v.ID, v.UserID, 0, "verified", "provider callback passed")
+		return nil
+	}
+
+	// A mismatch (pushed success but the provider reports otherwise) is left in
+	// flight rather than resolved by guessing.
+	if result.Success {
+		return nil
+	}
+
+	if v.Status != inventory.RealnameStatusPending && v.Status != inventory.RealnameStatusProcessing {
+		return nil
+	}
+
+	v.Status = inventory.RealnameStatusRejected
+	v.FailReason = confirmed.Message
+	if err := client.UpdateVerification(ctx, v); err != nil {
+		return err
+	}
+	_ = client.AddLog(ctx, v.ID, v.UserID, 0, "rejected", confirmed.Message)
+	return nil
+}
+
+// ReturnURL handles the browser redirect back from the provider.
+func ReturnURL(c *gin.Context, providerName string) {
+	params := collectParams(c)
+	_ = HandleCallback(c, providerName, params)
+
+	target := "/realname"
+	// The provider token is exchanged for a short-lived, single-use code so it
+	// never ends up in browser history or reverse-proxy access logs.
+	if token := params["token"]; token != "" {
+		if code := issueReturnCode(c.Request.Context(), dependency.FromContext(c), token); code != "" {
+			target += "?code=" + url.QueryEscape(code)
+		}
+	}
+	c.Redirect(302, target)
+}
+
+const returnCodeTTL = 300
+
+func returnCodeKey(code string) string {
+	return "realname_return:" + code
+}
+
+// issueReturnCode stores the provider token under a random code valid for a
+// single redirect back to the user page.
+func issueReturnCode(ctx context.Context, dep dependency.Dep, token string) string {
+	buf := make([]byte, 16)
+	if _, err := rand.Read(buf); err != nil {
+		return ""
+	}
+	code := hex.EncodeToString(buf)
+	if err := dep.KV().Set(returnCodeKey(code), token, returnCodeTTL); err != nil {
+		return ""
+	}
+	return code
+}
+
+// consumeReturnCode resolves and invalidates a previously issued return code.
+func consumeReturnCode(ctx context.Context, dep dependency.Dep, code string) (string, bool) {
+	if code == "" {
+		return "", false
+	}
+	value, ok := dep.KV().Get(returnCodeKey(code))
+	if !ok {
+		return "", false
+	}
+	token, _ := value.(string)
+	if token == "" {
+		return "", false
+	}
+	_ = dep.KV().Delete("", returnCodeKey(code))
+	return token, true
+}
+
+func collectParams(c *gin.Context) map[string]string {
+	res := map[string]string{}
+	for k, v := range c.Request.URL.Query() {
+		if len(v) > 0 {
+			res[k] = v[0]
+		}
+	}
+	_ = c.Request.ParseForm()
+	for k, v := range c.Request.PostForm {
+		if len(v) > 0 {
+			res[k] = v[0]
+		}
+	}
+	return res
+}
+
+func viewVerification(v *inventory.RealnameVerification, notifyDays int) *VerificationView {
+	if v == nil {
+		return nil
+	}
+	status := v.Status
+	expiringSoon := false
+	// A verified record whose validity window has passed is expired, even
+	// though the stored status still reads verified. Every read path goes
+	// through this helper, so the user page, the profile badge and the expiry
+	// reminder all agree on the state.
+	if status == inventory.RealnameStatusVerified && v.ExpiresAt != nil {
+		now := time.Now()
+		if v.ExpiresAt.Before(now) {
+			status = inventory.RealnameStatusExpired
+		} else if notifyDays > 0 && v.ExpiresAt.Before(now.AddDate(0, 0, notifyDays)) {
+			expiringSoon = true
+		}
+	}
+	return &VerificationView{
+		ID:           v.ID,
+		TemplateID:   v.TemplateID,
+		Provider:     v.Provider,
+		Method:       v.Method,
+		Status:       status,
+		RealNameMask: v.RealNameMask,
+		IDCardMask:   v.IDCardMask,
+		VerifiedAt:   v.VerifiedAt,
+		ExpiresAt:    v.ExpiresAt,
+		ExpiringSoon: expiringSoon,
+		FailReason:   v.FailReason,
+		CreatedAt:    v.CreatedAt,
+	}
+}
+
+// enforceSubmitRateLimit keeps a single user from flooding the provider API and
+// the verification table. Both limits come from the admin settings, and a value
+// of zero disables the corresponding check.
+func enforceSubmitRateLimit(ctx context.Context, client inventory.RealnameClient, cfg *Config, userID int) error {
+	if cfg.SubmitIntervalSeconds > 0 {
+		latest, err := client.GetLatestVerification(ctx, userID)
+		if err == nil && latest != nil {
+			gap := time.Duration(cfg.SubmitIntervalSeconds) * time.Second
+			if time.Since(latest.CreatedAt) < gap {
+				return ErrTooFrequent
+			}
+		}
+	}
+
+	if cfg.MaxInflight <= 0 {
+		return nil
+	}
+
+	inflight := 0
+	for _, status := range []string{
+		inventory.RealnameStatusPending,
+		inventory.RealnameStatusProcessing,
+		inventory.RealnameStatusPendingPayment,
+	} {
+		if n, err := client.CountVerifications(ctx, userID, status); err == nil {
+			inflight += n
+		}
+	}
+	if inflight >= cfg.MaxInflight {
+		return ErrTooManyPending
+	}
+	return nil
+}
+
+func remainingFree(ctx context.Context, client inventory.RealnameClient, userID int, tpl *inventory.RealnameTemplate) int {
+	if tpl.FreeCount <= 0 {
+		return 0
+	}
+	_, used, err := client.ListVerifications(ctx, inventory.RealnameVerificationFilter{
+		UserID:     userID,
+		TemplateID: tpl.ID,
+		Status:     inventory.RealnameStatusVerified,
+		Page:       1,
+		PageSize:   1,
+	})
+	if err != nil {
+		return tpl.FreeCount
+	}
+	left := tpl.FreeCount - used
+	if left < 0 {
+		return 0
+	}
+	return left
+}
+
+// refundCredit returns credit that was taken before the verification could be
+// started, so a provider or database failure never charges the user.
+func refundCredit(ctx context.Context, dep dependency.Dep, userID int, amount int64, detail string) {
+	if amount <= 0 || userID <= 0 {
+		return
+	}
+	_, _ = dep.VASClient().ChangeCredit(ctx, &inventory.CreditChangeArgs{
+		UserID: userID,
+		Change: amount,
+		Reason: "realname_refund",
+		Detail: detail,
+	})
+}
+
+func computeExpiry(tpl *inventory.RealnameTemplate, idCardValidTo *time.Time, now time.Time) *time.Time {
+	var expiry *time.Time
+	if tpl != nil && tpl.ValidMonths > 0 {
+		t := now.AddDate(0, tpl.ValidMonths, 0)
+		expiry = &t
+	}
+	if idCardValidTo != nil && (expiry == nil || idCardValidTo.Before(*expiry)) {
+		t := *idCardValidTo
+		expiry = &t
+	}
+	return expiry
+}
+
+func requestBase(c *gin.Context) string {
+	scheme := "https"
+	if c.Request.TLS == nil {
+		scheme = "http"
+	}
+	if forwarded := c.GetHeader("X-Forwarded-Proto"); forwarded != "" {
+		scheme = forwarded
+	}
+	return scheme + "://" + c.Request.Host
+}
+
+func validName(name string) bool {
+	runes := []rune(name)
+	if len(runes) < 2 || len(runes) > 32 {
+		return false
+	}
+	for _, r := range runes {
+		switch {
+		case r == ' ', r == '-', r == '.':
+			// Spaces, hyphens and dots appear in foreign names.
+		case r == '·', r == '•', r == '．', r == '・':
+			// Interpuncts separate the given name from the surname in several
+			// ethnic minority names, e.g. 阿依古丽·买买提. Rejecting them would
+			// lock those users out of verification entirely.
+		case r >= 0x4E00 && r <= 0x9FA5:
+		case (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z'):
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+func validIDCard(id string) bool {
+	if len(id) != 18 && len(id) != 15 {
+		return false
+	}
+	for _, r := range id {
+		if (r < '0' || r > '9') && r != 'X' {
+			return false
+		}
+	}
+	if len(id) == 18 {
+		weights := []int{7, 9, 10, 5, 8, 4, 2, 1, 6, 3, 7, 9, 10, 5, 8, 4, 2}
+		codes := []byte("10X98765432")
+		sum := 0
+		for i := 0; i < 17; i++ {
+			sum += int(id[i]-'0') * weights[i]
+		}
+		if codes[sum%11] != id[17] {
+			return false
+		}
+	}
+	return true
+}
+
+func containsString(values []string, target string) bool {
+	for _, v := range values {
+		if v == target {
+			return true
+		}
+	}
+	return false
+}
+
+func firstNonEmpty(values ...string) string {
+	for _, v := range values {
+		if v != "" {
+			return v
+		}
+	}
+	return ""
+}
+
+func atoi(s string, def int) int {
+	v, err := strconv.Atoi(strings.TrimSpace(s))
+	if err != nil {
+		return def
+	}
+	return v
+}
+
+func atoiBool(s string) bool {
+	return strings.TrimSpace(s) == "1" || strings.EqualFold(strings.TrimSpace(s), "true")
+}
+
+// h5TypeOf resolves the H5 authority verification type configured on the
+// template. Templates default to 1 (quick verification).
+func h5TypeOf(tpl *inventory.RealnameTemplate, requested string) string {
+	if tpl != nil && tpl.H5Type > 0 {
+		return strconv.Itoa(tpl.H5Type)
+	}
+	if requested != "" {
+		return requested
+	}
+	return "1"
+}
+
+// resumePaidVerification continues a verification that was already paid for
+// through the shop payment dialog. It never charges the user twice.
+func resumePaidVerification(c *gin.Context, dep dependency.Dep, client inventory.RealnameClient,
+	cfg *Config, u *ent.User, req *SubmitRequest) (*SubmitResponse, error) {
+	ctx := c.Request.Context()
+	v, err := client.GetVerification(ctx, req.VerificationID)
+	if err != nil {
+		return nil, ErrNotFound
+	}
+	if v.UserID != u.ID {
+		return nil, ErrNotOwner
+	}
+	if v.Status == inventory.RealnameStatusPendingPayment {
+		return nil, ErrPaymentRequired
+	}
+	if v.Status != inventory.RealnameStatusPending {
+		return nil, ErrNotFound
+	}
+
+	secret := dep.SettingProvider().SecretKey(ctx)
+	name, err := realnamepkg.Decrypt(secret, v.RealNameEnc)
+	if err != nil {
+		return nil, ErrInternal.WithError(err)
+	}
+	idCard, err := realnamepkg.Decrypt(secret, v.IDCardEnc)
+	if err != nil {
+		return nil, ErrInternal.WithError(err)
+	}
+
+	provider, err := realnamepkg.Get(v.Provider)
+	if err != nil {
+		return nil, ErrProviderMissing.WithError(err)
+	}
+	tpl, err := client.GetTemplate(ctx, v.TemplateID)
+	if err != nil {
+		tpl = &inventory.RealnameTemplate{H5Type: 1}
+	}
+	base := requestBase(c)
+	submit, err := provider.Submit(ctx, cfg.providerConfigFor(v.Provider), realnamepkg.SubmitRequest{
+		Method:    v.Method,
+		Name:      name,
+		IDCard:    idCard,
+		ReturnURL: base + constants.APIPrefix + "/realname/return/" + v.Provider,
+		NotifyURL: base + constants.APIPrefix + "/realname/callback/" + v.Provider,
+		PageTitle: "实名认证",
+		H5Type:    h5TypeOf(tpl, req.H5Type),
+	})
+	if err != nil {
+		return nil, ErrInternal.WithError(err)
+	}
+
+	v.Token = submit.Token
+	v.Status = inventory.RealnameStatusPending
+	if err := client.UpdateVerification(ctx, v); err != nil {
+		return nil, err
+	}
+	_ = client.AddLog(ctx, v.ID, v.UserID, 0, "submit", "resumed after payment")
+
+	return &SubmitResponse{
+		Token:     submit.Token,
+		URL:       submit.URL,
+		Free:      true,
+		Price:     v.Fee,
+		PriceUnit: "",
+	}, nil
+}

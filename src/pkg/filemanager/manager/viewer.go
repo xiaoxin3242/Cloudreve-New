@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/cloudreve/Cloudreve/v4/inventory"
 	"github.com/cloudreve/Cloudreve/v4/inventory/types"
 	"github.com/cloudreve/Cloudreve/v4/pkg/filemanager/fs"
 	"github.com/cloudreve/Cloudreve/v4/pkg/filemanager/fs/dbfs"
@@ -53,6 +54,11 @@ func (m *manager) CreateViewerSession(ctx context.Context, uri *fs.URI, version 
 		return nil, err
 	}
 
+	// A viewer session hands the file content to the client, so templates that
+	// require verification for previews gate this path as well.
+	if err := inventory.RealnameEnsurePreview(ctx, m.user, file.CreatedAt()); err != nil {
+		return nil, err
+	}
 	versionType := types.EntityTypeVersion
 	found, desired := fs.FindDesiredEntity(file, version, m.hasher, &versionType)
 	if !found {

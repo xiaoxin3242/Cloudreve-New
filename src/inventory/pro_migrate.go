@@ -709,6 +709,89 @@ func EnsureProColumns(ctx context.Context, client *ent.Client, l logging.Logger)
 	return nil
 }
 
+// EnsureVASColumns adds VAS columns that earlier builds created without. The
+// VAS tables are created with CREATE TABLE IF NOT EXISTS, which never alters an
+// existing table, so installations upgraded from an earlier build keep the old
+// column set and every query referencing a new column fails.
+func EnsureVASColumns(ctx context.Context, client *ent.Client, l logging.Logger) error {
+	drv := client.Driver()
+	if drv == nil {
+		return nil
+	}
+
+	type column struct {
+		table string
+		name  string
+		mysql string
+		pg    string
+		other string
+	}
+
+	columns := []column{
+		{"payments", "product_type", "INT NOT NULL DEFAULT 0", "integer NOT NULL DEFAULT 0", "integer NOT NULL DEFAULT 0"},
+		{"payments", "product_props", "JSON NULL", "jsonb NULL", "text NULL"},
+		{"payments", "provider_id", "CHAR(36) NULL", "varchar(36) NULL", "text NULL"},
+		{"payments", "price_mark", "TEXT NULL", "text NULL", "text NULL"},
+		{"payments", "price_id", "TEXT NULL", "text NULL", "text NULL"},
+		{"payments", "provider_reference_id", "TEXT NULL", "text NULL", "text NULL"},
+		{"payments", "price_one_unit", "BIGINT NOT NULL DEFAULT 0", "bigint NOT NULL DEFAULT 0", "integer NOT NULL DEFAULT 0"},
+		{"payments", "qyt", "BIGINT NOT NULL DEFAULT 1", "bigint NOT NULL DEFAULT 1", "integer NOT NULL DEFAULT 1"},
+		{"payments", "status", "VARCHAR(32) NOT NULL DEFAULT 'created'", "varchar(32) NOT NULL DEFAULT 'created'", "text NOT NULL DEFAULT 'created'"},
+		{"payments", "anonymous_email", "TEXT NULL", "text NULL", "text NULL"},
+		{"payments", "language", "TEXT NULL", "text NULL", "text NULL"},
+		{"payments", "creator", "BIGINT NULL", "bigint NULL", "integer NULL"},
+		{"payments", "deleted_at", "DATETIME NULL", "timestamptz NULL", "datetime NULL"},
+		{"credit_changes", "balance", "BIGINT NOT NULL DEFAULT 0", "bigint NOT NULL DEFAULT 0", "integer NOT NULL DEFAULT 0"},
+		{"credit_changes", "reason", "TEXT NULL", "text NULL", "text NULL"},
+		{"credit_changes", "detail", "TEXT NULL", "text NULL", "text NULL"},
+		{"credit_changes", "payment_id", "BIGINT NULL", "bigint NULL", "integer NULL"},
+		{"storage_packs", "active_since", "DATETIME NULL", "timestamptz NULL", "datetime NULL"},
+		{"storage_packs", "expire_at", "DATETIME NULL", "timestamptz NULL", "datetime NULL"},
+		{"storage_packs", "size", "BIGINT NOT NULL DEFAULT 0", "bigint NOT NULL DEFAULT 0", "integer NOT NULL DEFAULT 0"},
+		{"storage_packs", "user_storage_packs", "BIGINT NULL", "bigint NULL", "integer NULL"},
+		{"gift_codes", "used", "TINYINT(1) NOT NULL DEFAULT 0", "bool NOT NULL DEFAULT false", "bool NOT NULL DEFAULT 0"},
+		{"gift_codes", "qyt", "BIGINT NOT NULL DEFAULT 0", "bigint NOT NULL DEFAULT 0", "integer NOT NULL DEFAULT 0"},
+		{"gift_codes", "product_props", "JSON NULL", "jsonb NULL", "text NULL"},
+		{"gift_codes", "used_by", "BIGINT NULL", "bigint NULL", "integer NULL"},
+		{"gift_codes", "deleted_at", "DATETIME NULL", "timestamptz NULL", "datetime NULL"},
+		{"share_purchases", "deleted_at", "DATETIME NULL", "timestamptz NULL", "datetime NULL"},
+		{"share_purchases", "ticket_id", "CHAR(36) NULL", "varchar(36) NULL", "text NULL"},
+		{"share_purchases", "payment_id", "BIGINT NULL", "bigint NULL", "integer NULL"},
+		{"share_purchases", "share_id", "BIGINT NULL", "bigint NULL", "integer NULL"},
+		{"share_purchases", "user_id", "BIGINT NULL", "bigint NULL", "integer NULL"},
+	}
+
+	for _, col := range columns {
+		exists, err := existsColumn(ctx, client, col.table, col.name)
+		if err != nil {
+			if l != nil {
+				l.Warning("Failed to inspect %s.%s: %s", col.table, col.name, err)
+			}
+			continue
+		}
+		if exists {
+			continue
+		}
+
+		var stmt string
+		switch drv.Dialect() {
+		case dialect.MySQL:
+			stmt = "ALTER TABLE `" + col.table + "` ADD COLUMN `" + col.name + "` " + col.mysql
+		case dialect.Postgres:
+			stmt = `ALTER TABLE "` + col.table + `" ADD COLUMN "` + col.name + `" ` + col.pg
+		default:
+			stmt = `ALTER TABLE "` + col.table + `" ADD COLUMN "` + col.name + `" ` + col.other
+		}
+
+		if err := ExecuteStatements(ctx, client, l, []string{stmt}); err != nil {
+			if l != nil {
+				l.Warning("Failed to add column %s.%s: %s", col.table, col.name, err)
+			}
+		}
+	}
+	return nil
+}
+
 // backfillSharePrice copies price_points into the price column for
 // rows that have not been touched yet. It is a no-op when price_points is
 // absent or already mirrored.

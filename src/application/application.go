@@ -23,6 +23,7 @@ import (
 	"github.com/cloudreve/Cloudreve/v4/pkg/util"
 	"github.com/cloudreve/Cloudreve/v4/routers"
 	"github.com/cloudreve/Cloudreve/v4/service/audit"
+	"github.com/cloudreve/Cloudreve/v4/service/realname"
 	_ "github.com/cloudreve/Cloudreve/v4/service/vas"
 	"github.com/gin-gonic/gin"
 )
@@ -84,6 +85,8 @@ func (s *server) Start() error {
 	// TODO: make sure redis is connected in dep before user traffic.
 	if s.config.System().Mode == conf.MasterMode {
 		s.dbClient = s.dep.DBClient()
+		// Install the real-name guard used by lower-level packages.
+		realname.RegisterGuard(s.dep)
 		// TODO: make sure all dep is initialized before server start.
 		s.dep.LockSystem()
 		s.dep.UAParser()
@@ -100,6 +103,10 @@ func (s *server) Start() error {
 			dep := dependency.FromContext(ctx)
 			cred := dep.CredManager()
 			cred.RefreshAll(ctx)
+		})
+
+		crontab.Register(setting.CronTypeRealnameExpiry, func(ctx context.Context) {
+			realname.NotifyExpiring(ctx)
 		})
 
 		// Initialize email queue before user traffic starts.

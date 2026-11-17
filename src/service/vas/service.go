@@ -33,6 +33,9 @@ const (
 	ProductTypeGroup     inventory.ProductType = 2
 	ProductTypeStorage   inventory.ProductType = 3
 	ProductTypePoints    inventory.ProductType = 4
+	// ProductTypeRealname is a real-name verification fee. The price and name
+	// are resolved server-side from the referenced verification record.
+	ProductTypeRealname inventory.ProductType = 5
 
 	// Legacy aliases used by the credit wallet code.
 	ProductTypeCredit = ProductTypePoints
@@ -722,6 +725,8 @@ func (s *CreatePaymentService) Create(c *gin.Context) (*PaymentResponse, error) 
 			// These products grant privileges and must always come from the
 			// server-side SKU configuration.
 			return nil, serializer.NewError(serializer.CodeParamErr, "Product not found", nil)
+		case ProductTypeRealname:
+			// Price comes from the verification template, never from the client.
 		default:
 			return nil, serializer.NewError(serializer.CodeParamErr, "Invalid product", nil)
 		}
@@ -752,6 +757,29 @@ func (s *CreatePaymentService) Create(c *gin.Context) (*PaymentResponse, error) 
 		props = json.RawMessage(`{}`)
 		priceMark = cfg.CurrencySymbol
 		priceID = "credit"
+	} else if productType == ProductTypeRealname {
+		if user == nil || user.ID <= 0 {
+			return nil, serializer.NewError(serializer.CodeParamErr, "Login required for realname payment", nil)
+		}
+		verificationID, err := strconv.Atoi(strings.TrimSpace(skuID))
+		if err != nil || verificationID <= 0 {
+			return nil, serializer.NewError(serializer.CodeParamErr, "Invalid realname verification", nil)
+		}
+		realnameClient := inventory.NewRealnameClient(dep.DBClient())
+		verification, err := realnameClient.GetVerification(c, verificationID)
+		if err != nil || verification.UserID != user.ID ||
+			verification.Status != inventory.RealnameStatusPendingPayment {
+			return nil, serializer.NewError(serializer.CodeParamErr, "Invalid realname verification", nil)
+		}
+		tpl, err := realnameClient.GetTemplate(c, verification.TemplateID)
+		if err != nil || tpl.Price <= 0 {
+			return nil, serializer.NewError(serializer.CodeParamErr, "Realname template is not payable", nil)
+		}
+		name = "实名认证：" + tpl.Name
+		priceOneUnit = tpl.Price
+		props = json.RawMessage(fmt.Sprintf(`{"verification_id":%d}`, verificationID))
+		priceMark = cfg.CurrencySymbol
+		priceID = fmt.Sprintf("realname_%d", tpl.ID)
 	}
 
 	usePoints := s.UsePoints || s.PaymentMethod == "points" ||
@@ -1833,6 +1861,29 @@ func fulfillPayment(c *gin.Context, payment *inventory.Payment) error {
 			UserID:    &uid,
 		}); err != nil {
 			return serializer.NewError(serializer.CodeDBError, "Failed to fulfill share product", err)
+		}
+	case ProductTypeRealname:
+		var props struct {
+			VerificationID int `json:"verification_id"`
+		}
+		if len(payment.ProductProps) > 0 {
+			_ = json.Unmarshal(payment.ProductProps, &props)
+		}
+		if props.VerificationID <= 0 {
+			return serializer.NewError(serializer.CodeParamErr, "Invalid realname product", nil)
+		}
+		client := inventory.NewRealnameClient(dep.DBClient())
+		verification, err := client.GetVerification(c, props.VerificationID)
+		if err != nil {
+			return serializer.NewError(serializer.CodeDBError, "Realname verification not found", err)
+		}
+		if verification.Status == inventory.RealnameStatusPendingPayment {
+			verification.Status = inventory.RealnameStatusPending
+			verification.OrderID = payment.ID
+			if err := client.UpdateVerification(c, verification); err != nil {
+				return serializer.NewError(serializer.CodeDBError, "Failed to fulfill realname product", err)
+			}
+			_ = client.AddLog(c, verification.ID, verification.UserID, 0, "paid", payment.TradeNo)
 		}
 	}
 

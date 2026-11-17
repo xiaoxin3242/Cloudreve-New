@@ -181,6 +181,12 @@ func WebDAVAuth() gin.HandlerFunc {
 			return
 		}
 
+		if err := inventory.RealnameEnsurePermission(c, expectedUser, types.GroupPermissionRealnameWebDAV); err != nil {
+			c.Status(http.StatusForbidden)
+			c.Abort()
+			return
+		}
+
 		// 检查是否只读
 		if expectedUser.Edges.DavAccounts[0].Options.Enabled(int(types.DavAccountReadOnly)) {
 			switch c.Request.Method {

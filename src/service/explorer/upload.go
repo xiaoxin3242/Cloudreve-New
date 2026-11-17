@@ -15,6 +15,7 @@ import (
 	"github.com/cloudreve/Cloudreve/v4/pkg/hashid"
 	"github.com/cloudreve/Cloudreve/v4/pkg/request"
 	"github.com/cloudreve/Cloudreve/v4/pkg/serializer"
+	"github.com/cloudreve/Cloudreve/v4/service/realname"
 	"github.com/gin-gonic/gin"
 )
 
@@ -38,6 +39,9 @@ type (
 func (service *CreateUploadSessionService) Create(c context.Context) (*UploadSessionResponse, error) {
 	dep := dependency.FromContext(c)
 	user := inventory.UserFromContext(c)
+	if err := realname.EnsurePermission(c, dep, user, types.GroupPermissionRealnameUpload); err != nil {
+		return nil, err
+	}
 	m := manager.NewFileManager(dep, user)
 	defer m.Recycle()
 

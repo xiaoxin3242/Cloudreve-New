@@ -5,6 +5,7 @@ import BasicInfoSection from "./BasicInfoSection";
 import DefaultPinnedSection from "./DefaultPinnedSection";
 import FileManagementSection from "./FileManagementSection";
 import { GroupSettingContext } from "./GroupSettingWrapper";
+import RealnameSection from "./RealnameSection";
 import ShareSection from "./ShareSection";
 import UploadDownloadSection from "./UploadDownloadSection";
 
@@ -16,6 +17,7 @@ const GroupForm = () => {
       <Stack spacing={5}>
         <BasicInfoSection />
         <ShareSection />
+        <RealnameSection />
         <DefaultPinnedSection />
         <FileManagementSection />
         <UploadDownloadSection />

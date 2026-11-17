@@ -24,6 +24,7 @@ import (
 	"github.com/cloudreve/Cloudreve/v4/pkg/setting"
 	"github.com/cloudreve/Cloudreve/v4/pkg/util"
 	"github.com/cloudreve/Cloudreve/v4/service/audit"
+	"github.com/cloudreve/Cloudreve/v4/service/realname"
 	"github.com/gin-gonic/gin"
 	"github.com/gofrs/uuid"
 	"github.com/samber/lo"
@@ -72,6 +73,12 @@ func (service *ArchiveService) DownloadArchived(c *gin.Context) error {
 	}
 
 	util.WithValue(c, inventory.UserCtx{}, requester)
+
+	// Packing every file into one archive is a download: it must honour the same
+	// real-name restriction as a single-file download.
+	if err := realname.EnsurePermission(c, dep, requester, types.GroupPermissionRealnameDownload); err != nil {
+		return err
+	}
 
 	fm := manager.NewFileManager(dep, requester)
 	defer fm.Recycle()

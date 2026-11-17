@@ -67,6 +67,10 @@ func InitializeDBClient(l logging.Logger,
 		return nil, err
 	}
 
+	if err := EnsureVASColumns(ctx, client, l); err != nil {
+		return nil, err
+	}
+
 	if err := MigrateVASProductTypes(ctx, client, l); err != nil {
 		return nil, err
 	}
@@ -76,6 +80,10 @@ func InitializeDBClient(l logging.Logger,
 	}
 
 	if err := EnsureShareACLSchema(ctx, client, l); err != nil {
+		return nil, err
+	}
+
+	if err := EnsureRealnameSchema(ctx, client, l); err != nil {
 		return nil, err
 	}
 

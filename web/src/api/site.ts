@@ -61,6 +61,8 @@ export interface SiteConfig {
   show_encryption_status?: boolean;
   full_text_search?: boolean;
   shop_nav_enabled?: boolean;
+  realname_enabled?: boolean;
+  realname_entry_visible?: boolean;
   point_enabled?: boolean;
   point_price?: number;
   share_point_gain_rate?: number;

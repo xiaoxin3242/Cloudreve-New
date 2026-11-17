@@ -295,7 +295,7 @@ func (c *vasClient) ChangeCredit(ctx context.Context, args *CreditChangeArgs) (*
 		PaymentID: args.PaymentID,
 	}
 	insert, insertArgs := c.rebind(
-		`INSERT INTO credit_changes (created_at, user_id, change, balance, reason, detail, payment_id)
+		`INSERT INTO credit_changes (created_at, user_id, `+c.quoteIdent("change")+`, balance, reason, detail, payment_id)
 VALUES (?, ?, ?, ?, ?, ?, ?)`,
 		now, args.UserID, args.Change, balance, args.Reason, args.Detail, args.PaymentID,
 	)
@@ -334,7 +334,7 @@ func (c *vasClient) ListCreditChanges(ctx context.Context, userID int, args *Pag
 	}
 
 	query, queryArgs := c.rebind(
-		`SELECT id, created_at, user_id, change, balance, reason, detail, payment_id
+		`SELECT id, created_at, user_id, `+c.quoteIdent("change")+`, balance, reason, detail, payment_id
 FROM credit_changes WHERE user_id = ? ORDER BY id DESC LIMIT ? OFFSET ?`,
 		userID, pageSize, args.Page*pageSize,
 	)
@@ -418,10 +418,10 @@ func (c *vasClient) CreateGiftCodes(ctx context.Context, args *GiftCodeArgs, cou
 			`INSERT INTO gift_codes (created_at, updated_at, code, used, qyt, product_props) VALUES (?, ?, ?, ?, ?, ?)`,
 			now, now, code, false, args.Qyt, string(props),
 		)
-	lastID, err := c.insertReturningID(ctx, query, queryArgs...)
-	if err != nil {
-		return nil, fmt.Errorf("failed to create gift code: %w", err)
-	}
+		lastID, err := c.insertReturningID(ctx, query, queryArgs...)
+		if err != nil {
+			return nil, fmt.Errorf("failed to create gift code: %w", err)
+		}
 
 		res = append(res, &GiftCode{
 			ID:           int(lastID),
@@ -1148,6 +1148,16 @@ func (c *vasClient) insertReturningID(ctx context.Context, query string, args ..
 		return 0, err
 	}
 	return res.LastInsertId()
+}
+
+// quoteIdent quotes a column name that collides with a reserved keyword in one
+// of the supported dialects. `change` is reserved in MySQL (ALTER TABLE ...
+// CHANGE), so it must be quoted there, while Postgres needs double quotes.
+func (c *vasClient) quoteIdent(name string) string {
+	if c.client.Driver().Dialect() == dialect.Postgres {
+		return `"` + name + `"`
+	}
+	return "`" + name + "`"
 }
 
 func (c *vasClient) rebind(query string, args ...any) (string, []any) {

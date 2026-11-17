@@ -11,6 +11,7 @@ import (
 	"github.com/cloudreve/Cloudreve/v4/pkg/hashid"
 	"github.com/cloudreve/Cloudreve/v4/pkg/serializer"
 	"github.com/cloudreve/Cloudreve/v4/service/audit"
+	"github.com/cloudreve/Cloudreve/v4/service/realname"
 	"github.com/gin-gonic/gin"
 )
 
@@ -36,6 +37,20 @@ func (s *EntityDownloadService) Serve(c *gin.Context) error {
 	}
 
 	defer entitySource.Close()
+
+	// Real-name restriction. The content endpoint serves both personal
+	// downloads and share downloads, so the permission bit is chosen from the
+	// file ownership and the legacy exemption is evaluated against the owner.
+	entity := entitySource.Entity()
+	ownerID := 0
+	if entity != nil {
+		ownerID = entity.OwnerID()
+	}
+	if err := realname.EnsureDownloadPermission(c, dep, user, ownerID); err != nil {
+		if entity == nil || !realname.LegacyFileAllowedForOwner(c, dep, ownerID, entity.CreatedAt()) {
+			return err
+		}
+	}
 
 	// Set cache header for public resource
 	settings := dep.SettingProvider()

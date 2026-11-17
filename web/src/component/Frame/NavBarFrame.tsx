@@ -16,6 +16,7 @@ import Main from "./NavBar/AppMain.tsx";
 import SplitHandle from "./NavBar/SplitHandle.tsx";
 import TopAppBar from "./NavBar/TopAppBar.tsx";
 import SiteAnnouncement from "./SiteAnnouncement.tsx";
+import RealnameNotice from "./RealnameNotice.tsx";
 
 export enum PageVariant {
   default,
@@ -61,6 +62,7 @@ const NavBarFrame = ({ variant }: NavBarFrameProps) => {
           {variant != PageVariant.dashboard && <ContextMenu fmIndex={FileManagerIndex.main} />}
           <Dialogs />
           <SiteAnnouncement />
+          <RealnameNotice />
           <Uploader />
           {variant != PageVariant.dashboard && <SearchPopup />}
           <Main />

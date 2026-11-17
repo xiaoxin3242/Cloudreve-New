@@ -74,6 +74,10 @@ type SiteConfig struct {
 	AppForumLink        string `json:"app_forum,omitempty"`
 	ShopNavEnabled      bool   `json:"shop_nav_enabled,omitempty"`
 
+	// Real-name verification entry, used by the sidebar navigation.
+	RealnameEnabled      bool `json:"realname_enabled,omitempty"`
+	RealnameEntryVisible bool `json:"realname_entry_visible,omitempty"`
+
 	// Value added service settings, matching Pro's /site/config/vas payload.
 	PointEnabled       bool                    `json:"point_enabled,omitempty"`
 	PointPrice         int64                   `json:"point_price,omitempty"`
@@ -163,6 +167,8 @@ func (s *GetSettingService) GetSiteConfig(c *gin.Context) (*SiteConfig, error) {
 			FullTextSearch:       settings.FTSEnabled(c),
 			SharedWithMeACL:      settings.SharedWithMeACL(c),
 			ShopNavEnabled:       settings.VAS(c).ShopNavEnabled,
+			RealnameEnabled:      realnameEnabled(c),
+			RealnameEntryVisible: realnameEntryVisible(c),
 		}, nil
 	case "emojis":
 		emojis := settings.EmojiPresets(c)
@@ -247,29 +253,47 @@ func (s *GetSettingService) GetSiteConfig(c *gin.Context) (*SiteConfig, error) {
 	customNavItems := settings.CustomNavItems(c)
 	customHTML := settings.CustomHTML(c)
 	return &SiteConfig{
-		InstanceID:          siteBasic.ID,
-		SiteName:            siteBasic.Name,
-		SiteNotice:          siteBasic.Notice,
-		SharedWithMeACL:     settings.SharedWithMeACL(c),
-		Themes:              themes.Themes,
-		DefaultTheme:        themes.DefaultTheme,
-		User:                &userRes,
-		Logo:                logo.Normal,
-		LogoLight:           logo.Light,
-		CaptchaType:         settings.CaptchaType(c),
-		TurnstileSiteID:     settings.TurnstileCaptcha(c).Key,
-		ReCaptchaKey:        reCaptcha.Key,
-		CapInstanceURL:      capCaptcha.InstanceURL,
-		CapSiteKey:          capCaptcha.SiteKey,
-		CapAssetServer:      capCaptcha.AssetServer,
-		AppPromotion:        appSetting.Promotion,
-		DesktopAppPromotion: appSetting.DesktopPromotion,
-		AppFeedbackLink:     appSetting.FeedbackLink,
-		AppForumLink:        appSetting.ForumLink,
-		ShopNavEnabled:      settings.VAS(c).ShopNavEnabled,
-		CustomNavItems:      customNavItems,
-		CustomHTML:          customHTML,
+		InstanceID:           siteBasic.ID,
+		SiteName:             siteBasic.Name,
+		SiteNotice:           siteBasic.Notice,
+		SharedWithMeACL:      settings.SharedWithMeACL(c),
+		Themes:               themes.Themes,
+		DefaultTheme:         themes.DefaultTheme,
+		User:                 &userRes,
+		Logo:                 logo.Normal,
+		LogoLight:            logo.Light,
+		CaptchaType:          settings.CaptchaType(c),
+		TurnstileSiteID:      settings.TurnstileCaptcha(c).Key,
+		ReCaptchaKey:         reCaptcha.Key,
+		CapInstanceURL:       capCaptcha.InstanceURL,
+		CapSiteKey:           capCaptcha.SiteKey,
+		CapAssetServer:       capCaptcha.AssetServer,
+		AppPromotion:         appSetting.Promotion,
+		DesktopAppPromotion:  appSetting.DesktopPromotion,
+		AppFeedbackLink:      appSetting.FeedbackLink,
+		AppForumLink:         appSetting.ForumLink,
+		ShopNavEnabled:       settings.VAS(c).ShopNavEnabled,
+		RealnameEnabled:      realnameEnabled(c),
+		RealnameEntryVisible: realnameEntryVisible(c),
+		CustomNavItems:       customNavItems,
+		CustomHTML:           customHTML,
 	}, nil
+}
+
+func realnameEnabled(c *gin.Context) bool {
+	value, err := dependency.FromContext(c).SettingClient().Get(c, "realname_enabled")
+	if err != nil {
+		return false
+	}
+	return value == "1" || strings.EqualFold(value, "true")
+}
+
+func realnameEntryVisible(c *gin.Context) bool {
+	value, err := dependency.FromContext(c).SettingClient().Get(c, "realname_entry_visible")
+	if err != nil || value == "" {
+		return true
+	}
+	return value == "1" || strings.EqualFold(value, "true")
 }
 
 func firstNonEmptyProviderName(name, providerType string) string {

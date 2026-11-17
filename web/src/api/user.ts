@@ -102,6 +102,14 @@ export const GroupPermission = {
   ignore_file_permission: 16,
   unique_direct_link: 17,
   folder_direct_link: 18,
+  realname_required: 19,
+  realname_share: 20,
+  realname_share_download: 21,
+  realname_direct_link: 22,
+  realname_upload: 23,
+  realname_download: 24,
+  realname_webdav: 25,
+  realname_remote_download: 26,
 };
 
 export interface UserStoragePolicy {

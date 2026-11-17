@@ -74,6 +74,10 @@ type (
 		persist         func()
 		permission      inventory.SharePermission
 		aclLoaded       bool
+		// downloadRequired is set by RecordRequiredCapabilities for operations
+		// that actually fetch file content, so plain browsing is not gated by
+		// the share-download real-name permission.
+		downloadRequired bool
 	}
 
 	shareNavigatorState struct {
@@ -309,6 +313,19 @@ func (n *shareNavigator) capabilitySet(ctx context.Context, isSearching bool) *b
 	return capabilities
 }
 
+// RecordRequiredCapabilities remembers whether the current operation needs to
+// read file content. Only such operations are subject to the share-download
+// real-name restriction; listing and metadata lookups are not.
+func (n *shareNavigator) RecordRequiredCapabilities(capabilities []NavigatorCapability) {
+	n.downloadRequired = false
+	for _, capability := range capabilities {
+		if capability == NavigatorCapabilityDownloadFile {
+			n.downloadRequired = true
+			return
+		}
+	}
+}
+
 // AllowNonOwnerOperation lets ACL-authorized viewers perform operations that
 // are otherwise restricted to the file owner.
 func (n *shareNavigator) AllowNonOwnerOperation(capability NavigatorCapability) bool {
@@ -402,6 +419,19 @@ func (n *shareNavigator) walkNext(ctx context.Context, root *File, next string, 
 	nextFile, err := n.baseNavigator.walkNext(ctx, root, next, isLeaf)
 	if err != nil {
 		return nil, err
+	}
+
+	// Share downloads are gated on the visitor's share-download permission,
+	// while the legacy exemption is evaluated against the file owner's
+	// verification history: the owner's pre-verification files stay accessible.
+	// Only operations that require the download capability are gated, so
+	// browsing a shared file does not trigger the restriction.
+	if isLeaf && n.downloadRequired && n.owner != nil && n.user.ID != n.owner.ID {
+		if err := inventory.RealnameEnsurePermission(ctx, n.user, types.GroupPermissionRealnameShareDownload); err != nil {
+			if !inventory.RealnameLegacyFileAllowed(ctx, n.owner, nextFile.CreatedAt()) {
+				return nil, err
+			}
+		}
 	}
 
 	return nextFile, nil

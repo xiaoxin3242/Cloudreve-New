@@ -79,6 +79,7 @@ export interface GroupSetting {
   redirected_source?: boolean;
   default_pinned_shares?: PinnedShareSetting[];
   available_nodes?: number[];
+  realname_template_id?: number;
 }
 
 export interface PinnedShareSetting {
@@ -347,6 +348,7 @@ export enum ProductType {
   group = 2,
   storage = 3,
   points = 4,
+  realname = 5,
 }
 
 export enum GiftCodeProductType {

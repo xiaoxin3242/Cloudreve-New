@@ -39,6 +39,7 @@ type (
 		RedirectedSource      bool                   `json:"redirected_source,omitempty"`
 		DefaultPinnedShares   []PinnedShare          `json:"default_pinned_shares,omitempty"`
 		AvailableNodes        []int                  `json:"available_nodes,omitempty"`
+		RealnameTemplateID    int                    `json:"realname_template_id,omitempty"` // 绑定的实名模板，0 表示不要求实名
 	}
 
 	PinnedShare struct {
@@ -270,6 +271,17 @@ const (
 	GroupPermissionIgnoreFileOwnership
 	GroupPermissionUniqueRedirectDirectLink
 	GroupPermissionFolderDirectLink
+
+	// Real-name verification related permissions. Appended at the end so
+	// existing bit indexes stay stable.
+	GroupPermissionRealnameRequired
+	GroupPermissionRealnameShare
+	GroupPermissionRealnameShareDownload
+	GroupPermissionRealnameDirectLink
+	GroupPermissionRealnameUpload
+	GroupPermissionRealnameDownload
+	GroupPermissionRealnameWebDAV
+	GroupPermissionRealnameRemoteDownload
 )
 
 const (

@@ -15,6 +15,7 @@ import (
 	"github.com/cloudreve/Cloudreve/v4/pkg/serializer"
 	"github.com/cloudreve/Cloudreve/v4/service/audit"
 	"github.com/cloudreve/Cloudreve/v4/service/explorer"
+	"github.com/cloudreve/Cloudreve/v4/service/realname"
 	"github.com/gin-gonic/gin"
 )
 
@@ -71,6 +72,10 @@ func (service *ShareCreateService) Upsert(c *gin.Context, existed int) (string, 
 	// Check group permission for creating share link
 	if !user.Edges.Group.Permissions.Enabled(int(types.GroupPermissionShare)) {
 		return "", serializer.NewError(serializer.CodeGroupNotAllowed, "Group permission denied", nil)
+	}
+
+	if err := realname.EnsurePermission(c, dep, user, types.GroupPermissionRealnameShare); err != nil {
+		return "", err
 	}
 
 	uri, err := fs.NewUriFromString(service.Uri)

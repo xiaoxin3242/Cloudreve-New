@@ -2,9 +2,10 @@ import { LoadingButton } from "@mui/lab";
 import { Collapse, Grid2, Link, Stack, Typography, useMediaQuery, useTheme, styled } from "@mui/material";
 import { useSnackbar } from "notistack";
 import { bindPopover, bindTrigger, usePopupState } from "material-ui-popup-state/hooks";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { sendUpdateUserSetting } from "../../../api/api.ts";
+import { getRealnameStatus, RealnameVerification } from "../../../api/realname.ts";
 import { UserSettings, ShareLinksInProfileLevel } from "../../../api/user.ts";
 import { useAppDispatch } from "../../../redux/hooks.ts";
 import { confirmOperation } from "../../../redux/thunks/dialog.ts";
@@ -34,6 +35,27 @@ const ProfileDropButton = styled(DefaultButton)(({ theme }) => ({
   left: "-4px",
 }));
 
+const realnameStatusKey = (status?: string) => {
+  switch (status) {
+    case "verified":
+      return "realname.statusVerified";
+    case "pending":
+      return "realname.statusPending";
+    case "processing":
+      return "realname.statusProcessing";
+    case "rejected":
+      return "realname.statusRejected";
+    case "expired":
+      return "realname.statusExpired";
+    case "revoked":
+      return "realname.statusRevoked";
+    case "pending_payment":
+      return "realname.statusPendingPayment";
+    default:
+      return "realname.statusUnverified";
+  }
+};
+
 const ProfileSetting = ({ setting, setSetting }: ProfileSettingProps) => {
   const { t } = useTranslation();
   const { enqueueSnackbar } = useSnackbar();
@@ -44,6 +66,13 @@ const ProfileSetting = ({ setting, setSetting }: ProfileSettingProps) => {
 
   const user = SessionManager.currentLoginOrNull();
   const [nick, setNick] = useState(user?.user.nickname);
+  const [realname, setRealname] = useState<RealnameVerification | null>(null);
+
+  useEffect(() => {
+    dispatch(getRealnameStatus())
+      .then((resp) => setRealname(resp ?? null))
+      .catch(() => undefined);
+  }, [dispatch]);
   const [nickLoading, setNickLoading] = useState(false);
   const [profileSettingLoading, setProfileSettingLoading] = useState(false);
   const [membershipLoading, setMembershipLoading] = useState(false);
@@ -194,6 +223,21 @@ const ProfileSetting = ({ setting, setSetting }: ProfileSettingProps) => {
                   onValueChange={onProfileSettingChange}
                   {...bindPopover(profileSettingPopup)}
                 />
+              </SettingForm>
+
+              <SettingForm title={t("realname.title")} noContainer lgWidth={6}>
+                <Stack spacing={0.5}>
+                  <Typography variant={"body2"} color={"textSecondary"}>
+                    {realname?.status === "verified"
+                      ? `${realname.real_name_mask ?? ""} ${realname.id_card_mask ?? ""}`.trim()
+                      : t(realnameStatusKey(realname?.status))}
+                  </Typography>
+                  {realname?.verified_at && (
+                    <Typography variant={"caption"} color={"textSecondary"}>
+                      {t("realname.verifiedAt", { time: new Date(realname.verified_at).toLocaleString() })}
+                    </Typography>
+                  )}
+                </Stack>
               </SettingForm>
             </Grid2>
           </Stack>

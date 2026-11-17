@@ -1,11 +1,13 @@
 import { Icon as Iconify } from "@iconify/react";
 import { Box, SvgIconProps, useTheme } from "@mui/material";
 import SvgIcon from "@mui/material/SvgIcon/SvgIcon";
-import { memo, useMemo } from "react";
+import { memo, useEffect, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { useLocation, useNavigate } from "react-router-dom";
+import { useSnackbar } from "notistack";
+import { getRealnameStatus } from "../../../api/realname.ts";
 import { GroupPermission } from "../../../api/user.ts";
-import { useAppSelector } from "../../../redux/hooks.ts";
+import { useAppDispatch, useAppSelector } from "../../../redux/hooks.ts";
 import SessionManager from "../../../session";
 import { GroupBS } from "../../../session/utils.ts";
 import BoxMultiple from "../../Icons/BoxMultiple.tsx";
@@ -87,6 +89,12 @@ const ShopNavigationItem: NavigationItem = {
   label: "navbar.shop",
   icon: [BuildingShopFilled, BuildingShop],
   path: "/shop",
+};
+
+const RealnameNavigationItem: NavigationItem = {
+  label: "realname.title",
+  icon: [Person, PersonOutlined],
+  path: "/realname",
 };
 
 export const SideNavItemComponent = ({ item }: { item: NavigationItem }) => {
@@ -172,6 +180,11 @@ AdminNavigationItems = [
     path: "/admin/user",
   },
   {
+    label: "dashboard:nav.realname",
+    icon: [ShieldLockFilled, ShieldLock],
+    path: "/admin/realname",
+  },
+  {
     label: "dashboard:nav.files",
     icon: [Folder, FolderOutlined],
     path: "/admin/file",
@@ -234,7 +247,12 @@ export const AdminPageNavigation = memo(() => {
 });
 
 const PageNavigation = () => {
+  const dispatch = useAppDispatch();
+  const { t } = useTranslation("application");
+  const { enqueueSnackbar } = useSnackbar();
   const shopNavEnabled = useAppSelector((state) => state.siteConfig.basic.config.shop_nav_enabled);
+  const realnameEnabled = useAppSelector((state) => state.siteConfig.basic.config.realname_enabled);
+  const realnameEntryVisible = useAppSelector((state) => state.siteConfig.basic.config.realname_entry_visible);
   const appPromotionEnabled = useAppSelector((state) => state.siteConfig.basic.config.app_promotion);
   const user = SessionManager.currentLoginOrNull();
   const isAdmin = useMemo(() => {
@@ -247,6 +265,33 @@ const PageNavigation = () => {
     return GroupBS(user?.user).enabled(GroupPermission.webdav) || appPromotionEnabled;
   }, [user?.user?.group?.permission, appPromotionEnabled]);
   const isLogin = !!user;
+
+  useEffect(() => {
+    if (!isLogin || !realnameEnabled) return;
+    const key = "realname_expiry_notice:" + new Date().toDateString();
+    try {
+      if (sessionStorage.getItem(key)) return;
+    } catch {
+      // ignore storage failures
+    }
+    dispatch(getRealnameStatus())
+      .then((status) => {
+        if (!status) return;
+        if (status.status === "expired" || status.expiring_soon) {
+          enqueueSnackbar({
+            message:
+              status.status === "expired" ? t("realname.expiryLoginExpired") : t("realname.expiryLoginSoon"),
+            variant: "warning",
+          });
+          try {
+            sessionStorage.setItem(key, "1");
+          } catch {
+            // ignore storage failures
+          }
+        }
+      })
+      .catch(() => undefined);
+  }, [dispatch, enqueueSnackbar, isLogin, realnameEnabled]);
   const customNavItems = useAppSelector((state) => state.siteConfig.basic.config.custom_nav_items);
 
   return (
@@ -261,6 +306,9 @@ const PageNavigation = () => {
             <SideNavItemComponent item={TaskNavigationItem} />
             {remoteDownloadEnabled && <SideNavItemComponent item={RemoteDownloadNavigationItem} />}
             {shopNavEnabled && <SideNavItemComponent item={ShopNavigationItem} />}
+            {realnameEnabled && realnameEntryVisible !== false && (
+              <SideNavItemComponent item={RealnameNavigationItem} />
+            )}
           </>
         </Box>
       )}

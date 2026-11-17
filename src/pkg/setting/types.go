@@ -174,6 +174,7 @@ var (
 	CronTypeEntityCollect    = CronType("entity_collect")
 	CronTypeTrashBinCollect  = CronType("trash_bin_collect")
 	CronTypeOauthCredRefresh = CronType("oauth_cred_refresh")
+	CronTypeRealnameExpiry   = CronType("realname_expiry")
 	CronTypeNotifyUser       = CronType("notify_user")
 	CronTypeBanUser          = CronType("ban_user")
 )

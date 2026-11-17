@@ -1,0 +1,101 @@
+import { Box, DialogContent, DialogProps, Typography } from "@mui/material";
+import { useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
+import { useNavigate } from "react-router-dom";
+import { getRealnameConfig, RealnameConfig, RealnameVerification } from "../../api/realname.ts";
+import { useAppDispatch, useAppSelector } from "../../redux/hooks.ts";
+import { ConfigLoadState } from "../../redux/siteConfigSlice.ts";
+import SessionManager from "../../session";
+import DraggableDialog from "../Dialogs/DraggableDialog.tsx";
+
+// Persisted per verification record so the reminder is shown once per state
+// change (new user prompt, expiry) rather than on every page load.
+const noticeKey = (v?: RealnameVerification | null): string =>
+  v?.id ? `realname_notice_${v.id}_${v.status}` : "realname_notice_new_user";
+
+const RealnameNotice = () => {
+  const { t } = useTranslation("application");
+  const dispatch = useAppDispatch();
+  const navigate = useNavigate();
+  const enabled = useAppSelector((state) => state.siteConfig.basic.config.realname_enabled);
+  const basicLoaded = useAppSelector((state) => state.siteConfig.basic.loaded);
+
+  const [open, setOpen] = useState(false);
+  const [config, setConfig] = useState<RealnameConfig | null>(null);
+  const [readKey, setReadKey] = useState("");
+
+  useEffect(() => {
+    if (!enabled || basicLoaded === ConfigLoadState.NotLoaded) {
+      return;
+    }
+    if (SessionManager.currentLoginOrNull() == null) {
+      return;
+    }
+
+    dispatch(getRealnameConfig())
+      .then((resp) => {
+        if (!resp?.enabled || !resp.template) {
+          return;
+        }
+
+        const verification = resp.verification;
+        const key = noticeKey(verification);
+        if (SessionManager.get(key)) {
+          return;
+        }
+
+        if (!verification && resp.new_user_prompt) {
+          setConfig(resp);
+          setReadKey(key);
+          setOpen(true);
+          return;
+        }
+
+        if (verification?.status === "expired" && resp.notify_login) {
+          setConfig(resp);
+          setReadKey(key);
+          setOpen(true);
+        }
+      })
+      .catch(() => undefined);
+  }, [enabled, basicLoaded, dispatch]);
+
+  const dismiss = (goVerify: boolean) => {
+    if (readKey) {
+      SessionManager.set(readKey, 1);
+    }
+    setOpen(false);
+    if (goVerify) {
+      navigate("/realname");
+    }
+  };
+
+  const handleClose: DialogProps["onClose"] = () => dismiss(false);
+  const expired = config?.verification?.status === "expired";
+
+  return (
+    <DraggableDialog
+      title={expired ? t("realname.title") : t("realname.newUserTitle")}
+      showActions
+      onAccept={() => dismiss(true)}
+      dialogProps={{
+        open,
+        fullWidth: true,
+        maxWidth: "sm",
+        onClose: handleClose,
+      }}
+    >
+      <DialogContent>
+        <Box sx={{ overflowWrap: "break-word" }}>
+          <Typography variant="body2">
+            {expired
+              ? t("realname.expiryLoginExpired")
+              : config?.new_user_prompt_text || t("realname.hint")}
+          </Typography>
+        </Box>
+      </DialogContent>
+    </DraggableDialog>
+  );
+};
+
+export default RealnameNotice;

@@ -194,6 +194,13 @@ export const router = createBrowserRouter([
                 },
               },
               {
+                path: "realname",
+                async lazy() {
+                  let { RealnameSetting } = await import("../component/Admin/AdminBundle.tsx");
+                  return { Component: RealnameSetting };
+                },
+              },
+              {
                 path: "file",
                 async lazy() {
                   let { FileSetting } = await import("../component/Admin/AdminBundle.tsx");
@@ -291,6 +298,13 @@ export const router = createBrowserRouter([
             async lazy() {
               let { Setting } = await import("../component/Pages/Pages");
               return { Component: Setting };
+            },
+          },
+          {
+            path: "/realname",
+            async lazy() {
+              let { Realname } = await import("../component/Pages/Pages");
+              return { Component: Realname };
             },
           },
           {

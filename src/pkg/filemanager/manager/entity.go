@@ -103,6 +103,13 @@ func (m *manager) GetDirectLink(ctx context.Context, urls ...*fs.URI) ([]DirectL
 			continue
 		}
 
+		if err := inventory.RealnameEnsurePermission(ctx, m.user, types.GroupPermissionRealnameDirectLink); err != nil {
+			if !inventory.RealnameLegacyFileAllowed(ctx, m.user, file.CreatedAt()) {
+				ae.Add(url.String(), err)
+				continue
+			}
+		}
+
 		isFolder := file.Type() == types.FileTypeFolder
 		if file.Type() != types.FileTypeFile && !isFolder {
 			ae.Add(url.String(), fs.ErrEntityNotExist)
