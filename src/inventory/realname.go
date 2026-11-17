@@ -148,7 +148,7 @@ FROM realname_templates WHERE deleted_at IS NULL`
 	query += ` ORDER BY sort ASC, id ASC`
 
 	rows := new(entsql.Rows)
-	if err := c.client.Driver().Query(ctx, query, nil, rows); err != nil {
+	if err := c.client.Driver().Query(ctx, query, []any{}, rows); err != nil {
 		return nil, fmt.Errorf("failed to list realname templates: %w", err)
 	}
 	defer rows.Close()

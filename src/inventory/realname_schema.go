@@ -223,7 +223,7 @@ func EnsureRealnameSchema(ctx context.Context, client *ent.Client, l logging.Log
 
 	for _, stmt := range statements {
 		var res sql.Result
-		if err := drv.Exec(ctx, stmt, nil, &res); err != nil {
+		if err := drv.Exec(ctx, stmt, []any{}, &res); err != nil {
 			return fmt.Errorf("failed to ensure realname schema: %w", err)
 		}
 	}
@@ -252,7 +252,7 @@ func EnsureRealnameSchema(ctx context.Context, client *ent.Client, l logging.Log
 
 	for _, stmt := range patchStatements {
 		var res sql.Result
-		if err := drv.Exec(ctx, stmt, nil, &res); err != nil && l != nil {
+		if err := drv.Exec(ctx, stmt, []any{}, &res); err != nil && l != nil {
 			l.Debug("Real-name schema column patch skipped")
 		}
 	}
