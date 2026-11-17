@@ -1,9 +1,9 @@
 # Cloudreve-New
 
 [![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue.svg)](LICENSE)
-[![Release](https://img.shields.io/github/v/release/Dark-CC/Cloudreve-New?include_prereleases&sort=semver)](https://github.com/Dark-CC/Cloudreve-New/releases)
-[![Build](https://github.com/Dark-CC/Cloudreve-New/actions/workflows/build.yml/badge.svg)](https://github.com/Dark-CC/Cloudreve-New/actions/workflows/build.yml)
-[![Docker](https://img.shields.io/badge/ghcr.io-cloudreve--new-2496ed?logo=docker&logoColor=white)](https://github.com/Dark-CC/Cloudreve-New/pkgs/container/cloudreve-new)
+[![Release](https://img.shields.io/github/v/release/xiaoxin3242/Cloudreve-New?include_prereleases&sort=semver)](https://github.com/xiaoxin3242/Cloudreve-New/releases)
+[![Build](https://github.com/xiaoxin3242/Cloudreve-New/actions/workflows/release.yml/badge.svg)](https://github.com/xiaoxin3242/Cloudreve-New/actions/workflows/release.yml)
+[![Docker](https://img.shields.io/badge/ghcr.io-cloudreve--new-2496ed?logo=docker&logoColor=white)](https://github.com/xiaoxin3242/Cloudreve-New/pkgs/container/cloudreve-new)
 
 [English](#english) · [中文](#中文)
 
@@ -11,6 +11,8 @@ Cloudreve-New 是基于 [Cloudreve](https://github.com/cloudreve/Cloudreve) v4 �
 自托管网盘增强分支。它在保留社区版架构、数据模型与 API 兼容性的前提下，补齐了原社区版
 缺失的商业功能（滥用举报、审计日志、SSO、增值服务/支付/积分、分享 ACL、组多存储策略、
 负载均衡、归档迁移等），并让前端布局与管理端交互与官方 Pro 版保持一致。
+
+本分支同时修复了社区版默认配置迁移在软删除数据下的崩溃问题，详见 [本分支修复](#本分支修复)。
 
 > **本项目是非官方分支，与 Cloudreve 官方无任何关联，也不是 Pro 版的替代授权。**
 > 项目不包含、不分发、不反编译任何 Pro 版本的二进制或前端资源。
@@ -29,11 +31,31 @@ Cloudreve-New 是基于 [Cloudreve](https://github.com/cloudreve/Cloudreve) v4 �
 - **站点公告、默认分享快捷方式、邮件模板、默认置顶**等 Pro 设置项
 - 管理端页面布局、字段、图标与 Pro 对齐（**不含**授权/许可证销售相关页面）
 
+## 本分支修复
+
+### 默认配置迁移在软删除数据下崩溃（4.19.1）
+
+- **现象**：升级或首次启动初始化数据库时，如果 `settings` 表中存在被软删除的默认配置，
+  程序会在写入下一条默认配置时抛出唯一键冲突并直接 `panic` 退出；手动删除冲突项后，
+  重启又会卡在下一条配置，表现为 `oidc_wellknown` → `qq_login` → `qq_login_config`
+  这样逐条推进的“接力报错”。
+- **根因**：`settings` 表启用了软删除（`deleted_at`），但 `name` 上的唯一索引仍然覆盖
+  软删除行。迁移代码查询“已存在配置”时默认过滤了软删除行，误判为不存在后再次 INSERT，
+  触发 `UNIQUE constraint failed: settings.name`。
+- **修复**：
+  - 存在性检查包含软删除记录，已配置的键直接跳过，不覆盖现有值；
+  - 被软删除的配置行原地恢复（清除 `deleted_at` 并写回默认值），不再产生重复 `name`；
+  - 单条配置遇到唯一键冲突只记录警告并继续处理其余配置，不再中断整批或 `panic`；
+  - `db_version_*` 标记与补丁版本标记同样按幂等方式读写，避免标记被软删除后
+    每次启动都重跑迁移与补丁。
+- **影响范围**：仅调整初始化/升级路径的数据写入方式，不修改表结构、配置键名或运行期行为，
+  SQLite、MySQL/MariaDB、PostgreSQL 均适用。
+
 ## 快速开始
 
 ### 下载预编译版本
 
-前往 [Releases](https://github.com/Dark-CC/Cloudreve-New/releases) 下载对应平台的压缩包：
+前往 [Releases](https://github.com/xiaoxin3242/Cloudreve-New/releases) 下载对应平台的压缩包：
 
 ```text
 cloudreve_<version>_linux_amd64.tar.gz
@@ -72,7 +94,7 @@ chmod +x cloudreve
 docker run -d --name cloudreve \
   -p 5212:5212 -p 6888:6888 -p 6888:6888/udp \
   -v $(pwd)/data:/cloudreve/data \
-  ghcr.io/dark-cc/cloudreve-new:latest
+  ghcr.io/xiaoxin3242/cloudreve-new:latest
 ```
 
 或使用仓库内的 `docker-compose.yml`：
@@ -127,12 +149,12 @@ docker build -t cloudreve-new:local .
 所有平台产物与容器镜像都由 GitHub Actions 构建，本地无需安装 Go/Node 工具链：
 
 ```bash
-git tag v4.19.3
-git push origin v4.19.3
+git tag v4.19.1
+git push origin v4.19.1
 ```
 
 推送 tag 后，`.github/workflows/release.yml` 会自动构建 12 个平台的二进制、
-发布 Release 并推送多架构镜像到 `ghcr.io/dark-cc/cloudreve-new`。
+发布 Release 并推送多架构镜像到 `ghcr.io/xiaoxin3242/cloudreve-new`。
 日常提交不会触发任何 CI，Actions 页面只保留发版记录。
 
 ## 配置
