@@ -80,7 +80,7 @@ func (s *PaymentCallbackService) Callback(c *gin.Context) error {
 	}
 	claimed, err := dep.VASClient().MarkPaymentFulfilling(c, payment.ID)
 	if err != nil {
-		return serializer.NewError(serializer.CodeDBError, "Failed to claim payment", err)
+		return serializer.NewError(serializer.CodeDBError, "Failed to claim payment: "+err.Error(), nil)
 	}
 	if !claimed {
 		return nil
@@ -288,7 +288,7 @@ func (s *PaymentCallbackEpayService) CallbackEpay(c *gin.Context) error {
 
 	claimed, err := dep.VASClient().MarkPaymentFulfilling(c, payment.ID)
 	if err != nil {
-		return serializer.NewError(serializer.CodeDBError, "Failed to claim payment", err)
+		return serializer.NewError(serializer.CodeDBError, "Failed to claim payment: "+err.Error(), nil)
 	}
 	if !claimed {
 		return nil

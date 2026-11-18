@@ -699,6 +699,14 @@ func EnsureProColumns(ctx context.Context, client *ent.Client, l logging.Logger)
 		}
 	}
 
+	// Early builds declared payments.status as ENUM. Later states such as
+	// "fulfilling" are rejected by strict mode, so a paid order can never be
+	// fulfilled. Widen the column to VARCHAR when it is still an ENUM; ENUM
+	// values are converted to the equivalent strings automatically.
+	if err := widenPaymentStatusEnum(ctx, client, l); err != nil && l != nil {
+		l.Warning("Failed to widen payments.status: %s", err)
+	}
+
 	// Databases migrated from Pro carry the price in price_points while the
 	// This schema reads price. Backfill once so migrated paid shares keep their
 	// price instead of silently becoming free.
@@ -812,6 +820,36 @@ func backfillSharePrice(ctx context.Context, client *ent.Client, l logging.Logge
 
 	return ExecuteStatements(ctx, client, l, []string{
 		`UPDATE shares SET price = price_points WHERE COALESCE(price, 0) = 0 AND COALESCE(price_points, 0) > 0`,
+	})
+}
+
+func widenPaymentStatusEnum(ctx context.Context, client *ent.Client, l logging.Logger) error {
+	drv := client.Driver()
+	if drv == nil || drv.Dialect() != dialect.MySQL {
+		return nil
+	}
+
+	rows := new(entsql.Rows)
+	query := "SELECT data_type FROM information_schema.columns WHERE table_schema = DATABASE() " +
+		"AND table_name = 'payments' AND column_name = 'status'"
+	if err := drv.Query(ctx, query, []any{}, rows); err != nil {
+		return fmt.Errorf("failed to inspect payments.status: %w", err)
+	}
+	defer rows.Close()
+
+	if !rows.Next() {
+		return nil
+	}
+	var dataType string
+	if err := rows.Scan(&dataType); err != nil {
+		return fmt.Errorf("failed to scan payments.status type: %w", err)
+	}
+	if dataType != "enum" {
+		return nil
+	}
+
+	return ExecuteStatements(ctx, client, l, []string{
+		"ALTER TABLE `payments` MODIFY COLUMN `status` VARCHAR(32) NOT NULL DEFAULT 'created'",
 	})
 }
 

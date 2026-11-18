@@ -899,7 +899,7 @@ func (s *CreatePaymentService) Create(c *gin.Context) (*PaymentResponse, error) 
 
 		claimed, err := dep.VASClient().MarkPaymentFulfilling(c, payment.ID)
 		if err != nil {
-			return nil, serializer.NewError(serializer.CodeDBError, "Failed to claim payment", err)
+			return nil, serializer.NewError(serializer.CodeDBError, "Failed to claim payment: "+err.Error(), nil)
 		}
 		if !claimed {
 			payment, err = dep.VASClient().GetPaymentByID(c, payment.ID)
@@ -1066,7 +1066,7 @@ func (s *PaymentStatusService) Status(c *gin.Context) (*PaymentResponse, error) 
 	if payment.Status == PaymentStatusPaid {
 		claimed, err := dep.VASClient().MarkPaymentFulfilling(c, payment.ID)
 		if err != nil {
-			return nil, serializer.NewError(serializer.CodeDBError, "Failed to claim payment", err)
+			return nil, serializer.NewError(serializer.CodeDBError, "Failed to claim payment: "+err.Error(), nil)
 		}
 		if !claimed {
 			payment, err = dep.VASClient().GetPaymentByID(c, payment.ID)
@@ -1187,7 +1187,7 @@ func (s *AdminFulfillPaymentService) Fulfill(c *gin.Context) (*PaymentResponse, 
 
 	claimed, err := dep.VASClient().MarkPaymentFulfilling(c, payment.ID)
 	if err != nil {
-		return nil, serializer.NewError(serializer.CodeDBError, "Failed to claim payment", err)
+		return nil, serializer.NewError(serializer.CodeDBError, "Failed to claim payment: "+err.Error(), nil)
 	}
 	if !claimed {
 		payment, err = dep.VASClient().GetPaymentByID(c, payment.ID)
