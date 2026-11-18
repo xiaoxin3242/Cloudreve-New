@@ -40,7 +40,9 @@ func (s *EntityDownloadService) Serve(c *gin.Context) error {
 
 	// Real-name restriction. The content endpoint serves both personal
 	// downloads and share downloads, so the permission bit is chosen from the
-	// file ownership and the legacy exemption is evaluated against the owner.
+	// file ownership. The legacy exemption is evaluated against the requester:
+	// an unverified visitor must not gain access merely because the file was
+	// uploaded by an older user.
 	entity := entitySource.Entity()
 	ownerID := 0
 	if entity != nil {
@@ -49,7 +51,7 @@ func (s *EntityDownloadService) Serve(c *gin.Context) error {
 		}
 	}
 	if err := realname.EnsureDownloadPermission(c, dep, user, ownerID); err != nil {
-		if entity == nil || !realname.LegacyFileAllowedForOwner(c, dep, ownerID, entity.CreatedAt()) {
+		if entity == nil || !realname.LegacyFileAllowed(c, dep, user, entity.CreatedAt()) {
 			return err
 		}
 	}

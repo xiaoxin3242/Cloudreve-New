@@ -12,6 +12,7 @@
   "copyToClipboard": "Copy",
   "close": "Close",
   "dismiss": "Dismiss",
+  "realnameGoVerify": "Verify now",
   "intlDateTime": "{{val, datetime}}",
   "seconds": "s [seconds]",
   "minutes": "m [minutes] s [seconds]",

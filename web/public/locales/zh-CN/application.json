@@ -1223,6 +1223,8 @@
     "paymentSuccess": "支付成功",
     "fulfillFailed": "订单履行失败，请联系站点管理人员。",
     "paidButton": "我已支付",
+    "notPaidYet": "尚未检测到支付结果，请完成支付后再点击「我已支付」",
+    "paymentReceived": "已收到支付，正在处理，请稍候…",
     "statusSignMissing": "支付会话已失效，请关闭窗口后重新发起支付。",
     "statusCheckFailed": "查询支付状态失败，请稍后重试。",
     "payInNewWindow": "请在弹出的新窗口中完成支付，支付完成前请不要关闭此页面。如果新窗口没有弹出，请<0>点击这里</0>。",

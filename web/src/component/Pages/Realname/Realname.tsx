@@ -27,6 +27,8 @@ import {
   submitRealname,
 } from "../../../api/realname.ts";
 import { ProductType } from "../../../api/dashboard.ts";
+import { getUserMe } from "../../../api/api.ts";
+import SessionManager from "../../../session";
 import { useAppDispatch, useAppSelector } from "../../../redux/hooks.ts";
 import { formatPrice } from "../../../util/index.ts";
 import PurchaseDialog from "../Shop/PurchaseDialog.tsx";
@@ -95,6 +97,15 @@ const Realname = () => {
   const availableMethods = useMemo(() => {
     return config?.template?.methods ?? [];
   }, [config]);
+
+  useEffect(() => {
+    // The user's group may have been upgraded by the verification, so keep the
+    // session copy fresh; otherwise in-app navigation keeps rendering the old
+    // group's permissions until a full reload.
+    dispatch(getUserMe())
+      .then((u) => SessionManager.updateUserIfExist(u))
+      .catch(() => undefined);
+  }, [dispatch]);
 
   useEffect(() => {
     let alive = true;
@@ -516,7 +527,22 @@ const Realname = () => {
           open={!!authURL}
           url={authURL}
           onClose={() => setAuthURL("")}
-          onCompleted={refreshVerification}
+          onCompleted={() => {
+            refreshVerification();
+            // 认证已完成，去掉一次性的返回码，避免刷新后再次尝试兑换。
+            try {
+              const url = new URL(window.location.href);
+              if (url.searchParams.has("code")) {
+                url.searchParams.delete("code");
+                window.history.replaceState(null, "", url.toString());
+              }
+            } catch {
+              // Ignore URL parsing failures, the reload still works.
+            }
+            // 实名通过后用户组可能已被自动升级，重新加载页面以刷新登录会话中的
+            // 用户信息，否则前端仍按旧组渲染，看不到新权限。
+            window.setTimeout(() => window.location.reload(), 800);
+          }}
         />
       </Container>
     </PageContainer>

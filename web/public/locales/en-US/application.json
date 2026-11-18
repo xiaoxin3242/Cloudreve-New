@@ -1223,6 +1223,8 @@
     "paymentSuccess": "Payment successful",
     "fulfillFailed": "Failed to fulfill order, please contact the site administrator.",
     "paidButton": "Payment completed",
+    "notPaidYet": "Payment not received yet. Complete the payment and click the button again.",
+    "paymentReceived": "Payment received. Processing, please wait…",
     "statusSignMissing": "This payment session is no longer valid. Please start a new payment.",
     "statusCheckFailed": "Failed to check the payment status. Please try again.",
     "payInNewWindow": "Please complete the payment in the new window. Do not close this page before the payment is completed. If the new window does not pop up, please <0>click here</0>.",

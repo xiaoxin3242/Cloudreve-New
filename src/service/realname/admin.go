@@ -297,6 +297,20 @@ func AdminSaveTemplate(c *gin.Context, tpl *inventory.RealnameTemplate) (*invent
 func AdminDeleteTemplate(c *gin.Context, id int) error {
 	ctx := c.Request.Context()
 	dep := dependency.FromContext(c)
+	// Refuse to delete a template that a group still binds: those users would be
+	// blocked by the real-name gate while having no way to verify. If the group
+	// list cannot be read we must not delete either, otherwise the check is
+	// silently skipped.
+	groups, err := dep.GroupClient().ListAll(ctx)
+	if err != nil {
+		return ErrInternal.WithError(err)
+	}
+	for _, g := range groups {
+		if g.Settings != nil && g.Settings.RealnameTemplateID == id {
+			return serializer.NewError(serializer.CodeParamErr,
+				fmt.Sprintf("该模板仍被用户组「%s」使用，请先在该组解除绑定", g.Name), nil)
+		}
+	}
 	client := inventory.NewRealnameClient(dep.DBClient())
 	if err := client.DeleteTemplate(ctx, id); err != nil {
 		return ErrInternal.WithError(err)
@@ -508,6 +522,9 @@ func AdminBatch(c *gin.Context, req *AdminBatchRequest) error {
 			continue
 		}
 		_ = client.AddLog(ctx, v.ID, v.UserID, operator, "admin_"+req.Action, req.Reason)
+		if req.Action == "verified" {
+			ApplyGroupUpgrade(ctx, dep, v)
+		}
 	}
 	return nil
 }

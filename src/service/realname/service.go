@@ -290,6 +290,12 @@ func GetUserConfig(c *gin.Context) (*UserConfig, error) {
 
 	latest, err := client.GetLatestVerification(ctx, u.ID)
 	if err == nil {
+		// Self-heal a missed group upgrade: the transition usually happens in
+		// the callback, but a failure there would otherwise leave the user
+		// verified yet still in the restricted group.
+		if latest != nil && latest.Status == inventory.RealnameStatusVerified {
+			ApplyGroupUpgrade(ctx, dep, latest)
+		}
 		resp.Verification = viewVerification(latest, cfg.ExpiryNotifyDays)
 	}
 
@@ -561,6 +567,14 @@ func Query(c *gin.Context, token string) (*VerificationView, error) {
 		}
 	}
 
+	// The group upgrade runs once, on the transition to verified. Should that
+	// call have failed (a transient DB error inside the provider callback, for
+	// example) the user would never be moved, so it is re-applied here as an
+	// idempotent self-heal.
+	if v.Status == inventory.RealnameStatusVerified {
+		ApplyGroupUpgrade(ctx, dep, v)
+	}
+
 	view := viewVerification(v, cfg.ExpiryNotifyDays)
 	if view.Status == inventory.RealnameStatusVerified && v.ExpiresAt != nil && v.ExpiresAt.Before(time.Now()) {
 		view.Status = inventory.RealnameStatusExpired
@@ -599,6 +613,7 @@ func refreshVerification(ctx context.Context, dep dependency.Dep, client invento
 		return err
 	}
 	_ = client.AddLog(ctx, v.ID, v.UserID, 0, "verified", "verification passed")
+	ApplyGroupUpgrade(ctx, dep, v)
 	return nil
 }
 
@@ -663,6 +678,7 @@ func HandleCallback(c *gin.Context, providerName string, params map[string]strin
 			return err
 		}
 		_ = client.AddLog(ctx, v.ID, v.UserID, 0, "verified", "provider callback passed")
+		ApplyGroupUpgrade(ctx, dep, v)
 		return nil
 	}
 

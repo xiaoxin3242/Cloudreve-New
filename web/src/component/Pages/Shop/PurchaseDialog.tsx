@@ -67,6 +67,7 @@ const PurchaseDialog = ({
   const [email, setEmail] = useState("");
   const [payment, setPayment] = useState<Payment>();
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
   const [polling, setPolling] = useState(false);
   const pollTimer = useRef<ReturnType<typeof setInterval>>();
   // The success screen auto-closes after two seconds; skip the callback if the
@@ -114,15 +115,30 @@ const PurchaseDialog = ({
     setEmail("");
     setPayment(undefined);
     setError("");
+    setNotice("");
     setPolling(false);
   }, [clearPolling]);
 
   const finishPayment = useCallback(
     (result: Payment) => {
-      clearPolling();
-      setPayment(result);
+      // The status endpoint only reports the order state, it does not repeat the
+      // payment parameters. Merging is mandatory: replacing the record would
+      // wipe the QR code and the cashier link while the order is still unpaid.
+      const prev = paymentRef.current;
+      const merged: Payment = {
+        ...(prev ?? ({} as Payment)),
+        ...result,
+        qr_code: result.qr_code || prev?.qr_code,
+        payment_url: result.payment_url || prev?.payment_url,
+        request: result.request || prev?.request,
+      };
+      paymentRef.current = merged;
+      setPayment(merged);
       setPolling(false);
+
       if (result.status === PaymentStatus.fulfilled) {
+        clearPolling();
+        setNotice("");
         setStep(3);
         window.setTimeout(() => {
           if (openRef.current) {
@@ -132,9 +148,20 @@ const PurchaseDialog = ({
         return;
       }
       if (result.status === PaymentStatus.canceled || result.status === PaymentStatus.fulfill_failed) {
+        clearPolling();
         setStep(4);
         setError(t("application:vas.fulfillFailed"));
+        return;
       }
+      if (result.status === PaymentStatus.paid) {
+        // Money received, fulfilment still running: keep the QR code on screen
+        // and keep polling until the order reaches a final state.
+        setNotice(t("application:vas.paymentReceived"));
+        return;
+      }
+      // Still unpaid: leave the dialog exactly as it is and say so explicitly,
+      // which is what used to be missing.
+      setNotice(t("application:vas.notPaidYet"));
     },
     [clearPolling, onPaymentCompleted, t],
   );
@@ -152,12 +179,17 @@ const PurchaseDialog = ({
     }
     setPolling(true);
     setError("");
+    setNotice("");
     dispatch(getPaymentStatus(current.trade_no, current.payment_sign))
       .then((result) => {
-        paymentRef.current = result;
+        // finishPayment merges the status into the existing record and keeps the
+        // QR code / cashier link, so it must not be overwritten beforehand.
         finishPayment(result);
       })
-      .catch((e: Error) => setError(e.message || t("application:vas.statusCheckFailed")))
+      .catch((e: Error) => {
+        setNotice("");
+        setError(e.message || t("application:vas.statusCheckFailed"));
+      })
       .finally(() => setPolling(false));
   }, [dispatch, finishPayment, t]);
 
@@ -183,6 +215,7 @@ const PurchaseDialog = ({
       }
       setPolling(true);
       setError("");
+      setNotice("");
       dispatch(
         createPayment({
           product: {
@@ -240,6 +273,12 @@ const PurchaseDialog = ({
       reset();
       return;
     }
+    // Once the order has been created, never re-run the setup steps below: a
+    // rebuilt siteConfig / paymentOptions object used to reset `step` back to 1
+    // and wipe the QR code while the dialog was waiting for payment.
+    if (paymentStarted.current) {
+      return;
+    }
     if (!paymentSetting) {
       setStep(0);
       return;
@@ -268,9 +307,11 @@ const PurchaseDialog = ({
   useEffect(() => clearPolling, [clearPolling]);
 
   const close = () => {
-    if (!polling) {
-      onClose();
-    }
+    // Closing must always work. An in-flight status query used to lock the X
+    // button for a second or two, which reads as a frozen dialog. The order
+    // lives on the server, so leaving does not lose anything.
+    clearPolling();
+    onClose();
   };
 
   const cashPrice = formatPrice(
@@ -400,6 +441,7 @@ const PurchaseDialog = ({
         {step === 2 && payment?.request && (
           <Stack spacing={2} sx={{ pt: 1 }}>
             {error && <Alert severity="error">{error}</Alert>}
+            {notice && <Alert severity="warning">{notice}</Alert>}
             <Typography variant="body2" color="text.secondary">
               {isMobile ? t("application:vas.tapToPay") : t("application:vas.scanToPay")}
             </Typography>

@@ -149,6 +149,9 @@ export function queryRealname(token: string): ThunkResponse<RealnameVerification
         },
         {
           ...defaultOpts,
+          // Polling: a stale return code must not raise a global error toast,
+          // the caller decides how to react (retry or show its own message).
+          bypassSnackbar: () => true,
         },
       ),
     );

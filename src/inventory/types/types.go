@@ -40,6 +40,20 @@ type (
 		DefaultPinnedShares   []PinnedShare          `json:"default_pinned_shares,omitempty"`
 		AvailableNodes        []int                  `json:"available_nodes,omitempty"`
 		RealnameTemplateID    int                    `json:"realname_template_id,omitempty"` // 绑定的实名模板，0 表示不要求实名
+		// RealnameLegacyExempt 开启后，注册时间早于 RealnameLegacyCutoff 的用户
+		// 对同样早于该时刻的存量文件保持完全放行（不受实名限制）。
+		RealnameLegacyExempt bool `json:"realname_legacy_exempt,omitempty"`
+		// RealnameLegacyCutoff 是豁免基准时刻（RFC3339）。为空时回落到全局的
+		// realname_enabled_at，仍为空则视为不豁免。
+		RealnameLegacyCutoff string `json:"realname_legacy_cutoff,omitempty"`
+		// RealnameLegacyWebdav 让老用户豁免同时覆盖 WebDAV。WebDAV 是协议
+		// 级入口、没有单个文件上下文，因此只按注册时间判定。
+		RealnameLegacyWebdav bool `json:"realname_legacy_webdav,omitempty"`
+		// RealnameUpgradeGroupID 为用户在本组实名通过后自动切换到的新用户组，
+		// 0 表示不升级。
+		RealnameUpgradeGroupID int `json:"realname_upgrade_group_id,omitempty"`
+		// RealnameUpgradePaidOnly 为真时只有付费（Fee > 0）的认证通过才触发升级。
+		RealnameUpgradePaidOnly bool `json:"realname_upgrade_paid_only,omitempty"`
 	}
 
 	PinnedShare struct {

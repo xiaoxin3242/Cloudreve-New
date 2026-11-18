@@ -51,6 +51,31 @@ export const ErrorListDetailAction = (error: Response<any>) => (snackbarId: Snac
   );
 };
 
+// RealnameRequiredAction turns an "unverified" rejection into a one-click way
+// to reach the verification page.
+export const RealnameRequiredAction = (snackbarId: SnackbarKey | undefined) => {
+  const { t } = useTranslation();
+  const navigate = useNavigate();
+
+  const Close = DefaultCloseAction(snackbarId);
+
+  return (
+    <>
+      <Button
+        onClick={() => {
+          closeSnackbar(snackbarId);
+          navigate("/realname");
+        }}
+        color="inherit"
+        size="small"
+      >
+        {t("realnameGoVerify", { ns: "common" })}
+      </Button>
+      {Close}
+    </>
+  );
+};
+
 export const OpenReadMeAction = (file: FileResponse) => (snackbarId: SnackbarKey | undefined) => {
   const { t } = useTranslation();
   const dispatch = useAppDispatch();

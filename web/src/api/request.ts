@@ -1,6 +1,6 @@
 import axios, { AxiosRequestConfig } from "axios";
 import { enqueueSnackbar, SnackbarAction } from "notistack";
-import { DefaultCloseAction, ErrorListDetailAction } from "../component/Common/Snackbar/snackbar.tsx";
+import { DefaultCloseAction, ErrorListDetailAction, RealnameRequiredAction } from "../component/Common/Snackbar/snackbar.tsx";
 import i18n from "../i18n.ts";
 import { AppThunk } from "../redux/store.ts";
 import { openLockConflictDialog } from "../redux/thunks/dialog.ts";
@@ -15,6 +15,7 @@ export interface requestOpts {
   noCredential: boolean;
   skipBatchError?: boolean;
   skipLockConflict?: boolean;
+  skipRealnameAction?: boolean;
   withHost?: boolean;
   acceptBatchPartialSuccess?: boolean;
   withPurchaseTicket?: boolean;
@@ -170,6 +171,7 @@ export const Code = {
   CodeLoginRequired: 401,
   PermissionDenied: 403,
   NodeFound: 404,
+  RealnameRequired: 41011,
 };
 
 export const CrHeaderPrefix = "X-Cr-";
@@ -274,6 +276,18 @@ export function send<T = any>(
           if (!rejected) {
             return await dispatch(send(url, config, opts));
           }
+        }
+
+        // The real-name gate must always surface a way forward, even for endpoints
+        // that normally swallow their errors (for example the upload session
+        // request, which sets bypassSnackbar to true).
+        if (e instanceof AppError && e.code == Code.RealnameRequired && !opts.skipRealnameAction) {
+          enqueueSnackbar({
+            message: e.message,
+            variant: "error",
+            action: RealnameRequiredAction,
+          });
+          throw e;
         }
 
         if (opts.bypassSnackbar && opts.bypassSnackbar(e)) {

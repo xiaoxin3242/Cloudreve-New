@@ -186,21 +186,10 @@ func (n *shareNavigator) Root(ctx context.Context, path *fs.URI) (*File, error) 
 		return nil, ErrShareNotFound
 	}
 
-	if n.user.ID != n.owner.ID && !n.user.Edges.Group.Permissions.Enabled(int(types.GroupPermissionShareDownload)) {
-		if inventory.IsAnonymousUser(n.user) {
-			return nil, serializer.NewError(
-				serializer.CodeAnonymouseAccessDenied,
-				fmt.Sprintf("You don't have permission to access share links"),
-				err,
-			)
-		}
-
-		return nil, serializer.NewError(
-			serializer.CodeNoPermissionErr,
-			fmt.Sprintf("You don't have permission to access share links"),
-			err,
-		)
-	}
+	// "Allow downloading shared files" gates the download action, not viewing the
+	// share. Checking it here used to deny access to the whole share page, which
+	// broke every public share for the anonymous group (the bit is off by
+	// default). The download path is guarded in walkNext instead.
 
 	n.ownerRoot = ownerRoot
 	n.ownerRoot.Path[pathIndexRoot] = newMyIDUri(hashid.EncodeUserID(n.hasher, n.owner.ID))
@@ -421,14 +410,24 @@ func (n *shareNavigator) walkNext(ctx context.Context, root *File, next string, 
 		return nil, err
 	}
 
-	// Share downloads are gated on the visitor's share-download permission,
-	// while the legacy exemption is evaluated against the file owner's
-	// verification history: the owner's pre-verification files stay accessible.
+	// Share downloads are gated on the visitor's share-download permission. The
+	// legacy exemption is evaluated against the visitor as well: a visitor who
+	// has not completed verification must not slip past the real-name gate just
+	// because the shared file happens to belong to an older user.
 	// Only operations that require the download capability are gated, so
 	// browsing a shared file does not trigger the restriction.
 	if isLeaf && n.downloadRequired && n.owner != nil && n.user.ID != n.owner.ID {
+		// "Allow downloading shared files" is a member-group switch: anonymous
+		// visitors are governed by the share's own password / ACL instead, so it
+		// only applies to signed-in users.
+		if !inventory.IsAnonymousUser(n.user) &&
+			(n.user.Edges.Group == nil || n.user.Edges.Group.Permissions == nil ||
+				!n.user.Edges.Group.Permissions.Enabled(int(types.GroupPermissionShareDownload))) {
+			return nil, serializer.NewError(serializer.CodeNoPermissionErr,
+				"You don't have permission to download files from share links", nil)
+		}
 		if err := inventory.RealnameEnsurePermission(ctx, n.user, types.GroupPermissionRealnameShareDownload); err != nil {
-			if !inventory.RealnameLegacyFileAllowed(ctx, n.owner, nextFile.CreatedAt()) {
+			if !inventory.RealnameLegacyFileAllowed(ctx, n.user, nextFile.CreatedAt()) {
 				return nil, err
 			}
 		}

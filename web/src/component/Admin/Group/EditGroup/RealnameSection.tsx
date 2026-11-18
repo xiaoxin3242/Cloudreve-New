@@ -1,6 +1,14 @@
-import { FormControl, FormControlLabel, MenuItem, Switch, TextField, Typography } from "@mui/material";
+import {
+  FormControl,
+  FormControlLabel,
+  MenuItem,
+  Switch,
+  TextField,
+  Typography,
+} from "@mui/material";
 import { useCallback, useContext, useEffect, useState } from "react";
-import { GroupEnt } from "../../../../api/dashboard";
+import { getGroupList } from "../../../../api/api";
+import { GroupEnt, GroupSetting } from "../../../../api/dashboard";
 import { listRealnameTemplates, RealnameTemplate } from "../../../../api/realname";
 import { GroupPermission } from "../../../../api/user";
 import { useAppDispatch } from "../../../../redux/hooks";
@@ -21,11 +29,31 @@ const permissionToggles = [
   ["realname_remote_download", "realname.permRemoteDownload", "realname.permRemoteDownloadHint"],
 ] as const;
 
+// datetime-local needs "YYYY-MM-DDTHH:mm" in local time while the setting is
+// stored as RFC3339 (UTC), so the two helpers convert between them.
+const toLocalInput = (raw?: string) => {
+  if (!raw) {
+    return "";
+  }
+  const d = new Date(raw);
+  if (Number.isNaN(d.getTime())) {
+    return "";
+  }
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+};
+
+const toRFC3339 = (value: string) => {
+  const d = new Date(value);
+  return Number.isNaN(d.getTime()) ? "" : d.toISOString();
+};
+
 const RealnameSection = () => {
   const dispatch = useAppDispatch();
   const { t } = useTranslation("dashboard");
   const { values, setGroup } = useContext(GroupSettingContext);
   const [templates, setTemplates] = useState<RealnameTemplate[]>([]);
+  const [groups, setGroups] = useState<GroupEnt[]>([]);
 
   useEffect(() => {
     dispatch(listRealnameTemplates())
@@ -33,17 +61,34 @@ const RealnameSection = () => {
       .catch(() => undefined);
   }, [dispatch]);
 
-  const onTemplateChange = useCallback(
-    (templateID: number) => {
+  useEffect(() => {
+    dispatch(
+      getGroupList({
+        page: 1,
+        page_size: 1000,
+        order_by: "id",
+        order_direction: "asc",
+      }),
+    )
+      .then((resp) => setGroups(resp?.groups ?? []))
+      .catch(() => undefined);
+  }, [dispatch]);
+
+  const updateSettings = useCallback(
+    (patch: Partial<GroupSetting>) => {
       setGroup((prev: GroupEnt) => ({
         ...prev,
-        settings: {
-          ...prev.settings,
-          realname_template_id: templateID,
-        },
+        settings: { ...prev.settings, ...patch },
       }));
     },
     [setGroup],
+  );
+
+  const onTemplateChange = useCallback(
+    (templateID: number) => {
+      updateSettings({ realname_template_id: templateID });
+    },
+    [updateSettings],
   );
 
   const onPermissionChange = useCallback(
@@ -58,6 +103,8 @@ const RealnameSection = () => {
 
   const enabled = (permission: number) => new Boolset(values.permissions ?? "").enabled(permission);
   const templateID = values.settings?.realname_template_id ?? 0;
+  const legacyExempt = !!values.settings?.realname_legacy_exempt;
+  const upgradeGroupID = values.settings?.realname_upgrade_group_id ?? 0;
 
   return (
     <SettingSection>
@@ -88,6 +135,110 @@ const RealnameSection = () => {
             </NoMarginHelperText>
           </FormControl>
         </SettingForm>
+
+        <SettingForm lgWidth={5}>
+          <FormControl fullWidth>
+            <FormControlLabel
+              control={
+                <Switch
+                  checked={legacyExempt}
+                  onChange={(e) => {
+                    // 关闭父开关时同步清掉 WebDAV 子开关，避免留下“豁免已关
+                    // 但 WebDAV 仍被放行”的隐性状态。
+                    updateSettings(
+                      e.target.checked
+                        ? { realname_legacy_exempt: true }
+                        : { realname_legacy_exempt: false, realname_legacy_webdav: false },
+                    );
+                  }}
+                  disabled={templateID === 0}
+                />
+              }
+              label={t("realname.legacyExempt")}
+            />
+            <NoMarginHelperText>{t("realname.legacyExemptHint")}</NoMarginHelperText>
+          </FormControl>
+        </SettingForm>
+
+        {legacyExempt && (
+          <>
+            <SettingForm lgWidth={5}>
+              <FormControl fullWidth>
+                <TextField
+                  size="small"
+                  type="datetime-local"
+                  label={t("realname.legacyCutoff")}
+                  value={toLocalInput(values.settings?.realname_legacy_cutoff)}
+                  onChange={(e) => updateSettings({ realname_legacy_cutoff: toRFC3339(e.target.value) })}
+                  InputLabelProps={{ shrink: true }}
+                />
+                <NoMarginHelperText>{t("realname.legacyCutoffHint")}</NoMarginHelperText>
+              </FormControl>
+            </SettingForm>
+
+            <SettingForm lgWidth={5}>
+              <FormControl fullWidth>
+                <FormControlLabel
+                  control={
+                    <Switch
+                      checked={!!values.settings?.realname_legacy_webdav}
+                      onChange={(e) => updateSettings({ realname_legacy_webdav: e.target.checked })}
+                    />
+                  }
+                  label={t("realname.legacyWebdav")}
+                />
+                <NoMarginHelperText>{t("realname.legacyWebdavHint")}</NoMarginHelperText>
+              </FormControl>
+            </SettingForm>
+          </>
+        )}
+
+        <SettingForm lgWidth={5}>
+          <FormControl fullWidth>
+            <TextField
+              select
+              size="small"
+              label={t("realname.upgradeGroup")}
+              value={upgradeGroupID}
+              disabled={templateID === 0}
+              onChange={(e) => updateSettings({ realname_upgrade_group_id: Number(e.target.value) })}
+            >
+              <MenuItem value={0}>{t("realname.noUpgrade")}</MenuItem>
+              {groups
+                .filter(
+                  (g) =>
+                    g.id !== values.id &&
+                    !new Boolset(g.permissions ?? "").enabled(GroupPermission.is_anonymous) &&
+                    !new Boolset(g.permissions ?? "").enabled(GroupPermission.is_admin),
+                )
+                .map((g) => (
+                  <MenuItem key={g.id} value={g.id}>
+                    {g.name}
+                  </MenuItem>
+                ))}
+            </TextField>
+            <NoMarginHelperText>{t("realname.upgradeGroupHint")}</NoMarginHelperText>
+          </FormControl>
+        </SettingForm>
+
+        {upgradeGroupID > 0 && (
+          <SettingForm lgWidth={5}>
+            <FormControl fullWidth>
+              <FormControlLabel
+                control={
+                  <Switch
+                    checked={!!values.settings?.realname_upgrade_paid_only}
+                    onChange={(e) =>
+                      updateSettings({ realname_upgrade_paid_only: e.target.checked })
+                    }
+                  />
+                }
+                label={t("realname.upgradePaidOnly")}
+              />
+              <NoMarginHelperText>{t("realname.upgradePaidOnlyHint")}</NoMarginHelperText>
+            </FormControl>
+          </SettingForm>
+        )}
 
         {permissionToggles.map(([key, label, description]) => (
           <SettingForm key={key} lgWidth={5}>

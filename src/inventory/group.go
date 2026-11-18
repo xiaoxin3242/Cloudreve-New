@@ -3,6 +3,7 @@ package inventory
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"github.com/cloudreve/Cloudreve/v4/ent"
 	"github.com/cloudreve/Cloudreve/v4/ent/group"
@@ -78,6 +79,13 @@ func (c *groupClient) ListAll(ctx context.Context) ([]*ent.Group, error) {
 
 func (c *groupClient) Upsert(ctx context.Context, group *ent.Group) (*ent.Group, error) {
 	if group.ID == 0 {
+		// A group created with a bound template gets its legacy cut-off right
+		// away, otherwise the exemption would never resolve to a timestamp.
+		if group.Settings != nil && group.Settings.RealnameTemplateID > 0 &&
+			group.Settings.RealnameLegacyCutoff == "" {
+			group.Settings.RealnameLegacyCutoff = time.Now().Format(time.RFC3339)
+		}
+
 		stm := c.client.Group.Create().
 			SetName(group.Name).
 			SetMaxStorage(group.MaxStorage).
@@ -90,6 +98,20 @@ func (c *groupClient) Upsert(ctx context.Context, group *ent.Group) (*ent.Group,
 		}
 
 		return stm.Save(ctx)
+	}
+
+	// 首次从「不要求实名」切到「绑定模板」时，自动把当前时刻记为老用户豁免
+	// 基准，管理员之后仍可在用户组设置里手动覆盖。
+	if group.Settings != nil {
+		prevTemplateID := 0
+		if prev, err := c.client.Group.Get(ctx, group.ID); err == nil && prev.Settings != nil {
+			prevTemplateID = prev.Settings.RealnameTemplateID
+		}
+		if prevTemplateID == 0 &&
+			group.Settings.RealnameTemplateID > 0 &&
+			group.Settings.RealnameLegacyCutoff == "" {
+			group.Settings.RealnameLegacyCutoff = time.Now().Format(time.RFC3339)
+		}
 	}
 
 	stm := c.client.Group.UpdateOne(group).

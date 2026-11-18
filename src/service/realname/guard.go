@@ -2,12 +2,15 @@ package realname
 
 import (
 	"context"
+	"fmt"
+	"strings"
 	"time"
 
 	"github.com/cloudreve/Cloudreve/v4/application/dependency"
 	"github.com/cloudreve/Cloudreve/v4/ent"
 	"github.com/cloudreve/Cloudreve/v4/inventory"
 	"github.com/cloudreve/Cloudreve/v4/inventory/types"
+	"github.com/cloudreve/Cloudreve/v4/pkg/serializer"
 )
 
 // IsVerified reports whether the user currently holds a valid verification.
@@ -88,10 +91,22 @@ func EnsurePermission(ctx context.Context, dep dependency.Dep, user *ent.User, p
 	if g.Permissions.Enabled(int(permission)) {
 		return nil
 	}
+	// WebDAV 是协议级入口，没有单个文件上下文，因此「老用户豁免」在这里只按
+	// 注册时间判定，并由组内的独立开关控制。
+	if permission == types.GroupPermissionRealnameWebDAV && legacyWebDAVExempt(cfg, user) {
+		return nil
+	}
 	if IsVerified(ctx, dep, user.ID) {
 		return nil
 	}
-	return ErrNotVerified
+	// A deleted or disabled template must not lock the whole group out: the user
+	// is denied while also having no way to verify. Fail open until the operator
+	// fixes the binding.
+	tpl, err := inventory.NewRealnameClient(dep.DBClient()).GetTemplate(ctx, g.Settings.RealnameTemplateID)
+	if err != nil || tpl == nil || !tpl.Enabled {
+		return nil
+	}
+	return notVerifiedErr(ctx, dep, user.ID, tpl)
 }
 
 // EnsureDownloadPermission enforces download restrictions on the shared
@@ -134,27 +149,13 @@ func EnsurePreview(ctx context.Context, dep dependency.Dep, user *ent.User, file
 
 	client := inventory.NewRealnameClient(dep.DBClient())
 	tpl, err := client.GetTemplate(ctx, g.Settings.RealnameTemplateID)
-	if err != nil || tpl == nil || !tpl.PreviewRequired {
+	if err != nil || tpl == nil || !tpl.Enabled || !tpl.PreviewRequired {
 		return nil
 	}
 	if LegacyFileAllowed(ctx, dep, user, fileCreatedAt) {
 		return nil
 	}
-	return ErrNotVerified
-}
-
-// LegacyFileAllowedForOwner evaluates the legacy file exemption against the
-// file owner, which is the correct subject for share downloads where the
-// visitor and the owner are different users.
-func LegacyFileAllowedForOwner(ctx context.Context, dep dependency.Dep, ownerID int, fileCreatedAt time.Time) bool {
-	if ownerID <= 0 {
-		return false
-	}
-	owner, err := dep.UserClient().GetByIDWithGroup(ctx, ownerID)
-	if err != nil || owner == nil {
-		return false
-	}
-	return LegacyFileAllowed(ctx, dep, owner, fileCreatedAt)
+	return notVerifiedErr(ctx, dep, user.ID, tpl)
 }
 
 // LegacyFileAllowed implements the configurable exemption for files uploaded
@@ -176,6 +177,11 @@ func LegacyFileAllowed(ctx context.Context, dep dependency.Dep, user *ent.User, 
 		return true
 	}
 	if IsVerified(ctx, dep, user.ID) {
+		return true
+	}
+	// 组级「老用户豁免」优先于下方的全局策略：注册早于基准、且文件也早于
+	// 基准的存量内容，对未实名用户始终放行。
+	if legacyUserExempt(cfg, user, fileCreatedAt) {
 		return true
 	}
 
@@ -207,4 +213,117 @@ func LegacyFileAllowed(ctx context.Context, dep dependency.Dep, user *ent.User, 
 	default: // allow
 		return fileCreatedAt.Before(*v.VerifiedAt)
 	}
+}
+
+// legacyUserExempt implements the per-group "exempt users who registered before
+// this group started requiring real-name verification" switch. It only covers
+// existing content: the file must also predate the cutoff, so anything uploaded
+// after the switch still requires verification.
+func legacyUserExempt(cfg *Config, user *ent.User, fileCreatedAt time.Time) bool {
+	if user == nil || user.Edges.Group == nil || user.Edges.Group.Settings == nil {
+		return false
+	}
+	settings := user.Edges.Group.Settings
+	if !settings.RealnameLegacyExempt {
+		return false
+	}
+	cutoff := legacyCutoff(cfg, settings.RealnameLegacyCutoff)
+	if cutoff.IsZero() {
+		return false
+	}
+	// A zero timestamp (imported or hand-written rows) must not be treated as
+	// "registered long ago".
+	if user.CreatedAt.IsZero() {
+		return false
+	}
+	if !user.CreatedAt.Before(cutoff) {
+		return false
+	}
+	if fileCreatedAt.IsZero() || !fileCreatedAt.Before(cutoff) {
+		return false
+	}
+	return true
+}
+
+// legacyWebDAVExempt is the user-level variant of the legacy exemption used by
+// the WebDAV protocol entry point: there is no single file to compare against,
+// so only the registration time is checked and the switch is independent.
+func legacyWebDAVExempt(cfg *Config, user *ent.User) bool {
+	if user == nil || user.Edges.Group == nil || user.Edges.Group.Settings == nil {
+		return false
+	}
+	settings := user.Edges.Group.Settings
+	// The WebDAV switch only extends the legacy exemption, it never turns it on
+	// by itself: closing the parent switch must also revoke WebDAV access.
+	if !settings.RealnameLegacyExempt || !settings.RealnameLegacyWebdav {
+		return false
+	}
+	cutoff := legacyCutoff(cfg, settings.RealnameLegacyCutoff)
+	if cutoff.IsZero() {
+		return false
+	}
+	if user.CreatedAt.IsZero() {
+		return false
+	}
+	return user.CreatedAt.Before(cutoff)
+}
+
+// legacyCutoff resolves the exemption cut-off of a group. An empty value falls
+// back to the global "real-name enabled at" timestamp; a malformed value is
+// treated as "no cut-off" rather than silently widening the exemption.
+func legacyCutoff(cfg *Config, raw string) time.Time {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return cfg.EnabledAt
+	}
+	if ts, err := time.Parse(time.RFC3339, raw); err == nil {
+		return ts
+	}
+	return time.Time{}
+}
+
+// priceText renders the template price for user-facing messages. The price mark
+// is only a display symbol, so the numeric part is appended when needed.
+func priceText(tpl *inventory.RealnameTemplate) string {
+	mark := tpl.PriceMark
+	switch tpl.PriceUnit {
+	case inventory.RealnamePriceUnitPayment:
+		if mark == "" {
+			mark = "¥"
+		}
+		return mark + formatCents(tpl.Price)
+	case inventory.RealnamePriceUnitBalance:
+		if mark == "" {
+			return fmt.Sprintf("%d 余额", tpl.Price)
+		}
+		return fmt.Sprintf("%s%d", mark, tpl.Price)
+	default: // credit
+		if mark == "" {
+			return fmt.Sprintf("%d 积分", tpl.Price)
+		}
+		return fmt.Sprintf("%s%d", mark, tpl.Price)
+	}
+}
+
+func formatCents(v int64) string {
+	if v%100 == 0 {
+		return fmt.Sprintf("%d", v/100)
+	}
+	return fmt.Sprintf("%.2f", float64(v)/100)
+}
+
+// notVerifiedErr builds the rejection shown to unverified users. When the
+// bound template is free (price 0) or the user still keeps free attempts, the
+// message tells them up front that this verification costs nothing.
+func notVerifiedErr(ctx context.Context, dep dependency.Dep, userID int, tpl *inventory.RealnameTemplate) error {
+	msg := ErrNotVerified.Msg
+	if tpl != nil {
+		if tpl.Price <= 0 ||
+			remainingFree(ctx, inventory.NewRealnameClient(dep.DBClient()), userID, tpl) > 0 {
+			msg = "尚未完成实名认证，本次认证免费，请前往认证后继续"
+		} else {
+			msg = "尚未完成实名认证，需支付 " + priceText(tpl) + " 后继续"
+		}
+	}
+	return serializer.NewError(41011, msg, nil)
 }

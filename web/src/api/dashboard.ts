@@ -80,6 +80,11 @@ export interface GroupSetting {
   default_pinned_shares?: PinnedShareSetting[];
   available_nodes?: number[];
   realname_template_id?: number;
+  realname_legacy_exempt?: boolean;
+  realname_legacy_cutoff?: string;
+  realname_legacy_webdav?: boolean;
+  realname_upgrade_group_id?: number;
+  realname_upgrade_paid_only?: boolean;
 }
 
 export interface PinnedShareSetting {
