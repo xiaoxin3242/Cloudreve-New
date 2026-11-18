@@ -151,7 +151,9 @@ func (s *ShareInfoService) Get(c *gin.Context) (*explorer.Share, error) {
 
 func effectiveSharePermission(ctx context.Context, dep dependency.Dep, viewer *ent.User, share *ent.Share) inventory.SharePermission {
 	if share == nil || share.Edges.User == nil {
-		return inventory.SharePermission{}
+		// Without an owner the audience list cannot be evaluated at all; treat it
+		// like an unconfigured share instead of hiding everything.
+		return inventory.SharePermission{CanList: true, CanRead: true}
 	}
 	if viewer != nil && viewer.ID == share.Edges.User.ID {
 		return inventory.SharePermission{
@@ -164,7 +166,10 @@ func effectiveSharePermission(ctx context.Context, dep dependency.Dep, viewer *e
 	acl, err := dep.ShareACLClient().List(ctx, share.ID)
 	if err != nil {
 		dep.Logger().Warning("Failed to load share ACL for share %d: %s", share.ID, err)
-		return inventory.SharePermission{}
+		// Keep this consistent with the share navigator: an unreadable audience
+		// list must not blank out the share payload, otherwise the page shows an
+		// empty name/size and the visitor cannot tell what went wrong.
+		return inventory.SharePermission{CanList: true, CanRead: true}
 	}
 	if len(acl.Builtin)+len(acl.Group)+len(acl.User) == 0 {
 		return inventory.SharePermission{CanList: true, CanRead: true}
@@ -184,7 +189,10 @@ func effectiveSharePermission(ctx context.Context, dep dependency.Dep, viewer *e
 
 	permission, matched := acl.EffectivePermission(userID, userGroupID, ownerGroupID, inventory.IsAnonymousUser(viewer))
 	if !matched {
-		return inventory.SharePermission{}
+		// Unmatched viewers keep the link defaults, exactly like the share
+		// navigator does; otherwise the payload is stripped even though access
+		// itself is allowed.
+		return inventory.SharePermission{CanList: true, CanRead: true}
 	}
 	return permission
 }

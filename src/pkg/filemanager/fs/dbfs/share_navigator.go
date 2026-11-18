@@ -74,6 +74,10 @@ type (
 		persist         func()
 		permission      inventory.SharePermission
 		aclLoaded       bool
+		// aclErr keeps the reason the ACL could not be read, so the caller can
+		// tell "you are not on the audience list" apart from "the list itself
+		// could not be loaded" instead of a generic "Not supported action".
+		aclErr error
 		// downloadRequired is set by RecordRequiredCapabilities for operations
 		// that actually fetch file content, so plain browsing is not gated by
 		// the share-download real-name permission.
@@ -179,6 +183,20 @@ func (n *shareNavigator) Root(ctx context.Context, path *fs.URI) (*File, error) 
 	n.shareRoot.IsUserRoot = true
 	n.shareRoot.disableView = (share.Props == nil || !share.Props.ShareView) && n.user.ID != n.owner.ID
 	n.applyPermission(ctx, share)
+	if !n.permission.CanList {
+		// Only reachable when the audience list was read successfully and it does
+		// not include this viewer; an unreadable list falls back to read-only
+		// defaults in applyPermission instead of landing here.
+		anonymous := n.user == nil || inventory.IsAnonymousUser(n.user)
+		userID := 0
+		if n.user != nil {
+			userID = n.user.ID
+		}
+		n.l.Warning("Share %d denies list access to viewer %d (anonymous=%v): matched ACL entry has no read grant",
+			share.ID, userID, anonymous)
+		return nil, serializer.NewError(serializer.CodeNoPermissionErr,
+			"该分享的访问控制未授予你查看权限", nil)
+	}
 	n.shareRoot.CapabilitiesBs = n.Capabilities(false).Capability
 
 	// Check if any ancestors is deleted
@@ -219,9 +237,13 @@ func (n *shareNavigator) applyPermission(ctx context.Context, share *ent.Share) 
 	acl, err := n.shareACLClient.List(ctx, share.ID)
 	if err != nil {
 		n.l.Warning("Failed to load share ACL for share %d: %s", share.ID, err)
-		// An existing but unreadable ACL must not fall back to the historical
-		// read/list defaults. Fail closed until the ACL can be read again.
-		n.permission = inventory.SharePermission{}
+		// Reading the audience list failed. Failing closed here leaves the whole
+		// share feature dead for everyone (the capability set is derived from this
+		// permission object, so even listing the folder is denied). Fall back to
+		// the historical read-only defaults instead: listing and reading remain
+		// possible, every write operation stays denied.
+		n.permission = inventory.SharePermission{CanList: true, CanRead: true}
+		n.aclErr = err
 		n.aclLoaded = true
 		return
 	}
@@ -241,7 +263,12 @@ func (n *shareNavigator) applyPermission(ctx context.Context, share *ent.Share) 
 	anonymous := inventory.IsAnonymousUser(n.user)
 	permission, matched := acl.EffectivePermission(n.user.ID, userGroupID, ownerGroupID, anonymous)
 	if !matched {
-		n.permission = inventory.SharePermission{}
+		// Same semantics as upstream: an audience list that does not mention the
+		// viewer leaves the link defaults in place (list + read). Only a matched
+		// entry narrows or widens the capability set. Treating "not listed" as a
+		// denial locks every visitor out of a share that merely has ACL rows for
+		// somebody else.
+		n.permission = inventory.SharePermission{CanList: true, CanRead: true}
 	} else {
 		n.permission = permission
 	}
@@ -423,6 +450,7 @@ func (n *shareNavigator) walkNext(ctx context.Context, root *File, next string, 
 		if !inventory.IsAnonymousUser(n.user) &&
 			(n.user.Edges.Group == nil || n.user.Edges.Group.Permissions == nil ||
 				!n.user.Edges.Group.Permissions.Enabled(int(types.GroupPermissionShareDownload))) {
+			n.l.Warning("Share download denied: user %d whose group lacks the share-download permission", n.user.ID)
 			return nil, serializer.NewError(serializer.CodeNoPermissionErr,
 				"You don't have permission to download files from share links", nil)
 		}

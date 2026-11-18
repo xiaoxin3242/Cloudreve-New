@@ -87,6 +87,11 @@ func (n *myNavigator) To(ctx context.Context, path *fs.URI) (*File, error) {
 		// navigator marks non-owner roots as not editable.
 		isAdmin := n.user.Edges.Group.Permissions.Enabled(int(types.GroupPermissionIsAdmin))
 		if fsUid != n.user.ID && !isAdmin {
+			// Log the URI as well: a share page that accidentally navigates the
+			// owner's my:// URI instead of share:// lands here and the only clue
+			// is this request.
+			n.l.Warning("Denied cross-user root access: requested user %d, current user %d, uri=%v",
+				fsUid, n.user.ID, path)
 			return nil, ErrPermissionDenied
 		}
 
