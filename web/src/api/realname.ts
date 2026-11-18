@@ -242,7 +242,7 @@ export function listRealnameVerifications(params: {
   page_size?: number;
   status?: string;
   template_id?: number;
-  user_id?: number;
+  user_id?: number | string;
   keyword?: string;
 }): ThunkResponse<AdminRealnameList> {
   return async (dispatch, _getState) => {

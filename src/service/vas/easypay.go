@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"path"
 	"sort"
 	"strconv"
 	"strings"
@@ -406,8 +407,23 @@ func epayParseMoneyCents(money string) (int64, error) {
 // easypay needs: an unauthenticated GET notification and the browser return
 // that lands on the finance tab.
 func epayCallbackURLs(callbackURL string) (notify string, returnURL string) {
-	notify = strings.Replace(callbackURL, "/vas/payment/callback/", "/vas/payment/callback_epay/", 1)
-	returnURL = strings.Replace(callbackURL, "/vas/payment/callback/", "/settings?tab=finance&trade_no=", 1)
+	// The marker includes the /api/v4 prefix: the browser return has to land on
+	// the storefront page (/settings), not on an API route. A site mounted under
+	// a sub path keeps its prefix because only this segment is replaced.
+	const marker = "/api/v4/vas/payment/callback/"
+	notify = strings.Replace(callbackURL, marker, "/api/v4/vas/payment/callback_epay/", 1)
+	returnURL = strings.Replace(callbackURL, marker, "/settings?tab=finance&trade_no=", 1)
+	if !strings.Contains(notify, "callback_epay") || !strings.Contains(returnURL, "/settings?tab=finance") {
+		// The callback path is built by paymentCallbackURL, but a customised
+		// API prefix would defeat the string replacement; derive both endpoints
+		// from the origin instead of handing the gateway an API URL.
+		if parsed, err := url.Parse(callbackURL); err == nil && parsed.Host != "" {
+			origin := parsed.Scheme + "://" + parsed.Host
+			tradeNo := path.Base(parsed.Path)
+			notify = origin + "/api/v4/vas/payment/callback_epay/" + tradeNo
+			returnURL = origin + "/settings?tab=finance&trade_no=" + tradeNo
+		}
+	}
 	return notify, returnURL
 }
 
@@ -526,6 +542,9 @@ func parseEpayCallback(provider setting.PaymentProviderConfig, request *http.Req
 	}
 	if notify.OutTradeNo != payment.TradeNo {
 		return nil, errors.New("easypay notification order mismatch")
+	}
+	if notify.PID != "" && cfg.PID != "" && notify.PID != cfg.PID {
+		return nil, errors.New("easypay notification merchant mismatch")
 	}
 	cents, err := epayParseMoneyCents(notify.Money)
 	if err != nil {

@@ -481,7 +481,8 @@ func Submit(c *gin.Context, req *SubmitRequest) (*SubmitResponse, error) {
 		return nil, err
 	}
 
-	base := requestBase(c)
+	// Prefer the configured site URL; requestBase trusts the Host header.
+	base := realnameBaseURL(c, dep)
 	submit, err := provider.Submit(ctx, cfg.providerConfigFor(tpl.Provider), realnamepkg.SubmitRequest{
 		Method:    req.Method,
 		Name:      name,
@@ -880,6 +881,17 @@ func requestBase(c *gin.Context) string {
 	return scheme + "://" + c.Request.Host
 }
 
+// realnameBaseURL prefers the configured site URL. requestBase trusts the Host
+// header, and a forged Host would make the provider deliver verification results
+// to an attacker-controlled origin.
+func realnameBaseURL(c *gin.Context, dep dependency.Dep) string {
+	base := requestBase(c)
+	if siteURL := dep.SettingProvider().SiteURL(c); siteURL != nil {
+		base = strings.TrimSuffix(siteURL.String(), "/")
+	}
+	return base
+}
+
 func validName(name string) bool {
 	runes := []rune(name)
 	if len(runes) < 2 || len(runes) > 32 {
@@ -1004,7 +1016,7 @@ func resumePaidVerification(c *gin.Context, dep dependency.Dep, client inventory
 	if err != nil {
 		tpl = &inventory.RealnameTemplate{H5Type: 1}
 	}
-	base := requestBase(c)
+	base := realnameBaseURL(c, dep)
 	submit, err := provider.Submit(ctx, cfg.providerConfigFor(v.Provider), realnamepkg.SubmitRequest{
 		Method:    v.Method,
 		Name:      name,

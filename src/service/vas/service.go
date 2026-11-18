@@ -932,10 +932,12 @@ func (s *CreatePaymentService) Create(c *gin.Context) (*PaymentResponse, error) 
 	}
 
 	res := buildPaymentResponse(payment, dep)
+	// Every channel needs the poll signature, including the local sandbox whose
+	// session is nil; without it the payment dialog cannot check the status.
+	res.PaymentSign = signPaymentStatus(dep, payment.TradeNo)
 	if session != nil {
 		res.PaymentURL = session.PaymentURL
 		res.QRCode = session.QRCode
-		res.PaymentSign = signPaymentStatus(dep, payment.TradeNo)
 	}
 	attachPaymentCompatibility(&res)
 	return &res, nil
@@ -1072,6 +1074,7 @@ func (s *PaymentStatusService) Status(c *gin.Context) (*PaymentResponse, error) 
 				return nil, serializer.NewError(serializer.CodeDBError, "Failed to get payment", err)
 			}
 			res := buildPaymentResponse(payment, dep)
+			res.PaymentSign = signPaymentStatus(dep, payment.TradeNo)
 			return &res, nil
 		}
 		if err := fulfillPayment(c, payment); err != nil {
@@ -1091,6 +1094,9 @@ func (s *PaymentStatusService) Status(c *gin.Context) (*PaymentResponse, error) 
 	}
 
 	res := buildPaymentResponse(payment, dep)
+	// Keep the poll signature on every reply: the dialog reuses the previous
+	// response as the base for the next poll and would otherwise lose it.
+	res.PaymentSign = signPaymentStatus(dep, payment.TradeNo)
 	return &res, nil
 }
 

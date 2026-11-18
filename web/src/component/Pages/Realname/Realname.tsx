@@ -2,6 +2,7 @@ import { LoadingButton } from "@mui/lab";
 import {
   Alert,
   Box,
+  Button,
   Card,
   CardContent,
   Chip,
@@ -32,6 +33,7 @@ import PurchaseDialog from "../Shop/PurchaseDialog.tsx";
 import ShieldLock from "../../Icons/ShieldLock.tsx";
 import PageContainer from "../PageContainer.tsx";
 import PageHeader from "../PageHeader.tsx";
+import RealnameAuthDialog from "./RealnameAuthDialog.tsx";
 
 const methodKeys: Record<string, string> = {
   face: "realname.methodFace",
@@ -73,11 +75,18 @@ const Realname = () => {
   const [config, setConfig] = useState<RealnameConfig>();
   const [verification, setVerification] = useState<RealnameVerification | null>();
   const [loading, setLoading] = useState(true);
+  // A failed configuration load must not be rendered as "verification is not
+  // required": that would tell the user everything is fine while the group may
+  // actually still be restricted.
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [reloadKey, setReloadKey] = useState(0);
   const [submitting, setSubmitting] = useState(false);
   const [name, setName] = useState("");
   const [idcard, setIdcard] = useState("");
   const [method, setMethod] = useState("");
   const [error, setError] = useState("");
+  // Provider page shown in the dialog instead of navigating the whole tab away.
+  const [authURL, setAuthURL] = useState("");
   const [paymentOpen, setPaymentOpen] = useState(false);
   const [paymentVerificationID, setPaymentVerificationID] = useState<number>();
 
@@ -89,6 +98,8 @@ const Realname = () => {
 
   useEffect(() => {
     let alive = true;
+    setLoading(true);
+    setLoadFailed(false);
     dispatch(getRealnameConfig())
       .then((resp) => {
         if (!alive) return;
@@ -98,14 +109,18 @@ const Realname = () => {
           setMethod((current) => current || resp.template!.methods[0]);
         }
       })
-      .catch(() => undefined)
+      .catch(() => {
+        if (alive) {
+          setLoadFailed(true);
+        }
+      })
       .finally(() => {
         if (alive) setLoading(false);
       });
     return () => {
       alive = false;
     };
-  }, [dispatch]);
+  }, [dispatch, reloadKey]);
 
   useEffect(() => {
     if (!token) return;
@@ -159,7 +174,7 @@ const Realname = () => {
         return;
       }
       if (resp?.url) {
-        window.location.href = resp.url;
+        setAuthURL(resp.url);
         return;
       }
       setError(t("realname.noUrl"));
@@ -178,11 +193,22 @@ const Realname = () => {
         submitRealname({ method, name: "", idcard: "", verification_id: paymentVerificationID }),
       );
       if (resp?.url) {
-        window.location.href = resp.url;
+        setAuthURL(resp.url);
+        return;
       }
+      setError(t("realname.noUrl"));
     } catch (e) {
       setError(e instanceof Error && e.message ? e.message : t("realname.resumeFailed"));
     }
+  };
+
+  const refreshVerification = () => {
+    dispatch(getRealnameConfig())
+      .then((resp) => {
+        setConfig(resp);
+        setVerification(resp?.verification ?? null);
+      })
+      .catch(() => undefined);
   };
 
   if (loading) {
@@ -193,6 +219,26 @@ const Realname = () => {
           <Box sx={{ py: 10, display: "flex", justifyContent: "center" }}>
             <CircularProgress size={28} />
           </Box>
+        </Container>
+      </PageContainer>
+    );
+  }
+
+  if (loadFailed && !config) {
+    return (
+      <PageContainer>
+        <Container maxWidth="md">
+          <PageHeader title={t("realname.title")} />
+          <Alert
+            severity="error"
+            action={
+              <Button size="small" onClick={() => setReloadKey((key) => key + 1)}>
+                {t("realname.retry")}
+              </Button>
+            }
+          >
+            {t("realname.loadFailed")}
+          </Alert>
         </Container>
       </PageContainer>
     );
@@ -217,7 +263,11 @@ const Realname = () => {
       <Container maxWidth="md">
         <PageHeader title={t("realname.title")} />
         <Stack spacing={2.5}>
-          {config?.notice && <Alert severity="info">{config.notice}</Alert>}
+          {config?.notice && (
+            <Alert severity="info" sx={{ "& a": { color: "inherit", textDecoration: "underline" } }}>
+              <Box sx={{ overflowWrap: "break-word" }} dangerouslySetInnerHTML={{ __html: config.notice }} />
+            </Alert>
+          )}
 
       {current && (
         <Card variant="outlined">
@@ -303,9 +353,9 @@ const Realname = () => {
         </Card>
       )}
 
-      {!config?.template && (
-        <Alert severity="success">{t("realname.notRequired")}</Alert>
-      )}
+      {config && !config.template && (
+          <Alert severity="success">{t("realname.notRequired")}</Alert>
+        )}
 
       {config?.template && (
         <Card>
@@ -373,6 +423,18 @@ const Realname = () => {
                 </Box>
               )}
             </Box>
+
+            {config.template.notice && (
+              <Box sx={{ mt: 2 }}>
+                <Typography variant="subtitle2" color="text.secondary" sx={{ mb: 0.5 }}>
+                  {t("realname.noticeTitle")}
+                </Typography>
+                <Box
+                  sx={{ overflowWrap: "break-word", "& a": { color: "primary.main" } }}
+                  dangerouslySetInnerHTML={{ __html: config.template.notice }}
+                />
+              </Box>
+            )}
 
             {!verified && config.template.enabled && (
               <>
@@ -450,6 +512,12 @@ const Realname = () => {
         />
       ) : null}
         </Stack>
+        <RealnameAuthDialog
+          open={!!authURL}
+          url={authURL}
+          onClose={() => setAuthURL("")}
+          onCompleted={refreshVerification}
+        />
       </Container>
     </PageContainer>
   );

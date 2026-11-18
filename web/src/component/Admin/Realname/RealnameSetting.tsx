@@ -201,6 +201,11 @@ const SettingTab = () => {
           onChange={(e) => setValue(key, e.target.value)}
           multiline={key === "realname_notice" || key === "realname_new_user_prompt_text"}
           minRows={key === "realname_notice" || key === "realname_new_user_prompt_text" ? 3 : undefined}
+          helperText={
+            key === "realname_notice" || key === "realname_new_user_prompt_text"
+              ? t("realname.htmlSupported")
+              : undefined
+          }
         />
       ))}
       <TextField
@@ -446,6 +451,7 @@ const TemplateDialog = ({
             minRows={2}
             value={form.notice ?? ""}
             onChange={(e) => update({ notice: e.target.value })}
+            helperText={t("realname.htmlSupported")}
           />
           <FormControlLabel
             control={
@@ -611,7 +617,9 @@ const RecordTab = () => {
   >([]);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
-  const [status, setStatus] = useState("");
+  const [filters, setFilters] = useState({ status: "", templateID: "", user: "", keyword: "" });
+  const [applied, setApplied] = useState(filters);
+  const [templates, setTemplates] = useState<RealnameTemplate[]>([]);
   const [selected, setSelected] = useState<number[]>([]);
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
@@ -619,7 +627,16 @@ const RecordTab = () => {
   const [pageSize, setPageSize] = useState(20);
 
   const load = () => {
-    dispatch(listRealnameVerifications({ page, page_size: pageSize, status: status || undefined }))
+    dispatch(
+      listRealnameVerifications({
+        page,
+        page_size: pageSize,
+        status: applied.status || undefined,
+        template_id: applied.templateID ? Number(applied.templateID) : undefined,
+        user_id: applied.user || undefined,
+        keyword: applied.keyword || undefined,
+      }),
+    )
       .then((resp) => {
         setItems(resp?.items ?? []);
         setTotal(resp?.total ?? 0);
@@ -628,7 +645,13 @@ const RecordTab = () => {
       .catch(() => undefined);
   };
 
-  useEffect(load, [dispatch, page, pageSize, status]);
+  useEffect(load, [dispatch, page, pageSize, applied]);
+
+  useEffect(() => {
+    dispatch(listRealnameTemplates())
+      .then((resp) => setTemplates(resp ?? []))
+      .catch(() => undefined);
+  }, [dispatch]);
 
   const act = (action: "verified" | "rejected" | "revoked" | "reset") => {
     if (!selected.length) return;
@@ -652,11 +675,8 @@ const RecordTab = () => {
           select
           size="small"
           label={t("realname.statusFilter")}
-          value={status}
-          onChange={(e) => {
-            setPage(1);
-            setStatus(e.target.value);
-          }}
+          value={filters.status}
+          onChange={(e) => setFilters((prev) => ({ ...prev, status: e.target.value }))}
           sx={{ minWidth: 140 }}
         >
           <MenuItem value="">{t("realname.all")}</MenuItem>
@@ -666,6 +686,63 @@ const RecordTab = () => {
             </MenuItem>
           ))}
         </TextField>
+        <TextField
+          select
+          size="small"
+          label={t("realname.colTemplate")}
+          value={filters.templateID}
+          onChange={(e) => setFilters((prev) => ({ ...prev, templateID: e.target.value }))}
+          sx={{ minWidth: 160 }}
+        >
+          <MenuItem value="">{t("realname.all")}</MenuItem>
+          {templates.map((tpl) => (
+            <MenuItem key={tpl.id} value={String(tpl.id)}>
+              {tpl.name}
+            </MenuItem>
+          ))}
+        </TextField>
+        <TextField
+          size="small"
+          label={t("realname.filterUser")}
+          value={filters.user}
+          onChange={(e) => setFilters((prev) => ({ ...prev, user: e.target.value }))}
+          sx={{ minWidth: 170 }}
+        />
+        <TextField
+          size="small"
+          label={t("realname.filterKeyword")}
+          value={filters.keyword}
+          onChange={(e) => setFilters((prev) => ({ ...prev, keyword: e.target.value }))}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              setPage(1);
+              setApplied({ ...filters });
+            }
+          }}
+          sx={{ minWidth: 200 }}
+        />
+        <Button
+          variant="contained"
+          onClick={() => {
+            setPage(1);
+            setApplied({ ...filters });
+          }}
+        >
+          {t("realname.applyFilter")}
+        </Button>
+        <Button
+          onClick={() => {
+            const cleared = { status: "", templateID: "", user: "", keyword: "" };
+            setFilters(cleared);
+            setApplied(cleared);
+            setPage(1);
+          }}
+        >
+          {t("realname.resetFilter")}
+        </Button>
+      </Stack>
+
+      <Stack direction="row" spacing={2} alignItems="center" flexWrap="wrap">
         <TextField
           size="small"
           label={t("realname.reason")}

@@ -4,12 +4,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/cloudreve/Cloudreve/v4/application/dependency"
 	"github.com/cloudreve/Cloudreve/v4/ent/user"
 	"github.com/cloudreve/Cloudreve/v4/inventory"
+	"github.com/cloudreve/Cloudreve/v4/pkg/hashid"
 	realnamepkg "github.com/cloudreve/Cloudreve/v4/pkg/realname"
 	"github.com/cloudreve/Cloudreve/v4/pkg/serializer"
 	"github.com/gin-gonic/gin"
@@ -325,12 +327,20 @@ func AdminListVerifications(c *gin.Context) (*AdminVerificationList, error) {
 	client := inventory.NewRealnameClient(dep.DBClient())
 
 	filter := inventory.RealnameVerificationFilter{
-		UserID:     atoi(c.Query("user_id"), 0),
 		TemplateID: atoi(c.Query("template_id"), 0),
 		Status:     strings.TrimSpace(c.Query("status")),
 		Keyword:    strings.TrimSpace(c.Query("keyword")),
 		Page:       atoi(c.DefaultQuery("page", "1"), 1),
 		PageSize:   atoi(c.DefaultQuery("page_size", "50"), 50),
+	}
+	// The records tab accepts either the numeric user id or the public hash id
+	// shown on admin/user; admin/user filters by hash id, so support both.
+	if raw := strings.TrimSpace(c.Query("user_id")); raw != "" {
+		if decoded, err := dep.HashIDEncoder().Decode(raw, hashid.UserID); err == nil {
+			filter.UserID = decoded
+		} else if n, err := strconv.Atoi(raw); err == nil {
+			filter.UserID = n
+		}
 	}
 	items, total, err := client.ListVerifications(ctx, filter)
 	if err != nil {
@@ -451,6 +461,15 @@ func AdminBatch(c *gin.Context, req *AdminBatchRequest) error {
 			if req.Action == "verified" {
 				return serializer.NewError(serializer.CodeParamErr,
 					fmt.Sprintf("用户 %d 的实名认证尚未支付，不能直接标记为已认证", v.UserID), nil)
+			}
+			// Resetting an unpaid record cannot restart it (no identity data has
+			// been collected yet), so it is retired: the user may submit a new one.
+			if req.Action == "reset" {
+				v.Status = inventory.RealnameStatusRevoked
+				v.FailReason = "未支付申请已作废"
+				if err := client.UpdateVerification(ctx, v); err == nil {
+					_ = client.AddLog(ctx, v.ID, v.UserID, operator, "admin_reset", req.Reason)
+				}
 			}
 			continue
 		}

@@ -7,12 +7,13 @@ import {
   FormControl,
   InputAdornment,
   InputLabel,
-  Link,
   MenuItem,
   Select,
   Stack,
   TextField,
   Typography,
+  useMediaQuery,
+  useTheme,
 } from "@mui/material";
 import i18next from "i18next";
 import { QRCodeSVG } from "qrcode.react";
@@ -68,6 +69,12 @@ const PurchaseDialog = ({
   const [error, setError] = useState("");
   const [polling, setPolling] = useState(false);
   const pollTimer = useRef<ReturnType<typeof setInterval>>();
+  // The success screen auto-closes after two seconds; skip the callback if the
+  // user already dismissed the dialog in the meantime.
+  const openRef = useRef(open);
+  useEffect(() => {
+    openRef.current = open;
+  });
   const paymentRef = useRef<Payment>();
   const paymentStarted = useRef(false);
   const loggedIn = useMemo(() => !!SessionManager.currentLoginOrNull(), []);
@@ -117,7 +124,11 @@ const PurchaseDialog = ({
       setPolling(false);
       if (result.status === PaymentStatus.fulfilled) {
         setStep(3);
-        window.setTimeout(() => onPaymentCompleted?.(result), 2000);
+        window.setTimeout(() => {
+          if (openRef.current) {
+            onPaymentCompleted?.(result);
+          }
+        }, 2000);
         return;
       }
       if (result.status === PaymentStatus.canceled || result.status === PaymentStatus.fulfill_failed) {
@@ -130,23 +141,36 @@ const PurchaseDialog = ({
 
   const pollPayment = useCallback(() => {
     const current = paymentRef.current;
-    if (
-      !current ||
-      !current.trade_no ||
-      !current.payment_sign ||
-      current.status === PaymentStatus.fulfilled
-    ) {
+    if (!current || !current.trade_no || current.status === PaymentStatus.fulfilled) {
+      return;
+    }
+    if (!current.payment_sign) {
+      // Without the poll signature the status endpoint rejects the request, so
+      // the "I've paid" click used to do nothing at all. Surface the reason.
+      setError(t("application:vas.statusSignMissing"));
       return;
     }
     setPolling(true);
+    setError("");
     dispatch(getPaymentStatus(current.trade_no, current.payment_sign))
       .then((result) => {
         paymentRef.current = result;
         finishPayment(result);
       })
-      .catch(() => undefined)
+      .catch((e: Error) => setError(e.message || t("application:vas.statusCheckFailed")))
       .finally(() => setPolling(false));
-  }, [dispatch, finishPayment]);
+  }, [dispatch, finishPayment, t]);
+
+  const theme = useTheme();
+  // A phone cannot scan its own screen, so the dialog offers the app scheme or
+  // the cashier link instead of a QR code there.
+  const isMobile = useMediaQuery(theme.breakpoints.down("sm"));
+  const rawLink = payment?.payment_url || payment?.request?.url || "";
+  // Only http(s) targets can be opened in a new window; weixin:// style QR
+  // payloads are scan-only.
+  const linkURL = /^https?:\/\//i.test(rawLink) ? rawLink : "";
+  const qrValue = payment?.qr_code || payment?.payment_url || payment?.request?.url || "";
+  const mobileTarget = linkURL || qrValue;
 
   const startPayment = useCallback(
     (selectedProvider?: string) => {
@@ -185,9 +209,8 @@ const PurchaseDialog = ({
             return;
           }
           setStep(2);
-          if (!result.request.qr_code_preferred && result.request.url) {
-            window.open(result.request.url, "_blank");
-          }
+          // Never navigate away on our own: the dialog shows the QR code plus an
+          // explicit "open in new window" action instead.
           pollTimer.current = setInterval(pollPayment, 10000);
         })
         .catch((e: Error) => {
@@ -376,31 +399,35 @@ const PurchaseDialog = ({
 
         {step === 2 && payment?.request && (
           <Stack spacing={2} sx={{ pt: 1 }}>
-            {payment.request.url && !payment.request.qr_code_preferred && (
-              <Typography variant="body2">
-                <Trans
-                  i18nKey="application:vas.payInNewWindow"
-                  components={[
-                    <Link key="link" target="_blank" underline="hover" variant="inherit" href={payment.request.url} />,
-                  ]}
-                />
-              </Typography>
-            )}
-            {payment.request.qr_code_preferred && (
-              <Box>
-                <Typography variant="body2">
-                  <Trans
-                    i18nKey="vas.qrcodeCustom"
-                    ns="application"
-                    components={[
-                      <Link key="link" target="_blank" href={payment.request.url ?? ""} />,
-                    ]}
-                  />
-                </Typography>
-                <Box sx={{ mt: 1, display: "flex", justifyContent: "center" }}>
-                  <QRCodeSVG value={payment.request.url ?? ""} />
-                </Box>
+            {error && <Alert severity="error">{error}</Alert>}
+            <Typography variant="body2" color="text.secondary">
+              {isMobile ? t("application:vas.tapToPay") : t("application:vas.scanToPay")}
+            </Typography>
+            {!isMobile && qrValue && (
+              <Box sx={{ display: "flex", justifyContent: "center" }}>
+                <QRCodeSVG value={qrValue} size={200} />
               </Box>
+            )}
+            {(linkURL || (isMobile && qrValue)) && (
+              <Button
+                variant="outlined"
+                onClick={() => {
+                  const target = isMobile ? mobileTarget : linkURL;
+                  if (!target) return;
+                  if (isMobile) {
+                    window.location.href = target;
+                  } else {
+                    window.open(target, "_blank", "noopener,noreferrer");
+                  }
+                }}
+              >
+                {t("application:vas.openPaymentPage")}
+              </Button>
+            )}
+            {!linkURL && qrValue && !isMobile && (
+              <Typography variant="caption" color="text.secondary" textAlign="center">
+                {t("application:vas.scanOnlyHint")}
+              </Typography>
             )}
             <LoadingButton onClick={pollPayment} variant="contained" loading={polling}>
               {t("application:vas.paidButton")}

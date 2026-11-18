@@ -87,11 +87,16 @@ const RealnameNotice = () => {
     >
       <DialogContent>
         <Box sx={{ overflowWrap: "break-word" }}>
-          <Typography variant="body2">
-            {expired
-              ? t("realname.expiryLoginExpired")
-              : config?.new_user_prompt_text || t("realname.hint")}
-          </Typography>
+          {expired ? (
+            <Typography variant="body2">{t("realname.expiryLoginExpired")}</Typography>
+          ) : config?.new_user_prompt_text ? (
+            <Box
+              sx={{ "& a": { color: "primary.main" } }}
+              dangerouslySetInnerHTML={{ __html: config.new_user_prompt_text }}
+            />
+          ) : (
+            <Typography variant="body2">{t("realname.hint")}</Typography>
+          )}
         </Box>
       </DialogContent>
     </DraggableDialog>
