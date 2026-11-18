@@ -44,6 +44,7 @@ const productLabels: Record<number, string> = {
   [ProductType.group]: "application:setting.group",
   [ProductType.storage]: "application:vas.extendStorage",
   [ProductType.points]: "application:vas.points",
+  [ProductType.realname]: "application:realname.title",
 };
 
 interface FinanceSettingProps {
@@ -132,6 +133,9 @@ const CreditChangeTable = () => {
 const PaymentTable = () => {
   const { t } = useTranslation();
   const dispatch = useAppDispatch();
+  // 分/元换算单位来自站点支付配置，非人民币站点可能不是 100。
+  const currencyUnit =
+    useAppSelector((state) => state.siteConfig.vas?.config?.payment?.currency_unit) ?? 100;
   const [payments, setPayments] = useState<Payment[]>([]);
   const [page, setPage] = useState(1);
   const [total, setTotal] = useState(0);
@@ -178,17 +182,13 @@ const PaymentTable = () => {
               <TableCell>{payment.name}</TableCell>
               <TableCell>
                 {payment.price_mark && payment.price_one_unit
-                  ? formatPrice(
-                      payment.price_mark,
-                      (payment.price_unit ?? 0) * payment.qyt,
-                      payment.price_one_unit,
-                    )
+                  ? formatPrice(payment.price_mark, payment.price_unit ?? 0, currencyUnit)
                   : t("vas.creditsTotalNum", { num: payment.qyt * (payment.price_unit ?? 0) })}
               </TableCell>
               <TableCell>
                 {`${
                   payment.price_mark && payment.price_one_unit
-                    ? formatPrice(payment.price_mark, payment.price_unit ?? 0, payment.price_one_unit)
+                    ? formatPrice(payment.price_mark, payment.price_one_unit, currencyUnit)
                     : t("vas.creditsTotalNum", { num: payment.price_unit ?? 0 })
                 } x ${payment.qyt}`}
               </TableCell>

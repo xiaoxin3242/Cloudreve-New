@@ -3,6 +3,7 @@ import {
   Alert,
   Box,
   Button,
+  Chip,
   DialogContent,
   FormControl,
   InputAdornment,
@@ -354,16 +355,30 @@ const PurchaseDialog = ({
               />
             )}
             {type === ProductType.points && (
-              <TextField
-                label={t("application:vas.creditsNum")}
-                type="number"
-                variant="filled"
-                value={quantity}
-                onChange={(event) => setQuantity(parseInt(event.target.value) || 0)}
-                slotProps={{
-                  htmlInput: { step: 1, min: 1, max: Math.pow(2, 31) - 1 },
-                }}
-              />
+              <>
+                <TextField
+                  label={t("application:vas.creditsNum")}
+                  type="number"
+                  variant="filled"
+                  value={quantity}
+                  onChange={(event) => setQuantity(parseInt(event.target.value) || 0)}
+                  slotProps={{
+                    htmlInput: { step: 1, min: 1, max: Math.pow(2, 31) - 1 },
+                  }}
+                />
+                <Stack direction="row" spacing={1} sx={{ flexWrap: "wrap", gap: 1 }}>
+                  {[1, 5, 10, 50, 100, 500].map((preset) => (
+                    <Chip
+                      key={preset}
+                      label={preset}
+                      clickable
+                      onClick={() => setQuantity(preset)}
+                      color={quantity === preset ? "primary" : "default"}
+                      variant={quantity === preset ? "filled" : "outlined"}
+                    />
+                  ))}
+                </Stack>
+              </>
             )}
             {pricePoints > 0 && pointsEnabled && (
               <Typography
@@ -428,13 +443,19 @@ const PurchaseDialog = ({
                 fullWidth
               />
             )}
-            <Button
-              onClick={() => startPayment()}
-              variant="contained"
-              disabled={(!loggedIn && !email) || !providerID || polling}
-            >
-              {t("application:login.continue")}
-            </Button>
+            <Stack direction="row" spacing={1}>
+              <Button onClick={() => setStep(0)} variant="outlined" disabled={polling}>
+                {t("application:login.back")}
+              </Button>
+              <Button
+                onClick={() => startPayment()}
+                variant="contained"
+                sx={{ flexGrow: 1 }}
+                disabled={(!loggedIn && !email) || !providerID || polling}
+              >
+                {t("application:login.continue")}
+              </Button>
+            </Stack>
           </Stack>
         )}
 

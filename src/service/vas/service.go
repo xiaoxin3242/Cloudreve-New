@@ -792,6 +792,24 @@ func (s *CreatePaymentService) Create(c *gin.Context) (*PaymentResponse, error) 
 	if s.ProviderID == "points" {
 		usePoints = true
 	}
+	// Real-name fees have no points price and always cover exactly one record.
+	// Without this guard a crafted request could set use_points to pay 0 points,
+	// or bump the quantity to pay several times for a single verification.
+	if productType == ProductTypeRealname {
+		usePoints = false
+	}
+	// Real-name fees and share purchases both grant a single entitlement, so the
+	// quantity is pinned to one: a larger value would only charge the buyer more
+	// without granting anything extra.
+	if productType == ProductTypeRealname || productType == ProductTypeShareLink {
+		quantity = 1
+	}
+	// Products without a points price (credit top-ups, real-name fees) must never
+	// be settled with points: accepting use_points here would turn the order into
+	// a zero-cost purchase.
+	if usePoints && pointsPrice <= 0 {
+		usePoints = false
+	}
 	if usePoints {
 		if pointsPrice > math.MaxInt64/quantity {
 			return nil, serializer.NewError(serializer.CodeParamErr, "Quantity is too large", nil)
@@ -1378,6 +1396,15 @@ func buildGiftCodeResponse(code *inventory.GiftCode) *GiftCodeResponse {
 
 func resolveProduct(c *gin.Context, productType inventory.ProductType, skuID string) (*resolvedProduct, error) {
 	if skuID == "" {
+		return nil, nil
+	}
+
+	// Credit top-ups and real-name fees are priced on the server and never map to
+	// a configured SKU. Without this guard they fall through to the
+	// "Product not found" error below, which broke every real-name payment (its
+	// sku_id is the verification record id).
+	switch productType {
+	case ProductTypeCredit, ProductTypeRealname:
 		return nil, nil
 	}
 

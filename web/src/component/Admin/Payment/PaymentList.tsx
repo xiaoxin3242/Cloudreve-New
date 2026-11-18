@@ -78,6 +78,7 @@ const usePaymentLabels = () => {
         [ProductType.group]: t("application:setting.group"),
         [ProductType.storage]: t("application:vas.extendStorage"),
         [ProductType.points]: t("application:vas.points"),
+        [ProductType.realname]: t("application:realname.title"),
       } as Record<number, string>,
       status: {
         [PaymentStatus.created]: t("application:vas.unpaid"),
@@ -272,6 +273,9 @@ const PaymentRow = ({
   const dispatch = useAppDispatch();
   const labels = usePaymentLabels();
   const providers = useAppSelector((state) => state.siteConfig.vas.config?.payment?.providers ?? []);
+  // 分/元换算单位来自站点支付配置，非人民币站点可能不是 100。
+  const currencyUnit =
+    useAppSelector((state) => state.siteConfig.vas.config?.payment?.currency_unit) ?? 100;
   const [deleteLoading, setDeleteLoading] = useState(false);
   const [fulfillLoading, setFulfillLoading] = useState(false);
   const provider = useMemo(
@@ -397,7 +401,7 @@ const PaymentRow = ({
       <TableCell>
         <Typography variant="inherit">
           {payment?.price_mark && payment.price_one_unit
-            ? formatPrice(payment.price_mark, payment.price_unit ?? 0, payment.price_one_unit)
+            ? formatPrice(payment.price_mark, payment.price_one_unit, currencyUnit)
             : t("application:vas.creditsTotalNum", { num: payment?.price_unit ?? 0 })}
           {` x ${payment?.qyt}`}
         </Typography>
