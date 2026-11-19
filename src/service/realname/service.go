@@ -72,6 +72,22 @@ var (
 	ErrTemplateNoMethod = serializer.NewError(41016, "请至少选择一种认证方式", nil)
 	ErrUnknownProvider  = serializer.NewError(41017, "指定的认证服务商未注册", nil)
 	ErrInternal         = serializer.NewError(50001, "实名认证服务内部错误", nil)
+	// 已支付但认证记录不可用：不允许重复下单，否则会造成重复扣款。
+	ErrPaymentNotCompleted = serializer.NewError(41018, "实名认证费用已支付，但认证记录处理失败，请联系管理员处理", nil)
+	// 已支付、履约进行中：允许前端稍后重试。
+	ErrPaymentProcessing = serializer.NewError(41019, "实名认证费用已支付，认证正在准备中，请稍后重试", nil)
+	// 只有待支付的记录可以被用户主动取消。
+	ErrCancelNotAllowed = serializer.NewError(41020, "当前记录不处于待支付状态，无法取消", nil)
+)
+
+// 支付订单状态，与 service/vas 中的 PaymentStatus* 常量保持一致。
+const (
+	paymentStatusCreated       = "created"
+	paymentStatusCanceled      = "canceled"
+	paymentStatusPaid          = "paid"
+	paymentStatusFulfilling    = "fulfilling"
+	paymentStatusFulfilled     = "fulfilled"
+	paymentStatusFulfillFailed = "fulfill_failed"
 )
 
 // Config is the normalized real-name configuration.
@@ -387,6 +403,32 @@ func Submit(c *gin.Context, req *SubmitRequest) (*SubmitResponse, error) {
 		latest.TemplateID == tpl.ID &&
 		(latest.Status == inventory.RealnameStatusPendingPayment || latest.Status == inventory.RealnameStatusPending) {
 		if latest.Status == inventory.RealnameStatusPendingPayment {
+			// 认证记录与支付订单可能不同步：订单已完成就自愈后继续认证，
+			// 订单仍在履约中则让前端等待，避免用户重复下单造成重复付款。
+			if latest.OrderID > 0 {
+				p, err := dep.VASClient().GetPaymentByID(ctx, latest.OrderID)
+				if err != nil {
+					// 订单状态未知时不能放行新的支付，否则可能重复扣款
+					return nil, serializer.NewError(serializer.CodeDBError, "Failed to check payment status", err)
+				}
+				if p != nil {
+					switch p.Status {
+					case paymentStatusFulfilled:
+						latest.Status = inventory.RealnameStatusPending
+						if err := client.UpdateVerification(ctx, latest); err != nil {
+							return nil, serializer.NewError(serializer.CodeDBError, "Failed to restore verification status", err)
+						}
+						req.VerificationID = latest.ID
+						return resumePaidVerification(c, dep, client, cfg, u, req)
+					case paymentStatusPaid, paymentStatusFulfilling:
+						return nil, ErrPaymentProcessing
+					case paymentStatusFulfillFailed:
+						// 已扣款但认证记录不可用，绝不能让用户再次支付
+						return nil, ErrPaymentNotCompleted
+					}
+				}
+			}
+			// 未支付、订单已取消或不存在：允许重新发起支付。
 			return &SubmitResponse{
 				RequirePayment: true,
 				VerificationID: latest.ID,
@@ -995,6 +1037,64 @@ func h5TypeOf(tpl *inventory.RealnameTemplate, requested string) string {
 	return "1"
 }
 
+// CancelRequest abandons a verification that is still waiting for payment.
+type CancelRequest struct {
+	VerificationID int `json:"verification_id"`
+}
+
+// Cancel abandons a pending-payment verification so the user can restart with
+// fresh information. Records that were already paid are never cancelled.
+func Cancel(c *gin.Context, req *CancelRequest) error {
+	ctx := c.Request.Context()
+	dep := dependency.FromContext(c)
+	u, err := currentUserWithGroup(ctx, dep)
+	if err != nil {
+		return err
+	}
+	if req.VerificationID <= 0 {
+		return ErrNotFound
+	}
+
+	client := inventory.NewRealnameClient(dep.DBClient())
+	v, err := client.GetVerification(ctx, req.VerificationID)
+	if err != nil {
+		return ErrNotFound
+	}
+	if v.UserID != u.ID {
+		return ErrNotOwner
+	}
+	if v.Status != inventory.RealnameStatusPendingPayment {
+		return ErrCancelNotAllowed
+	}
+
+	// 已支付的订单绝不能被取消，否则用户的付费记录会丢失。
+	if v.OrderID > 0 {
+		p, err := dep.VASClient().GetPaymentByID(ctx, v.OrderID)
+		if err != nil {
+			// 订单状态未知时不能取消，否则可能把已付款的记录置为过期
+			return serializer.NewError(serializer.CodeDBError, "Failed to check payment status", err)
+		}
+		if p != nil {
+			switch p.Status {
+			case paymentStatusPaid, paymentStatusFulfilling, paymentStatusFulfilled:
+				return ErrPaymentProcessing
+			case paymentStatusFulfillFailed:
+				return ErrPaymentNotCompleted
+			}
+			if p.Status == paymentStatusCreated {
+				_ = dep.VASClient().UpdatePaymentStatus(ctx, p.ID, paymentStatusCanceled)
+			}
+		}
+	}
+
+	v.Status = inventory.RealnameStatusExpired
+	if err := client.UpdateVerification(ctx, v); err != nil {
+		return serializer.NewError(serializer.CodeDBError, "取消实名认证记录失败", err)
+	}
+	_ = client.AddLog(ctx, v.ID, v.UserID, u.ID, "cancel", "cancelled pending payment")
+	return nil
+}
+
 // resumePaidVerification continues a verification that was already paid for
 // through the shop payment dialog. It never charges the user twice.
 func resumePaidVerification(c *gin.Context, dep dependency.Dep, client inventory.RealnameClient,
@@ -1008,9 +1108,27 @@ func resumePaidVerification(c *gin.Context, dep dependency.Dep, client inventory
 		return nil, ErrNotOwner
 	}
 	if v.Status == inventory.RealnameStatusPendingPayment {
-		return nil, ErrPaymentRequired
+		// 支付已完成但记录状态尚未同步时自愈，避免用户被迫重复支付。
+		if v.OrderID > 0 {
+			if p, err := dep.VASClient().GetPaymentByID(ctx, v.OrderID); err == nil && p != nil {
+				switch p.Status {
+				case paymentStatusFulfilled:
+					v.Status = inventory.RealnameStatusPending
+					if err := client.UpdateVerification(ctx, v); err != nil {
+						return nil, err
+					}
+				case paymentStatusPaid, paymentStatusFulfilling:
+					return nil, ErrPaymentProcessing
+				case paymentStatusFulfillFailed:
+					return nil, ErrPaymentNotCompleted
+				}
+			}
+		}
 	}
 	if v.Status != inventory.RealnameStatusPending {
+		if v.Status == inventory.RealnameStatusPendingPayment {
+			return nil, ErrPaymentRequired
+		}
 		return nil, ErrNotFound
 	}
 

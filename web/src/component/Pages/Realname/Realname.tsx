@@ -19,6 +19,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import {
+  cancelRealname,
   getRealnameConfig,
   getRealnameStatus,
   queryRealname,
@@ -199,17 +200,40 @@ const Realname = () => {
   const onPaymentCompleted = async () => {
     setPaymentOpen(false);
     if (!paymentVerificationID) return;
-    try {
-      const resp = await dispatch(
-        submitRealname({ method, name: "", idcard: "", verification_id: paymentVerificationID }),
-      );
-      if (resp?.url) {
-        setAuthURL(resp.url);
+    setError("");
+    // 履约与认证记录的状态同步是异步的，刚支付完成时后端可能仍认为记录处于
+    // 待支付。这里退避重试，成功后自动进入认证，用户不需要再点一次「立即认证」。
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      try {
+        const resp = await dispatch(
+          submitRealname(
+            { method, name: "", idcard: "", verification_id: paymentVerificationID },
+            { bypassSnackbar: () => true },
+          ),
+        );
+        if (resp?.url) {
+          setAuthURL(resp.url);
+          refreshVerification();
+          return;
+        }
+        if (!resp?.require_payment) {
+          setError(t("realname.noUrl"));
+          return;
+        }
+      } catch (e) {
+        const code = (e as { code?: number } | undefined)?.code;
+        // 41006 = 记录仍处于待支付、41019 = 已支付但履约进行中，均可继续等待；
+        // 41018（已支付但履约失败）等其余错误直接提示，避免重复扣款。
+        if (code !== 41006 && code !== 41019) {
+          setError(e instanceof Error && e.message ? e.message : t("realname.resumeFailed"));
+          return;
+        }
+      }
+      if (attempt === 4) {
+        setError(t("realname.paymentProcessing"));
         return;
       }
-      setError(t("realname.noUrl"));
-    } catch (e) {
-      setError(e instanceof Error && e.message ? e.message : t("realname.resumeFailed"));
+      await new Promise((resolve) => setTimeout(resolve, 2000));
     }
   };
 
@@ -220,6 +244,23 @@ const Realname = () => {
         setVerification(resp?.verification ?? null);
       })
       .catch(() => undefined);
+  };
+
+  const onCancelPending = async (id?: number) => {
+    if (!id || cancelling) {
+      return;
+    }
+    setCancelling(true);
+    setError("");
+    try {
+      await dispatch(cancelRealname(id));
+      // 记录置为 expired 后表单会重新渲染，用户可以填写新的姓名与证件号
+      refreshVerification();
+    } catch (e) {
+      setError(e instanceof Error && e.message ? e.message : t("realname.cancelFailed"));
+    } finally {
+      setCancelling(false);
+    }
   };
 
   if (loading) {
@@ -447,7 +488,40 @@ const Realname = () => {
               </Box>
             )}
 
-            {!verified && config.template.enabled && (
+            {current?.status === "pending_payment" && (
+              <Alert
+                severity="warning"
+                sx={{ mt: 2 }}
+                action={
+                  <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: "wrap" }}>
+                    <Button
+                      size="small"
+                      onClick={() => {
+                        if (current?.id) {
+                          setPaymentVerificationID(current.id);
+                          setPaymentOpen(true);
+                        }
+                      }}
+                    >
+                      {t("realname.continuePayment")}
+                    </Button>
+                    <Button
+                      size="small"
+                      color="warning"
+                      disabled={cancelling}
+                      onClick={() => onCancelPending(current?.id)}
+                    >
+                      {t("realname.cancelPending")}
+                    </Button>
+                  </Stack>
+                }
+              >
+                {t("realname.pendingPaymentHint")}
+              </Alert>
+            )}
+
+            {/* 待支付时复用已有记录直接继续支付，避免重新填表后另开一单 */}
+            {!verified && config.template.enabled && current?.status !== "pending_payment" && (
               <>
                 <Divider sx={{ my: 2.5 }} />
                 <Stack spacing={2}>

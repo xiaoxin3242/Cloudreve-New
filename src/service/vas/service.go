@@ -776,6 +776,21 @@ func (s *CreatePaymentService) Create(c *gin.Context) (*PaymentResponse, error) 
 			verification.Status != inventory.RealnameStatusPendingPayment {
 			return nil, serializer.NewError(serializer.CodeParamErr, "Invalid realname verification", nil)
 		}
+		// 已有订单时先核对状态：已支付或履约中的订单不能被新订单顶替，
+		// 否则在履约延迟的窗口内点「继续支付」会重复扣款。
+		if verification.OrderID > 0 {
+			if p, err := dep.VASClient().GetPaymentByID(c, verification.OrderID); err == nil && p != nil {
+				switch p.Status {
+				case PaymentStatusFulfillFailed:
+					// 已扣款但履约失败，必须由管理员处理，绝不能让用户再次支付
+					return nil, serializer.NewError(serializer.CodeParamErr,
+						"该实名认证费用已支付但处理失败，请联系管理员", nil)
+				case PaymentStatusPaid, PaymentStatusFulfilling, PaymentStatusFulfilled:
+					return nil, serializer.NewError(serializer.CodeParamErr,
+						"该实名认证已有支付正在处理，请稍候刷新查看结果", nil)
+				}
+			}
+		}
 		tpl, err := realnameClient.GetTemplate(c, verification.TemplateID)
 		if err != nil || tpl.Price <= 0 {
 			return nil, serializer.NewError(serializer.CodeParamErr, "Realname template is not payable", nil)
@@ -869,6 +884,19 @@ func (s *CreatePaymentService) Create(c *gin.Context) (*PaymentResponse, error) 
 	})
 	if err != nil {
 		return nil, serializer.NewError(serializer.CodeDBError, "Failed to create payment", err)
+	}
+
+	// 实名认证订单创建后立即与记录绑定，后续重复下单时才能识别出进行中的支付。
+	if productType == ProductTypeRealname {
+		if vid, convErr := strconv.Atoi(strings.TrimSpace(skuID)); convErr == nil && vid > 0 {
+			rnClient := inventory.NewRealnameClient(dep.DBClient())
+			if v, getErr := rnClient.GetVerification(c, vid); getErr == nil && v != nil {
+				v.OrderID = payment.ID
+				if updErr := rnClient.UpdateVerification(c, v); updErr != nil {
+					dep.Logger().Warning("Failed to bind payment %d to realname verification %d: %s", payment.ID, vid, updErr)
+				}
+			}
+		}
 	}
 
 	audit.Record(c, audit.EventPaymentCreated, &audit.LogEntry{
@@ -1915,7 +1943,10 @@ func fulfillPayment(c *gin.Context, payment *inventory.Payment) error {
 		if err != nil {
 			return serializer.NewError(serializer.CodeDBError, "Realname verification not found", err)
 		}
-		if verification.Status == inventory.RealnameStatusPendingPayment {
+		// 用户可能先取消了待支付记录，随后仍在支付页面完成了付款：
+		// 只要订单支付成功，就必须恢复记录并继续履约，避免付费后拿不到服务。
+		if verification.Status == inventory.RealnameStatusPendingPayment ||
+			verification.Status == inventory.RealnameStatusExpired {
 			verification.Status = inventory.RealnameStatusPending
 			verification.OrderID = payment.ID
 			if err := client.UpdateVerification(c, verification); err != nil {

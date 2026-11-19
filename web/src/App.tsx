@@ -3,10 +3,9 @@ import { grey } from "@mui/material/colors";
 import { ThemeOptions } from "@mui/material/styles/createTheme";
 import i18next from "i18next";
 import { enqueueSnackbar, MaterialDesignContent, SnackbarProvider } from "notistack";
-import { Suspense, useEffect, useMemo } from "react";
+import { Suspense, useEffect, useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { Outlet } from "react-router-dom";
-import { useRegisterSW } from "virtual:pwa-register/react";
 import FileIconSnackbar from "./component/Common/Snackbar/FileIconSnackbar.tsx";
 import LoadingSnackbar from "./component/Common/Snackbar/LoadingSnackbar.tsx";
 import { ServiceWorkerUpdateAction } from "./component/Common/Snackbar/snackbar.tsx";
@@ -198,33 +197,132 @@ const removeI18nCache = () => {
   });
 };
 
+// 页面长时间驻留时浏览器不会主动检查 SW，需要定期拉取以尽早发现新版本
+const SW_UPDATE_CHECK_INTERVAL = 60 * 60 * 1000;
+// 只有页面刚加载的这段时间内才允许自动刷新：此时用户尚未产生上传、
+// 编辑等状态，刷新不会造成任何数据丢失。超出后一律只提示，由用户决定。
+const AUTO_RELOAD_WINDOW = 10 * 1000;
+// 定期检查 SW 更新的定时器句柄，模块级保存以避免重复注册时叠加
+let swUpdateCheckTimer: number | undefined;
+
 export const App = () => {
   const theme = useGeneratedTheme();
   const { t } = useTranslation();
 
-  const {
-    offlineReady: [offlineReady, setOfflineReady],
-    needRefresh: [needRefresh, setNeedRefresh],
-    updateServiceWorker,
-  } = useRegisterSW({
-    onRegisterError(error) {
-      console.log("SW registration error", error);
-    },
-  });
+  // 页面加载时是否已被 Service Worker 接管。首次访问时为空，新装的 SW 通过
+  // clientsClaim 接管页面同样会触发 controllerchange，此时不能刷新，
+  // 否则每个新访客都会白刷一次。
+  const hadController = useRef<boolean>(!!navigator.serviceWorker?.controller);
+  const isReloading = useRef<boolean>(false);
+  const updatePending = useRef<boolean>(false);
+  // 页面挂载时刻，用于判断是否处于可安全自动刷新的窗口期
+  const loadedAt = useRef<number>(Date.now());
+  // 用户是否已产生任何交互。一旦交互过，说明页面可能已有上传、编辑等状态，
+  // 此后一律不再自动刷新，改由用户点击提示自行决定刷新时机。
+  const userInteracted = useRef<boolean>(false);
 
   useEffect(() => {
-    if (needRefresh) {
+    const markInteracted = () => {
+      userInteracted.current = true;
+    };
+    // 覆盖点击、键盘、滚动、触摸、拖拽文件、粘贴等所有可能产生状态的入口
+    const events = ["pointerdown", "mousedown", "keydown", "wheel", "touchstart", "dragenter", "drop", "paste"];
+    events.forEach((event) => window.addEventListener(event, markInteracted, { capture: true, passive: true }));
+    return () => {
+      events.forEach((event) => window.removeEventListener(event, markInteracted, { capture: true }));
+    };
+  }, []);
+
+  // 手动注册 SW，不使用 virtual:pwa-register：该模块在 autoUpdate 模式下
+  // 会在新 SW 激活时无条件 location.reload()，绕过下方的刷新守卫。
+  useEffect(() => {
+    // 开发环境没有产物 sw.js，注册会拿到 dev server 回落的 index.html 并报 MIME 错误
+    if (!import.meta.env.PROD || !("serviceWorker" in navigator)) {
+      return;
+    }
+
+    let cancelled = false;
+
+    navigator.serviceWorker
+      .register(`${import.meta.env.BASE_URL}sw.js`)
+      .then((registration) => {
+        // 组件在注册完成前卸载时不再创建定时器，避免无法清理
+        if (cancelled) {
+          return;
+        }
+        // 页面长时间驻留时浏览器不会主动检查 SW，需要定期拉取
+        if (swUpdateCheckTimer) {
+          window.clearInterval(swUpdateCheckTimer);
+        }
+        swUpdateCheckTimer = window.setInterval(() => {
+          registration.update().catch(() => undefined);
+        }, SW_UPDATE_CHECK_INTERVAL);
+      })
+      .catch((error) => {
+        console.log("SW registration error", error);
+      });
+
+    return () => {
+      cancelled = true;
+      if (swUpdateCheckTimer) {
+        window.clearInterval(swUpdateCheckTimer);
+        swUpdateCheckTimer = undefined;
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!("serviceWorker" in navigator)) {
+      return;
+    }
+
+    const reloadToNewVersion = () => {
+      if (isReloading.current) {
+        return;
+      }
+      isReloading.current = true;
+      // 语言包也会随版本更新，刷新前清掉 i18n 本地缓存
+      removeI18nCache();
+      window.location.reload();
+      // reload 可能被上传任务的 beforeunload 确认框取消（用户点「取消」）。
+      // 若页面仍在运行说明刷新未生效，恢复标志以便后续仍可再次刷新。
+      window.setTimeout(() => {
+        isReloading.current = false;
+      }, 1000);
+    };
+
+    const onControllerChange = () => {
+      // 首次安装而非版本更新，忽略
+      if (!hadController.current || isReloading.current) {
+        return;
+      }
+
+      // 仅当页面刚加载且用户尚未产生任何交互时才自动刷新：
+      // 此时不可能存在上传、下载、编辑等状态，刷新不会丢失任何数据
+      if (!userInteracted.current && Date.now() - loadedAt.current < AUTO_RELOAD_WINDOW) {
+        reloadToNewVersion();
+        return;
+      }
+
+      if (updatePending.current) {
+        return;
+      }
+
+      // 其余情况只提示，由用户自行决定刷新时机，避免打断上传、下载或编辑
+      updatePending.current = true;
       enqueueSnackbar({
         message: i18next.t("common:newVersionRefresh"),
         variant: "default",
         persist: true,
-        action: ServiceWorkerUpdateAction(() => {
-          updateServiceWorker(true);
-          removeI18nCache();
-        }),
+        action: ServiceWorkerUpdateAction(reloadToNewVersion),
       });
-    }
-  }, [needRefresh, updateServiceWorker]);
+    };
+
+    navigator.serviceWorker.addEventListener("controllerchange", onControllerChange);
+    return () => {
+      navigator.serviceWorker.removeEventListener("controllerchange", onControllerChange);
+    };
+  }, []);
 
   return (
     <Suspense fallback={<div>Loading...</div>}>

@@ -1071,6 +1071,7 @@ func initMasterRouter(dep dependency.Dep) *gin.Engine {
 				realnameUser.GET("status", controllers.RealnameStatus)
 				realnameUser.POST("verify", controllers.RealnameSubmit)
 				realnameUser.GET("verify/:token", controllers.RealnameQuery)
+				realnameUser.POST("cancel", controllers.RealnameCancel)
 			}
 
 			// 管理

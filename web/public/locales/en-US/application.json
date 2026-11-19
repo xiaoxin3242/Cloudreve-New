@@ -231,6 +231,7 @@
     "mountOwner": "Only the owner of current folder can mount policies.",
     "uploading": "Uploading",
     "noActionsCanBeDone": "No actions can be done.",
+    "noSwitchablePolicy": "No switchable storage policy for this group",
     "newFileName": "New file.{{ext}}",
     "newDocumentType": "{{display_name}} (.{{ext}})",
     "text": "Text",
@@ -1182,6 +1183,7 @@
     "pointsChange": "Credit change",
     "buyCredits": "Credits",
     "recharge": "Recharge",
+    "creditRate": "Rate: {{amount}} = {{credits}} credits",
     "paid": "Paid",
     "unpaid": "Unpaid",
     "fulfillFailedStatus": "Failed to fulfill",
@@ -1353,6 +1355,8 @@
     "statusExpired": "Expired",
     "statusRevoked": "Revoked",
     "statusPendingPayment": "Awaiting payment",
+    "cancelPending": "Cancel and restart",
+    "cancelFailed": "Failed to cancel, please try again",
     "statusUnverified": "Not verified",
     "expiryLoginExpired": "Your real-name verification has expired. Please verify again.",
     "expiryLoginSoon": "Your real-name verification will expire soon. Please verify again.",
@@ -1360,6 +1364,9 @@
     "templateDisabled": "The verification template is disabled. Please try again later or contact the administrator.",
     "priceCredit": "credits",
     "priceBalance": "balance",
-    "pricePayment": "online payment"
+    "pricePayment": "online payment",
+    "continuePayment": "Continue payment",
+    "pendingPaymentHint": "A payment for this verification is still pending. Use \"Continue payment\" to start a new one.",
+    "paymentProcessing": "Payment received. The verification is being prepared, please refresh in a moment."
   }
 }

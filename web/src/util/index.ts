@@ -102,7 +102,9 @@ export const fileBase = (path: string): string => {
 };
 
 export const formatPrice = (mark: string, price: number, currency_unit: number) => {
-  return `${mark}${(price / currency_unit).toFixed(Math.floor(Math.log10(currency_unit)))}`;
+  // 非法/缺失的货币单位会让 log10 得到 -Infinity，toFixed 直接抛 RangeError 白屏
+  const unit = currency_unit > 0 ? currency_unit : 100;
+  return `${mark}${(price / unit).toFixed(Math.floor(Math.log10(unit)))}`;
 };
 
 export function bufferDecode(v: string) {

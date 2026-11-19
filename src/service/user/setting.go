@@ -434,9 +434,7 @@ func GetRelocatePolicies(c *gin.Context) ([]*StoragePolicy, error) {
 		if err != nil {
 			continue
 		}
-		if policy.Type == string(types.PolicyTypeLoadBalance) {
-			continue
-		}
+		// 负载均衡策略本身不可直接挂载，但需要返回给前端展示其名称与选中状态。
 		policies = append(policies, &StoragePolicy{
 			ID:      hashid.EncodePolicyID(dep.HashIDEncoder(), policy.ID),
 			Name:    policy.Name,

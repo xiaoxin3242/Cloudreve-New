@@ -81,7 +81,7 @@ const CreditChangeTable = () => {
 
   return (
     <TableContainer>
-      <Table sx={{ width: "100%", tableLayout: "fixed" }} size="small">
+      <Table sx={{ minWidth: 520, tableLayout: "fixed" }} size="small">
         <TableHead>
           <TableRow>
             <TableCell width={100}>{t("setting.change")}</TableCell>
@@ -99,13 +99,17 @@ const CreditChangeTable = () => {
                   scope="row"
                   sx={{ color: (theme) => (diff > 0 ? theme.palette.success.dark : theme.palette.warning.dark) }}
                 >
-                  {`${diff > 0 ? "+" : "−"}${Math.abs(diff)}`}
+                  <Typography variant="inherit" noWrap>
+                    {`${diff > 0 ? "+" : "−"}${Math.abs(diff)}`}
+                  </Typography>
                 </TableCell>
                 <TableCell component="th" scope="row">
                   <TimeBadge datetime={change.changed_at ?? change.created_at} variant="inherit" />
                 </TableCell>
                 <TableCell component="th" scope="row">
-                  {change.reason ? t(creditReasons[change.reason] ?? `vas.${change.reason}`) : ""}
+                  <Typography variant="inherit" noWrap>
+                    {change.reason ? t(creditReasons[change.reason] ?? `vas.${change.reason}`) : ""}
+                  </Typography>
                 </TableCell>
               </TableRow>
             );
@@ -135,7 +139,7 @@ const PaymentTable = () => {
   const dispatch = useAppDispatch();
   // 分/元换算单位来自站点支付配置，非人民币站点可能不是 100。
   const currencyUnit =
-    useAppSelector((state) => state.siteConfig.vas?.config?.payment?.currency_unit) ?? 100;
+    useAppSelector((state) => state.siteConfig.vas?.config?.payment?.currency_unit) || 100;
   const [payments, setPayments] = useState<Payment[]>([]);
   const [page, setPage] = useState(1);
   const [total, setTotal] = useState(0);
@@ -162,7 +166,8 @@ const PaymentTable = () => {
 
   return (
     <TableContainer>
-      <Table sx={{ width: "100%", tableLayout: "fixed" }} size="small">
+      {/* minWidth + fixed 布局：窄屏下保持列宽并横向滚动，避免列被压缩后长文本溢出重叠 */}
+      <Table sx={{ minWidth: 760, tableLayout: "fixed" }} size="small">
         <TableHead>
           <TableRow>
             <TableCell width={150}>{t("vas.tradeNo")}</TableCell>
@@ -177,25 +182,41 @@ const PaymentTable = () => {
           {payments.map((payment) => (
             <TableRow key={payment.id} hover>
               <TableCell component="th" scope="row">
-                {payment.trade_no}
-              </TableCell>
-              <TableCell>{payment.name}</TableCell>
-              <TableCell>
-                {payment.price_mark && payment.price_one_unit
-                  ? formatPrice(payment.price_mark, payment.price_unit ?? 0, currencyUnit)
-                  : t("vas.creditsTotalNum", { num: payment.qyt * (payment.price_unit ?? 0) })}
+                <Typography variant="inherit" noWrap title={payment.trade_no}>
+                  {payment.trade_no}
+                </Typography>
               </TableCell>
               <TableCell>
-                {`${
-                  payment.price_mark && payment.price_one_unit
-                    ? formatPrice(payment.price_mark, payment.price_one_unit, currencyUnit)
-                    : t("vas.creditsTotalNum", { num: payment.price_unit ?? 0 })
-                } x ${payment.qyt}`}
+                <Typography variant="inherit" noWrap title={payment.name}>
+                  {payment.name}
+                </Typography>
+              </TableCell>
+              <TableCell>
+                <Typography variant="inherit" noWrap>
+                  {payment.price_mark && payment.price_one_unit
+                    ? formatPrice(payment.price_mark, payment.price_unit ?? 0, currencyUnit)
+                    : t("vas.creditsTotalNum", { num: payment.qyt * (payment.price_unit ?? 0) })}
+                </Typography>
+              </TableCell>
+              <TableCell>
+                <Typography variant="inherit" noWrap>
+                  {`${
+                    payment.price_mark && payment.price_one_unit
+                      ? formatPrice(payment.price_mark, payment.price_one_unit, currencyUnit)
+                      : t("vas.creditsTotalNum", { num: payment.price_unit ?? 0 })
+                  } x ${payment.qyt}`}
+                </Typography>
               </TableCell>
               <TableCell sx={{ color: statusColors[payment.status] }}>
-                {statusLabels[payment.status] ? t(statusLabels[payment.status]) : ""}
+                <Typography variant="inherit" noWrap>
+                  {statusLabels[payment.status] ? t(statusLabels[payment.status]) : ""}
+                </Typography>
               </TableCell>
-              <TableCell>{productLabels[payment.product_type] ? t(productLabels[payment.product_type]) : ""}</TableCell>
+              <TableCell>
+                <Typography variant="inherit" noWrap>
+                  {productLabels[payment.product_type] ? t(productLabels[payment.product_type]) : ""}
+                </Typography>
+              </TableCell>
             </TableRow>
           ))}
         </TableBody>
@@ -224,6 +245,11 @@ const FinanceSetting = ({ setting }: FinanceSettingProps) => {
   const [credit, setCredit] = useState(setting.credit ?? 0);
   const [rechargeOpen, setRechargeOpen] = useState(false);
   const pointPrice = useAppSelector((state) => state.siteConfig.vas?.config?.point_price) ?? 0;
+  const paymentSetting = useAppSelector((state) => state.siteConfig.vas?.config?.payment);
+  // point_price 表示「每积分需要多少最小货币单位」，据此反推 1 个货币单位兑换的积分
+  const currencyUnit = paymentSetting?.currency_unit || 100;
+  const creditRate = pointPrice > 0 ? currencyUnit / pointPrice : 0;
+  const creditRateText = creditRate > 0 ? String(Math.round(creditRate * 100) / 100) : "";
 
   useEffect(() => {
     dispatch(loadSiteConfig("vas"));
@@ -252,7 +278,7 @@ const FinanceSetting = ({ setting }: FinanceSettingProps) => {
         onPaymentCompleted={refreshCredit}
       />
       <SettingForm title={t("vas.credits")}>
-        <Box sx={{ display: "flex", flexDirection: "row", alignItems: "center", gap: 2 }}>
+        <Box sx={{ display: "flex", flexDirection: "row", alignItems: "center", gap: 2, flexWrap: "wrap" }}>
           <Typography
             variant="h4"
             color="primary"
@@ -265,6 +291,14 @@ const FinanceSetting = ({ setting }: FinanceSettingProps) => {
           <Button onClick={() => setRechargeOpen(true)} variant="contained" startIcon={<Savings />}>
             {t("vas.recharge")}
           </Button>
+          {pointPrice > 0 && creditRateText && (
+            <Typography variant="body2" color="text.secondary">
+              {t("vas.creditRate", {
+                amount: formatPrice(paymentSetting?.currency_mark ?? "¥", currencyUnit, currencyUnit),
+                credits: creditRateText,
+              })}
+            </Typography>
+          )}
         </Box>
       </SettingForm>
       <SettingForm title={t("vas.creditChanges")} lgWidth={12}>

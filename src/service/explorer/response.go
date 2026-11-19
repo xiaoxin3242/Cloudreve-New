@@ -517,11 +517,12 @@ func BuildStoragePolicy(sp *ent.StoragePolicy, hasher hashid.Encoder) *StoragePo
 	}
 
 	res := &StoragePolicy{
-		ID:               hashid.EncodePolicyID(hasher, sp.ID),
-		Name:             sp.Name,
-		Type:             types.PolicyType(sp.Type),
-		MaxSize:          sp.MaxSize,
-		Relay:            sp.Settings.Relay,
+		ID:      hashid.EncodePolicyID(hasher, sp.ID),
+		Name:    sp.Name,
+		Type:    types.PolicyType(sp.Type),
+		MaxSize: sp.MaxSize,
+		// 负载均衡策略本身没有 endpoint，客户端无法直传，按中转处理
+		Relay:            sp.Settings.Relay || sp.Type == types.PolicyTypeLoadBalance,
 		ChunkConcurrency: sp.Settings.ChunkConcurrency,
 		Encryption:       sp.Settings.Encryption,
 	}

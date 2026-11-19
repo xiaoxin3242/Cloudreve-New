@@ -765,22 +765,23 @@ const RecordTab = () => {
       </Stack>
 
       <TableContainer component={StyledTableContainerPaper}>
-        <Table size="small" stickyHeader>
+        {/* minWidth + fixed 布局：窄屏下横向滚动，长邮箱/模板名不再撑高行高或溢出重叠 */}
+        <Table size="small" stickyHeader sx={{ minWidth: 1080, tableLayout: "fixed" }}>
           <TableHead>
             <TableRow>
-              <TableCell padding="checkbox">
+              <TableCell padding="checkbox" width={48}>
                 <Checkbox
                   checked={items.length > 0 && selected.length === items.length}
                   indeterminate={selected.length > 0 && selected.length < items.length}
                   onChange={(e) => setSelected(e.target.checked ? items.map((i) => i.id!) : [])}
                 />
               </TableCell>
-              <TableCell>{t("realname.colUser")}</TableCell>
-              <TableCell>{t("realname.colTemplate")}</TableCell>
-              <TableCell>{t("realname.colStatus")}</TableCell>
-              <TableCell>{t("realname.colMethods")}</TableCell>
-              <TableCell>{t("realname.colRealname")}</TableCell>
-              <TableCell>{t("realname.colVerifiedAt")}</TableCell>
+              <TableCell width={200}>{t("realname.colUser")}</TableCell>
+              <TableCell width={220}>{t("realname.colTemplate")}</TableCell>
+              <TableCell width={110}>{t("realname.colStatus")}</TableCell>
+              <TableCell width={110}>{t("realname.colMethods")}</TableCell>
+              <TableCell width={160}>{t("realname.colRealname")}</TableCell>
+              <TableCell width={180}>{t("realname.colVerifiedAt")}</TableCell>
             </TableRow>
           </TableHead>
           <TableBody>
@@ -796,16 +797,34 @@ const RecordTab = () => {
                     }
                   />
                 </TableCell>
-                <TableCell>{item.user_name || item.user_email || item.user_id}</TableCell>
-                <TableCell>{item.template_name || item.template_id}</TableCell>
+                <TableCell>
+                  <Typography variant="inherit" noWrap title={item.user_name || item.user_email || item.user_id}>
+                    {item.user_name || item.user_email || item.user_id}
+                  </Typography>
+                </TableCell>
+                <TableCell>
+                  <Typography variant="inherit" noWrap title={item.template_name || item.template_id}>
+                    {item.template_name || item.template_id}
+                  </Typography>
+                </TableCell>
                 <TableCell>
                   <Chip size="small" label={statusNames[item.status ?? ""] ? t(statusNames[item.status ?? ""]) : item.status} />
                 </TableCell>
-                <TableCell>{methodNames[item.method ?? ""] ? t(methodNames[item.method ?? ""]) : item.method}</TableCell>
                 <TableCell>
-                  {item.real_name_mask} {item.id_card_mask}
+                  <Typography variant="inherit" noWrap>
+                    {methodNames[item.method ?? ""] ? t(methodNames[item.method ?? ""]) : item.method}
+                  </Typography>
                 </TableCell>
-                <TableCell>{item.verified_at ? new Date(item.verified_at).toLocaleString() : "-"}</TableCell>
+                <TableCell>
+                  <Typography variant="inherit" noWrap>
+                    {item.real_name_mask} {item.id_card_mask}
+                  </Typography>
+                </TableCell>
+                <TableCell>
+                  <Typography variant="inherit" noWrap>
+                    {item.verified_at ? new Date(item.verified_at).toLocaleString() : "-"}
+                  </Typography>
+                </TableCell>
               </TableRow>
             ))}
           </TableBody>

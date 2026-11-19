@@ -122,7 +122,10 @@ export function getRealnameStatus(): ThunkResponse<RealnameVerification | null> 
   };
 }
 
-export function submitRealname(data: SubmitRealnameRequest): ThunkResponse<SubmitRealnameResponse> {
+export function submitRealname(
+  data: SubmitRealnameRequest,
+  opts?: { bypassSnackbar?: () => boolean },
+): ThunkResponse<SubmitRealnameResponse> {
   return async (dispatch, _getState) => {
     return await dispatch(
       send(
@@ -133,6 +136,26 @@ export function submitRealname(data: SubmitRealnameRequest): ThunkResponse<Submi
         },
         {
           ...defaultOpts,
+          ...opts,
+        },
+      ),
+    );
+  };
+}
+
+export function cancelRealname(verificationID: number): ThunkResponse<void> {
+  return async (dispatch, _getState) => {
+    return await dispatch(
+      send(
+        "/realname/cancel",
+        {
+          method: "POST",
+          data: { verification_id: verificationID },
+        },
+        {
+          ...defaultOpts,
+          // 调用方会在页面内展示失败原因，避免再弹一条全局提示
+          bypassSnackbar: () => true,
         },
       ),
     );

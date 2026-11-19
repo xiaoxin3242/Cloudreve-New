@@ -275,10 +275,10 @@ export const ServiceWorkerUpdateAction = (updateServiceWorker: () => void) => (s
   const Close = DefaultCloseAction(snackbarId);
 
   const handleUpdate = useCallback(() => {
-    // Update service worker and reload
+    // 不在这里关闭提示：刷新可能被上传任务的确认框取消，
+    // 此时提示需要保留，用户才能再次触发更新。
     updateServiceWorker();
-    closeSnackbar(snackbarId);
-  }, [updateServiceWorker, snackbarId]);
+  }, [updateServiceWorker]);
 
   return (
     <>

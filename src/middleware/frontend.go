@@ -73,10 +73,17 @@ func FrontendFileHandler(dep dependency.Dep) gin.HandlerFunc {
 			return
 		}
 
-		if path == "/sw.js" || strings.HasPrefix(path, "/locales/") {
+		// 这些文件必须每次回源校验，否则浏览器/Service Worker 会长期持有旧版本。
+		// version.json 用于前端版本比对，pdfviewer.html 是独立页面入口。
+		if path == "/sw.js" || path == "/version.json" || path == "/pdfviewer.html" ||
+			strings.HasPrefix(path, "/locales/") {
 			c.Header("Cache-Control", "public, no-cache")
+		} else if strings.HasPrefix(path, "/assets/pdfjs/") {
+			// viteStaticCopy 复制的 pdfjs 资源文件名不带 hash，不能长期缓存
+			c.Header("Cache-Control", "public, max-age=86400")
 		} else if strings.HasPrefix(path, "/assets/") {
-			c.Header("Cache-Control", "public, max-age=31536000")
+			// 构建产物文件名带内容 hash，可长期缓存；immutable 让浏览器跳过 revalidate
+			c.Header("Cache-Control", "public, max-age=31536000, immutable")
 		}
 
 		// 存在的静态文件

@@ -231,6 +231,7 @@
     "mountOwner": "只有当前目录的所有者可以挂载策略",
     "uploading": "上传中",
     "noActionsCanBeDone": "没有可以进行的操作",
+    "noSwitchablePolicy": "当前用户组没有可切换的存储策略",
     "newFileName": "新文件.{{ext}}",
     "newDocumentType": "{{display_name}} (.{{ext}})",
     "text": "文本",
@@ -1182,6 +1183,7 @@
     "pointsChange": "积分变化",
     "buyCredits": "积分充值",
     "recharge": "充值",
+    "creditRate": "充值比例：{{amount}} = {{credits}} 积分",
     "paid": "已支付",
     "unpaid": "未支付",
     "fulfillFailedStatus": "履行失败",
@@ -1355,6 +1357,8 @@
     "statusExpired": "已过期",
     "statusRevoked": "已撤销",
     "statusPendingPayment": "待支付",
+    "cancelPending": "取消并重新填写",
+    "cancelFailed": "取消失败，请稍后重试",
     "statusUnverified": "未认证",
     "expiryLoginExpired": "实名认证已过期，请重新认证",
     "expiryLoginSoon": "实名认证即将到期，请及时重新认证",
@@ -1362,6 +1366,9 @@
     "templateDisabled": "认证模板已停用，请稍后重试或联系管理员",
     "priceCredit": "积分",
     "priceBalance": "余额",
-    "pricePayment": "在线支付"
+    "pricePayment": "在线支付",
+    "continuePayment": "继续支付",
+    "pendingPaymentHint": "该实名认证已生成待支付订单，可点击「继续支付」重新发起支付。",
+    "paymentProcessing": "支付已完成，实名认证正在准备中，请稍后刷新页面查看进度。"
   }
 }

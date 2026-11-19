@@ -20,16 +20,36 @@ export default defineConfig({
   plugins: [
     react(),
     VitePWA({
-      registerType: "prompt",
-      injectRegister: "auto",
+      // autoUpdate 会自动为生成的 SW 注入 skipWaiting + clientsClaim：
+      // 新版本 SW 安装完成后立即接管页面，配合 App.tsx 中的 controllerchange
+      // 监听即可让用户自动升级到新前端，无需手动点击「更新」。
+      registerType: "autoUpdate",
+      // 不注入任何客户端注册脚本，也不使用 virtual:pwa-register：
+      // 该模块在 autoUpdate 模式下会于新 SW 激活时无条件 location.reload()，
+      // 绕过业务侧的刷新守卫（会打断上传、编辑等操作）。SW 由 App.tsx 手动注册。
+      injectRegister: null,
       manifest: false,
       workbox: {
         globIgnores: ["**/*leaflet*", "**/*mapbox*", "**/*Leaflet*", "**/*Mapbox*"],
         maximumFileSizeToCacheInBytes: 10000000,
-        navigateFallbackDenylist: [/^\/pdfviewer.html/, /^\/api\/(.+)/, /^\/f\/(.+)/, /^\/s\/(.+)/],
+        navigateFallbackDenylist: [
+          /^\/pdfviewer.html/,
+          /^\/api\/(.+)/,
+          /^\/f\/(.+)/,
+          /^\/s\/(.+)/,
+          // 版本信息需原样返回，不能被导航回落成 index.html
+          /^\/version\.json/,
+        ],
+        // 显式声明，避免依赖 registerType 的隐式行为：
+        // 新 SW 安装完立即接管，无需等待所有标签页关闭
+        skipWaiting: true,
+        clientsClaim: true,
+        // 新版本 SW 激活后清理旧版本遗留的预缓存条目，避免磁盘堆积与误命中
+        cleanupOutdatedCaches: true,
       },
       devOptions: {
-        enabled: true,
+        // 开发环境不注册 SW，否则本地调试时极易命中旧缓存
+        enabled: false,
       },
     }),
     viteStaticCopy({

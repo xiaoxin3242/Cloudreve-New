@@ -39,6 +39,17 @@ func RealnameSubmit(c *gin.Context) {
 	realnameRespond(c, resp, err)
 }
 
+// RealnameCancel 取消待支付的实名认证记录
+func RealnameCancel(c *gin.Context) {
+	var req realnamesvc.CancelRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		realnameRespond(c, nil, realnamesvc.ErrNotFound)
+		return
+	}
+
+	realnameRespond(c, nil, realnamesvc.Cancel(c, &req))
+}
+
 // RealnameQuery refreshes and returns a verification session.
 func RealnameQuery(c *gin.Context) {
 	token := c.Param("token")

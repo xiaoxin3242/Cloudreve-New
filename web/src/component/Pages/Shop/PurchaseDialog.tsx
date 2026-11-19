@@ -280,12 +280,16 @@ const PurchaseDialog = ({
     if (paymentStarted.current) {
       return;
     }
+    // 积分充值与按时长计费的商品必须先让用户选择数量/时长，
+    // 不能直接跳到支付方式，否则多渠道时会直接进入下单流程。
+    const firstStep = type === ProductType.points || duration > 0 ? 0 : 1;
     if (!paymentSetting) {
       setStep(0);
       return;
     }
     if (paymentOptions.length === 1 && loggedIn) {
       setProviderID(paymentOptions[0].id);
+      setStep(firstStep);
       return;
     }
     if (paymentOptions.length === 0) {
@@ -295,8 +299,8 @@ const PurchaseDialog = ({
     }
     setEmail("");
     setProviderID(paymentOptions[0]?.id ?? "");
-    setStep(1);
-  }, [loggedIn, open, paymentOptions, paymentSetting, reset, t]);
+    setStep(firstStep);
+  }, [duration, loggedIn, open, paymentOptions, paymentSetting, reset, t, type]);
 
   useEffect(() => {
     if (step === 1 && paymentOptions.length === 1 && loggedIn && !paymentStarted.current) {

@@ -3,9 +3,10 @@ import { useSnackbar } from "notistack";
 import { useCallback, useContext, useEffect, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { updateFilePolicy } from "../../../api/api.ts";
-import { NavigatorCapability } from "../../../api/explorer.ts";
+import { NavigatorCapability, PolicyType } from "../../../api/explorer.ts";
 import { useAppDispatch, useAppSelector } from "../../../redux/hooks.ts";
 import { loadPolicyOptions, refreshFileList } from "../../../redux/thunks/filemanager.ts";
+import { setPolicyOptionCache } from "../../../redux/globalStateSlice.ts";
 import Boolset from "../../../util/boolset.ts";
 import { DefaultCloseAction } from "../../Common/Snackbar/snackbar.tsx";
 import Checkmark from "../../Icons/Checkmark.tsx";
@@ -35,7 +36,8 @@ const MountPolicyMenu = ({ onClose, ...rest }: MenuProps) => {
 
   useEffect(() => {
     if (canMount && isOwner && !policyOptions) {
-      dispatch(loadPolicyOptions()).catch(() => undefined);
+      // 加载失败也要落到空列表，否则菜单会永远停留在骨架屏
+      dispatch(loadPolicyOptions()).catch(() => dispatch(setPolicyOptionCache([])));
     }
   }, [canMount, dispatch, isOwner, policyOptions]);
 
@@ -95,7 +97,11 @@ const MountPolicyMenu = ({ onClose, ...rest }: MenuProps) => {
         <>
           {policyOptions &&
             policyOptions.map((policy) => (
-              <SquareMenuItem key={policy.id} onClick={() => onMountClicked(policy)}>
+              <SquareMenuItem
+                key={policy.id}
+                disabled={policy.type === PolicyType.load_balance}
+                onClick={() => onMountClicked(policy)}
+              >
                 {policy.id === currentPolicyID && (
                   <ListItemIcon>
                     <Checkmark fontSize="small" />
@@ -108,7 +114,7 @@ const MountPolicyMenu = ({ onClose, ...rest }: MenuProps) => {
                 </ListItemText>
               </SquareMenuItem>
             ))}
-          {(!policyOptions || policyOptions.length === 0) && (
+          {!policyOptions && (
             <>
               <SquareMenuItem disabled>
                 <ListItemText inset>
@@ -121,6 +127,15 @@ const MountPolicyMenu = ({ onClose, ...rest }: MenuProps) => {
                 </ListItemText>
               </SquareMenuItem>
             </>
+          )}
+          {policyOptions && policyOptions.length === 0 && (
+            <SquareMenuItem disabled>
+              <ListItemText inset>
+                <Typography variant="body2" color="text.secondary">
+                  {t("application:fileManager.noSwitchablePolicy")}
+                </Typography>
+              </ListItemText>
+            </SquareMenuItem>
           )}
         </>
       )}

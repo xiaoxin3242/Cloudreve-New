@@ -806,7 +806,28 @@ func (f *DBFS) resolvePolicy(ctx context.Context, policy *ent.StoragePolicy, dep
 		return nil, serializer.NewError(serializer.CodeDBError, "Failed to get load balance target policy", err)
 	}
 
-	return f.resolvePolicy(ctx, targetPolicy, depth+1)
+	resolved, err := f.resolvePolicy(ctx, targetPolicy, depth+1)
+	if err != nil {
+		return nil, err
+	}
+
+	// 负载均衡策略没有固定的 endpoint，客户端无法预知子策略的类型，
+	// 若仍走直传前端会把它当成未知类型。这里统一改为服务端中转。
+	return withRelay(resolved), nil
+}
+
+// withRelay returns a copy of the policy with relay enabled. Policies may be
+// shared through the storage policy cache, so they must not be mutated in place.
+func withRelay(policy *ent.StoragePolicy) *ent.StoragePolicy {
+	if policy == nil || policy.Settings == nil || policy.Settings.Relay {
+		return policy
+	}
+
+	cloned := *policy
+	settings := *policy.Settings
+	settings.Relay = true
+	cloned.Settings = &settings
+	return &cloned
 }
 
 func (f *DBFS) getFileByPath(ctx context.Context, navigator Navigator, path *fs.URI) (*File, error) {
