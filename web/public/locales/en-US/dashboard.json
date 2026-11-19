@@ -1026,6 +1026,7 @@
     "refresh": "Refresh",
     "delete": "Delete",
     "edit": "Edit",
+    "save": "Save",
     "selectAStorageProvider": "Select a storage provider",
     "maxSizeOfSingleFile": "Max single file size",
     "maxSizeOfSingleFileDes": "Enter 0 to disable the limit.",

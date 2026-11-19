@@ -132,9 +132,6 @@ export default class UploadManager {
         return new KS3(task, this);
       case PolicyType.obs:
         return new OBS(task, this);
-      case PolicyType.load_balance:
-        // 负载均衡策略没有固定 endpoint，由服务端解析为具体子策略并接收中转数据
-        return new Local(task, this);
       default:
         throw new UnknownPolicyError("Unknown policy type.", task.policy);
     }

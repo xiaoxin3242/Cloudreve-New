@@ -1,4 +1,4 @@
-import { Box, IconButton, Stack, Typography } from "@mui/material";
+import { Box, Button, IconButton, Stack, Typography } from "@mui/material";
 import { useContext, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { getLoadBalanceTargets, getStoragePolicyList, updateLoadBalanceTargets } from "../../../../api/api";
@@ -99,9 +99,9 @@ const LoadBalanceSection = () => {
               >
                 {t("policy.addTargetPolicy")}
               </SecondaryButton>
-              <SecondaryButton variant="contained" onClick={save} disabled={loading}>
+              <Button variant="contained" onClick={save} disabled={loading || !values.id}>
                 {t("policy.save")}
-              </SecondaryButton>
+              </Button>
             </Box>
             <NoMarginHelperText>{t("policy.loadBalanceDes")}</NoMarginHelperText>
           </Stack>

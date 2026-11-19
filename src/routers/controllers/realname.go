@@ -9,6 +9,11 @@ import (
 
 func realnameRespond(c *gin.Context, data any, err error) {
 	if err != nil {
+		if _, ok := err.(serializer.AppError); !ok {
+			// 未包装的原始错误没有可展示的文案，serializer.Err 会返回空 msg，
+			// 前端只能显示「未知错误」。这里统一补一层用户可读的提示。
+			err = serializer.NewError(serializer.CodeInternalSetting, "实名认证操作失败，请稍后重试", err)
+		}
 		c.JSON(200, serializer.Err(c, err))
 		c.Abort()
 		return

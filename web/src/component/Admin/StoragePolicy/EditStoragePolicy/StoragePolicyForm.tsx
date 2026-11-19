@@ -30,12 +30,18 @@ const StoragePolicyForm = () => {
       )}
       <Stack spacing={5}>
         <BasicInfoSection />
-        {values.type === "load_balance" && <LoadBalanceSection />}
-        <StorageAndUploadSection />
-        <DownloadSection />
-        <ThumbnailsSection />
-        <MediaMetadataSection />
-        <EncryptionSection />
+        {values.type === "load_balance" ? (
+          // 负载均衡策略本身不存储数据，只有子策略才需要存储/下载/缩略图等配置
+          <LoadBalanceSection />
+        ) : (
+          <>
+            <StorageAndUploadSection />
+            <DownloadSection />
+            <ThumbnailsSection />
+            <MediaMetadataSection />
+            <EncryptionSection />
+          </>
+        )}
       </Stack>
     </Box>
   );

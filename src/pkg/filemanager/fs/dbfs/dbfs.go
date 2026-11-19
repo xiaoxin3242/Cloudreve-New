@@ -232,11 +232,24 @@ func (f *DBFS) List(ctx context.Context, path *fs.URI, opts ...fs.Option) (fs.Fi
 			if err != nil {
 				f.l.Warning("Failed to get folder storage policy %d: %v", policyID, err)
 			}
+			// 文件夹策略可能已被移出用户组：此时不能再展示它，否则界面显示的
+			// 与实际上传落点会不一致（上传已经会自动降级）。
+			if storagePolicy != nil &&
+				!f.policySelectableByGroup(ctx, parent.Owner().Edges.Group, storagePolicy.ID) {
+				storagePolicy = nil
+			}
 		}
 		if storagePolicy == nil {
 			storagePolicy, err = f.getPreferredPolicy(ctx, parent)
 			if err != nil {
 				f.l.Warning("Failed to get preferred policy: %v", err)
+			}
+		}
+		// 负载均衡策略必须解析成实际子策略再返回：前端要按子策略的实现发起
+		// 直传，否则它只会看到一个无法识别的 load_balance 类型。
+		if storagePolicy != nil {
+			if resolved, resolveErr := f.resolvePolicy(ctx, storagePolicy, 0); resolveErr == nil {
+				storagePolicy = resolved
 			}
 		}
 	}
@@ -727,6 +740,16 @@ func (f *DBFS) getPreferredPolicy(ctx context.Context, file *File) (*ent.Storage
 		return nil, fmt.Errorf("owner group not loaded")
 	}
 
+	// 文件夹显式切换过策略时优先沿用，但该策略必须仍在用户组可用范围内：
+	// 管理员把存储策略从组里移除后，文件夹要自动降级，不能继续写入旧策略。
+	if file.Model.StoragePolicyFiles > 0 {
+		if policy, err := f.storagePolicyClient.GetPolicyByID(ctx, file.Model.StoragePolicyFiles); err == nil {
+			if f.policySelectableByGroup(ctx, ownerGroup, policy.ID) {
+				return f.resolvePolicy(ctx, policy, 0)
+			}
+		}
+	}
+
 	// Pro allows binding multiple storage policies to one group. When any
 	// binding exists we pick one at random for each new entity.
 	if f.groupPolicyClient != nil {
@@ -757,6 +780,64 @@ func (f *DBFS) getPreferredPolicy(ctx context.Context, file *File) (*ent.Storage
 	}
 
 	return f.resolvePolicy(ctx, groupPolicy, 0)
+}
+
+// policySelectableByGroup reports whether the policy is still usable by this
+// group: either bound to the group directly, or a load balance child of a bound
+// policy. Policies removed from the group must stop being honoured, otherwise an
+// old folder keeps writing to a revoked storage backend.
+func (f *DBFS) policySelectableByGroup(ctx context.Context, group *ent.Group, policyID int) bool {
+	if policyID <= 0 || group == nil || f.groupPolicyClient == nil {
+		return false
+	}
+
+	allowed, err := f.groupPolicyClient.ListGroupPolicies(ctx, group.ID)
+	if err != nil {
+		return false
+	}
+	if len(allowed) == 0 {
+		p, err := f.storagePolicyClient.GetByGroup(ctx, group)
+		if err != nil || p == nil {
+			return false
+		}
+		return p.ID == policyID || f.isLoadBalanceTarget(ctx, p.ID, policyID)
+	}
+
+	for _, id := range allowed {
+		if id == policyID || f.isLoadBalanceTarget(ctx, id, policyID) {
+			return true
+		}
+	}
+	return false
+}
+
+// policyAllowedForUpload reports whether the client supplied policy may be used
+// as an upload destination. It must still be selectable by the owner group, so a
+// crafted request cannot write to a policy the group no longer has access to.
+func (f *DBFS) policyAllowedForUpload(ctx context.Context, ancestor *File, policyID int) bool {
+	return f.policySelectableByGroup(ctx, ancestor.Owner().Edges.Group, policyID)
+}
+
+// isLoadBalanceTarget reports whether targetID is one of parentID's weighted
+// children. parentID must itself be a load balance policy.
+func (f *DBFS) isLoadBalanceTarget(ctx context.Context, parentID, targetID int) bool {
+	if parentID <= 0 || f.groupPolicyClient == nil {
+		return false
+	}
+	parent, err := f.storagePolicyClient.GetPolicyByID(ctx, parentID)
+	if err != nil || parent == nil || parent.Type != types.PolicyTypeLoadBalance {
+		return false
+	}
+	targets, err := f.groupPolicyClient.ListLoadBalanceTargets(ctx, parentID)
+	if err != nil {
+		return false
+	}
+	for _, target := range targets {
+		if target.TargetPolicyID == targetID {
+			return true
+		}
+	}
+	return false
 }
 
 // resolvePolicy follows a load balance policy to one of its weighted targets.
@@ -806,28 +887,7 @@ func (f *DBFS) resolvePolicy(ctx context.Context, policy *ent.StoragePolicy, dep
 		return nil, serializer.NewError(serializer.CodeDBError, "Failed to get load balance target policy", err)
 	}
 
-	resolved, err := f.resolvePolicy(ctx, targetPolicy, depth+1)
-	if err != nil {
-		return nil, err
-	}
-
-	// 负载均衡策略没有固定的 endpoint，客户端无法预知子策略的类型，
-	// 若仍走直传前端会把它当成未知类型。这里统一改为服务端中转。
-	return withRelay(resolved), nil
-}
-
-// withRelay returns a copy of the policy with relay enabled. Policies may be
-// shared through the storage policy cache, so they must not be mutated in place.
-func withRelay(policy *ent.StoragePolicy) *ent.StoragePolicy {
-	if policy == nil || policy.Settings == nil || policy.Settings.Relay {
-		return policy
-	}
-
-	cloned := *policy
-	settings := *policy.Settings
-	settings.Relay = true
-	cloned.Settings = &settings
-	return &cloned
+	return f.resolvePolicy(ctx, targetPolicy, depth+1)
 }
 
 func (f *DBFS) getFileByPath(ctx context.Context, navigator Navigator, path *fs.URI) (*File, error) {

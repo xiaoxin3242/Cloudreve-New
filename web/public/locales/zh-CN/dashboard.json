@@ -1026,6 +1026,7 @@
     "refresh": "刷新",
     "delete": "删除",
     "edit": "编辑",
+    "save": "保存",
     "selectAStorageProvider": "选择存储方式",
     "maxSizeOfSingleFile": "文件大小限制",
     "maxSizeOfSingleFileDes": "单个文件的最大大小，输入限制为 0 时表示不限制单文件大小。",

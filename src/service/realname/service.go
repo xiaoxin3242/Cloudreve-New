@@ -562,8 +562,9 @@ func Submit(c *gin.Context, req *SubmitRequest) (*SubmitResponse, error) {
 		verification.Fee = tpl.Price
 	}
 	if _, err := client.CreateVerification(ctx, verification); err != nil {
+		dep.Logger().Warning("Failed to create realname verification: %s", err)
 		refundCredit(ctx, dep, u.ID, charged, tpl.Name)
-		return nil, err
+		return nil, serializer.NewError(serializer.CodeDBError, "创建实名认证记录失败，请稍后重试", err)
 	}
 	_ = client.AddLog(ctx, verification.ID, u.ID, 0, "submit", "user started verification")
 

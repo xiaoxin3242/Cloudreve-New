@@ -126,10 +126,19 @@ func (f *DBFS) PrepareUpload(ctx context.Context, req *fs.UploadRequest, opts ..
 	var (
 		policy *ent.StoragePolicy
 	)
-	if req.ImportFrom == nil {
-		policy, err = f.getPreferredPolicy(ctx, ancestor)
-	} else {
+	// 前端会带上列表响应里解析好的存储策略 id，优先使用它，保证上传落点与
+	// 界面上显示的策略一致。该 id 来自客户端，必须先校验它确实属于当前用户组
+	// 或当前文件夹，否则恶意请求可以把数据写到任意存储策略上。
+	if req.Props.PreferredStoragePolicy > 0 &&
+		f.policyAllowedForUpload(ctx, ancestor, req.Props.PreferredStoragePolicy) {
 		policy, err = f.storagePolicyClient.GetPolicyByID(ctx, req.Props.PreferredStoragePolicy)
+		if err != nil {
+			policy = nil
+			err = nil
+		}
+	}
+	if policy == nil {
+		policy, err = f.getPreferredPolicy(ctx, ancestor)
 	}
 	if err != nil {
 		return nil, err
