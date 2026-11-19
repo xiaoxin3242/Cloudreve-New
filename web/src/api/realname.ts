@@ -79,15 +79,64 @@ export interface AdminRealnameSettings {
 }
 
 export interface AdminRealnameList {
-  items: (RealnameVerification & {
-    user_id?: number;
-    template_name?: string;
-    user_name?: string;
-    user_email?: string;
-  })[];
+  items: AdminRealnameVerificationItem[];
   total: number;
   page: number;
   page_size: number;
+}
+
+export interface RealnameOperationLog {
+  id: number;
+  /** 按用户聚合的日志接口会返回所属记录 id */
+  verification_id?: number;
+  created_at: string;
+  action: string;
+  detail?: string;
+  operator_id?: number;
+}
+
+export type AdminRealnameVerificationItem = RealnameVerification & {
+  user_id?: number;
+  template_name?: string;
+  user_name?: string;
+  user_email?: string;
+  /** 仅按用户聚合时返回：该用户当前是否仍持有有效实名 */
+  has_valid_verification?: boolean;
+};
+
+export interface AdminUserRealnameRecord {
+  id: number;
+  status: string;
+  template_id: number;
+  template_name?: string;
+  method: string;
+  provider: string;
+  real_name_mask?: string;
+  id_card_mask?: string;
+  real_name?: string;
+  id_card?: string;
+  fail_reason?: string;
+  created_at: string;
+  verified_at?: string;
+  expires_at?: string;
+  /** 当前生效的那条记录 */
+  valid?: boolean;
+}
+
+export interface AdminUserRealnameDetail {
+  user_id: number;
+  user_name?: string;
+  user_email?: string;
+  active_id?: number;
+  records: AdminUserRealnameRecord[];
+  logs: RealnameOperationLog[];
+}
+
+export interface AdminRealnameVerificationDetail extends AdminRealnameVerificationItem {
+  real_name?: string;
+  id_card?: string;
+  decrypt_error?: string;
+  logs: RealnameOperationLog[];
 }
 
 export function getRealnameConfig(): ThunkResponse<RealnameConfig> {
@@ -270,6 +319,8 @@ export function listRealnameVerifications(params: {
   template_id?: number;
   user_id?: number | string;
   keyword?: string;
+  /** 默认 true：每个用户只返回一条（最新一次尝试） */
+  group_by_user?: boolean;
 }): ThunkResponse<AdminRealnameList> {
   return async (dispatch, _getState) => {
     return await dispatch(
@@ -287,8 +338,50 @@ export function listRealnameVerifications(params: {
   };
 }
 
+export function getAdminRealnameVerification(
+  id: number,
+): ThunkResponse<AdminRealnameVerificationDetail> {
+  return async (dispatch, _getState) => {
+    return await dispatch(
+      send(
+        `/admin/realname/verification/${id}`,
+        {
+          method: "GET",
+        },
+        {
+          ...defaultOpts,
+          // 详情弹窗自行展示失败原因，避免和弹窗内容重复
+          bypassSnackbar: () => true,
+        },
+      ),
+    );
+  };
+}
+
+export function getAdminUserRealname(
+  userID: number,
+): ThunkResponse<AdminUserRealnameDetail> {
+  return async (dispatch, _getState) => {
+    return await dispatch(
+      send(
+        `/admin/realname/user/${userID}`,
+        {
+          method: "GET",
+        },
+        {
+          ...defaultOpts,
+          // 弹窗自行展示失败原因，避免和弹窗内容重复
+          bypassSnackbar: () => true,
+        },
+      ),
+    );
+  };
+}
+
 export function batchRealname(payload: {
-  ids: number[];
+  ids?: number[];
+  /** 聚合视图按用户操作：后端会展开为对应记录 */
+  user_ids?: number[];
   action: "verified" | "rejected" | "revoked" | "reset";
   mode?: "direct" | "order";
   reason?: string;

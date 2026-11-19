@@ -277,17 +277,19 @@ const PageNavigation = () => {
     dispatch(getRealnameStatus())
       .then((status) => {
         if (!status) return;
-        if (status.status === "expired" || status.expiring_soon) {
-          enqueueSnackbar({
-            message:
-              status.status === "expired" ? t("realname.expiryLoginExpired") : t("realname.expiryLoginSoon"),
-            variant: "warning",
-          });
-          try {
-            sessionStorage.setItem(key, "1");
-          } catch {
-            // ignore storage failures
-          }
+        // Only the "about to expire" hint belongs here. The expired case is a
+        // dialog rendered by RealnameNotice, which honours the "notify on login"
+        // setting; showing it here as a snackbar too duplicated the prompt for
+        // users who have that switch on and ignored it for the ones who do not.
+        if (!status.expiring_soon) return;
+        enqueueSnackbar({
+          message: t("realname.expiryLoginSoon"),
+          variant: "warning",
+        });
+        try {
+          sessionStorage.setItem(key, "1");
+        } catch {
+          // ignore storage failures
         }
       })
       .catch(() => undefined);

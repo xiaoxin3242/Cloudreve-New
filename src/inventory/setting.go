@@ -573,6 +573,7 @@ var DefaultSettings = map[string]string{
 	"cron_trash_bin_collect":                     "@every 33m",
 	"cron_oauth_cred_refresh":                    "@every 230h",
 	"cron_realname_expiry":                       "0 9 * * *",
+	"cron_realname_payment_sync":                 "*/2 * * * *",
 	"authn_enabled":                              "1",
 	"oidc_enabled":                               "0",
 	"oidc_name":                                  "",
@@ -756,6 +757,10 @@ var DefaultSettings = map[string]string{
 	"realname_providers":                         "{}",
 	"realname_submit_interval_seconds":           "10",
 	"realname_max_inflight":                      "3",
+	// Seeded so the admin can persist it: settingClient.Set only UPDATEs an
+	// existing row and reports success even when nothing matched, so a key without
+	// a default row would silently drop every value the admin saves.
+	"realname_log_retention_days": "0",
 }
 
 var RedactedSettings = map[string]struct{}{

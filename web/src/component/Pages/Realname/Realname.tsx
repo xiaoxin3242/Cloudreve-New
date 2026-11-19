@@ -92,6 +92,9 @@ const Realname = () => {
   const [authURL, setAuthURL] = useState("");
   const [paymentOpen, setPaymentOpen] = useState(false);
   const [paymentVerificationID, setPaymentVerificationID] = useState<number>();
+  // Guards the "cancel pending payment" action: it disables the button while the
+  // request is in flight so a double click cannot cancel twice.
+  const [cancelling, setCancelling] = useState(false);
 
   const token = searchParams.get("code") ?? searchParams.get("token") ?? "";
 
@@ -150,6 +153,14 @@ const Realname = () => {
         codeConsumed = true;
         if (stopped) return;
         setVerification(v);
+        if (v?.status === "verified") {
+          // The verification may have upgraded the group server-side. Refresh the
+          // session copy so the sidebar, quotas and permission checks match the new
+          // group without forcing the user to reload the page manually.
+          dispatch(getUserMe())
+            .then((u) => SessionManager.updateUserIfExist(u))
+            .catch(() => undefined);
+        }
         if (!v || v.status === "pending" || v.status === "processing") {
           // Give up after roughly three minutes so a rejected or abandoned
           // session does not poll forever.
@@ -183,6 +194,11 @@ const Realname = () => {
       if (resp?.require_payment && resp.verification_id) {
         setPaymentVerificationID(resp.verification_id);
         setPaymentOpen(true);
+        // Refresh the record so the "pending payment" banner (with the cancel
+        // action) is visible even if the user closes the dialog without paying.
+        // Without this a second submit would only hit the duplicate-order guard,
+        // leaving the user with an error and no cancel affordance on screen.
+        refreshVerification();
         return;
       }
       if (resp?.url) {
@@ -203,7 +219,7 @@ const Realname = () => {
     setError("");
     // 履约与认证记录的状态同步是异步的，刚支付完成时后端可能仍认为记录处于
     // 待支付。这里退避重试，成功后自动进入认证，用户不需要再点一次「立即认证」。
-    for (let attempt = 0; attempt < 5; attempt += 1) {
+    for (let attempt = 0; attempt < 8; attempt += 1) {
       try {
         const resp = await dispatch(
           submitRealname(
@@ -229,11 +245,14 @@ const Realname = () => {
           return;
         }
       }
-      if (attempt === 4) {
+      if (attempt === 7) {
         setError(t("realname.paymentProcessing"));
         return;
       }
-      await new Promise((resolve) => setTimeout(resolve, 2000));
+      // The order is normally fulfilled before the dialog hands over, so the first
+      // attempt already succeeds; this short backoff only covers the rare window
+      // where the record is still being restored.
+      await new Promise((resolve) => setTimeout(resolve, 800));
     }
   };
 

@@ -1088,6 +1088,8 @@ func initMasterRouter(dep dependency.Dep) *gin.Engine {
 					adminRealname.PATCH("template", controllers.AdminRealnameSaveTemplate)
 					adminRealname.DELETE("template/:id", controllers.AdminRealnameDeleteTemplate)
 					adminRealname.GET("list", controllers.AdminRealnameList)
+					adminRealname.GET("verification/:id", controllers.AdminRealnameVerification)
+					adminRealname.GET("user/:id", controllers.AdminRealnameUser)
 					adminRealname.POST("batch", controllers.AdminRealnameBatch)
 				}
 

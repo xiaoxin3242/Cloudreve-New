@@ -11,9 +11,11 @@ import (
 
 const notifyCacheTTL = 7 * 24 * 3600
 
-// NotifyExpiring sends at most one email per verification record within a week.
-// It is invoked by the daily cron task and honours the email notification
-// switch in the admin settings.
+// NotifyExpiring sends at most one email per user within a week. It is invoked
+// by the daily cron task and honours the email notification switch in the admin
+// settings. De-duplication is per user, not per record: a user can hold several
+// verified records (a re-verification leaves the previous one valid), and each
+// of them would otherwise produce its own reminder.
 func NotifyExpiring(ctx context.Context) {
 	dep := dependency.FromContext(ctx)
 	cfg := LoadConfig(ctx, dep)
@@ -38,8 +40,16 @@ func NotifyExpiring(ctx context.Context) {
 
 	mailer := dep.EmailClient(ctx)
 	kv := dep.KV()
+	seen := make(map[int]struct{}, len(items))
 	for _, item := range items {
-		key := fmt.Sprintf("realname_expiry_mail:%d", item.ID)
+		// items are ordered by expiry, so the first row for a user is the one
+		// that needs the reminder most.
+		if _, ok := seen[item.UserID]; ok {
+			continue
+		}
+		seen[item.UserID] = struct{}{}
+
+		key := fmt.Sprintf("realname_expiry_mail_user:%d", item.UserID)
 		if _, ok := kv.Get(key); ok {
 			continue
 		}
@@ -52,6 +62,31 @@ func NotifyExpiring(ctx context.Context) {
 		if err := mailer.Send(ctx, item.Email, title, body); err != nil {
 			continue
 		}
-		_ = kv.Set(key, "1", notifyCacheTTL)
+		if err := kv.Set(key, "1", notifyCacheTTL); err != nil {
+			// Without the marker the user gets another reminder on the next run; log
+			// it so a broken cache does not look like a mail spam bug.
+			dep.Logger().Warning("Failed to record expiry notification for user %d: %s", item.UserID, err)
+		}
+	}
+}
+
+// PurgeExpiredLogs deletes operation logs older than the configured retention
+// window. It runs from the same daily cron job as the expiry reminder; a
+// retention of zero keeps logs forever.
+func PurgeExpiredLogs(ctx context.Context) {
+	dep := dependency.FromContext(ctx)
+	cfg := LoadConfig(ctx, dep)
+	if cfg.LogRetentionDays <= 0 {
+		return
+	}
+
+	before := time.Now().AddDate(0, 0, -cfg.LogRetentionDays)
+	purged, err := inventory.NewRealnameClient(dep.DBClient()).PurgeLogsBefore(ctx, before)
+	if err != nil {
+		dep.Logger().Warning("Failed to purge real-name operation logs: %s", err)
+		return
+	}
+	if purged > 0 {
+		dep.Logger().Info("Purged %d real-name operation logs older than %s", purged, before.Format(time.RFC3339))
 	}
 }

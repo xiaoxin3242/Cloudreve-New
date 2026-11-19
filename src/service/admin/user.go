@@ -3,6 +3,7 @@ package admin
 import (
 	"context"
 	"strconv"
+	"time"
 
 	"github.com/cloudreve/Cloudreve/v4/application/dependency"
 	"github.com/cloudreve/Cloudreve/v4/ent"
@@ -157,7 +158,43 @@ func (service *SingleUserService) Get(c *gin.Context) (*GetUserResponse, error) 
 	if links := openIDs[user.ID]; len(links) > 0 {
 		resp.Edges = &AdminUserEdges{OpenID: links}
 	}
+	resp.Realname = loadUserRealnameSummary(c, dep, user.ID)
 	return resp, nil
+}
+
+// loadUserRealnameSummary returns the real-name state shown on the admin user
+// dialog. A still-valid verification wins over a newer failed attempt so the
+// admin sees the effective status instead of the last error.
+func loadUserRealnameSummary(c *gin.Context, dep dependency.Dep, userID int) *UserRealnameSummary {
+	ctx := c.Request.Context()
+	client := inventory.NewRealnameClient(dep.DBClient())
+
+	if active, err := client.GetActiveVerifiedVerification(ctx, userID); err == nil && active != nil {
+		return &UserRealnameSummary{
+			Status:       inventory.RealnameStatusVerified,
+			VerifiedAt:   active.VerifiedAt,
+			ExpiresAt:    active.ExpiresAt,
+			RealNameMask: active.RealNameMask,
+			IDCardMask:   active.IDCardMask,
+		}
+	}
+
+	latest, err := client.GetLatestVerification(ctx, userID)
+	if err != nil || latest == nil {
+		return nil
+	}
+	status := latest.Status
+	if status == inventory.RealnameStatusVerified && latest.ExpiresAt != nil && latest.ExpiresAt.Before(time.Now()) {
+		status = inventory.RealnameStatusExpired
+	}
+	return &UserRealnameSummary{
+		Status:       status,
+		VerifiedAt:   latest.VerifiedAt,
+		ExpiresAt:    latest.ExpiresAt,
+		RealNameMask: latest.RealNameMask,
+		IDCardMask:   latest.IDCardMask,
+		FailReason:   latest.FailReason,
+	}
 }
 
 func loadAdminOpenIDs(c *gin.Context, dep dependency.Dep, userIDs []int) (map[int][]OpenIDLink, error) {

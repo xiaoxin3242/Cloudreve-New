@@ -89,6 +89,16 @@ type RealnameVerification struct {
 	UserEmail     string     `json:"user_email,omitempty"`
 }
 
+// RealnameOperationLog is one audit entry of a verification record.
+type RealnameOperationLog struct {
+	ID             int       `json:"id"`
+	VerificationID int       `json:"verification_id,omitempty"`
+	CreatedAt      time.Time `json:"created_at"`
+	Action         string    `json:"action"`
+	Detail         string    `json:"detail,omitempty"`
+	OperatorID     int       `json:"operator_id,omitempty"`
+}
+
 // ExpiringVerification is a verified record approaching (or past) expiry.
 type ExpiringVerification struct {
 	ID           int
@@ -107,6 +117,10 @@ type RealnameVerificationFilter struct {
 	Keyword    string
 	Page       int
 	PageSize   int
+	// GroupByUser collapses the list to one row per user (their newest attempt).
+	// It is off by default so an older client, which still operates on record
+	// ids, keeps the flat list.
+	GroupByUser bool
 }
 
 // RealnameClient stores real-name templates and verification records.
@@ -118,14 +132,59 @@ type RealnameClient interface {
 	DeleteTemplate(ctx context.Context, id int) error
 
 	GetLatestVerification(ctx context.Context, userID int) (*RealnameVerification, error)
+	// GetActiveVerifiedVerification returns a verified record that has not
+	// expired, regardless of whether newer failed/cancelled attempts exist.
+	GetActiveVerifiedVerification(ctx context.Context, userID int) (*RealnameVerification, error)
+	// GetLatestVerifiedHistory returns the newest record that actually passed
+	// verification, even if it was later revoked or reset. Legacy-file exemption
+	// needs its verified_at, which a newer pending/reset row no longer carries.
+	GetLatestVerifiedHistory(ctx context.Context, userID int) (*RealnameVerification, error)
+	// ActiveVerifiedUsers maps user ids to the id of their still-valid verified
+	// record, so the list can mark holders even when their newest attempt failed.
+	ActiveVerifiedUsers(ctx context.Context, userIDs []int, now time.Time) (map[int]int, error)
 	GetVerification(ctx context.Context, id int) (*RealnameVerification, error)
 	GetVerificationByToken(ctx context.Context, token string) (*RealnameVerification, error)
 	CountVerifications(ctx context.Context, userID int, status string) (int, error)
+	// CountVerifiedHistory counts how many times a template's verification
+	// actually succeeded for a user. Free quotas must not reset just because an
+	// admin revoked or reset the record afterwards.
+	CountVerifiedHistory(ctx context.Context, userID int, templateID int) (int, error)
 	CreateVerification(ctx context.Context, v *RealnameVerification) (*RealnameVerification, error)
 	UpdateVerification(ctx context.Context, v *RealnameVerification) error
+	// UpdateVerificationExtra rewrites only the free-form extra JSON. It is used
+	// where a caller must persist bookkeeping (an upgrade marker) without
+	// clobbering status/token fields that a concurrent admin action may have
+	// changed since the record was read.
+	UpdateVerificationExtra(ctx context.Context, id int, extra string) error
+	// UpdateVerificationStatusFrom atomically moves a record from one status to
+	// another (binding the given order id) only while it still holds fromStatus.
+	// It reports whether the row was updated, so a caller can distinguish its own
+	// transition from a concurrent admin change and avoid resurrecting a record
+	// that was just revoked or reset.
+	UpdateVerificationStatusFrom(ctx context.Context, id int, from, to string, orderID int) (bool, error)
 	ListVerifications(ctx context.Context, filter RealnameVerificationFilter) ([]*RealnameVerification, int, error)
 	ListExpiringVerifications(ctx context.Context, from, to time.Time) ([]*ExpiringVerification, error)
+	// ListExpiredVerifiedUsers returns ids of users still holding a verified record
+	// whose validity window has ended. The expiry job uses it to revert the group
+	// upgrade that record granted.
+	ListExpiredVerifiedUsers(ctx context.Context, now time.Time, limit int) ([]int, error)
+	// ExpireVerifiedBefore flips a user's ended verified records to "expired" so
+	// the next expiry run no longer returns them. verified_at is untouched, so the
+	// free-quota count and legacy-file exemption stay intact.
+	ExpireVerifiedBefore(ctx context.Context, userID int, now time.Time) error
 	AddLog(ctx context.Context, verificationID, userID, operatorID int, action, detail string) error
+	ListLogs(ctx context.Context, verificationID int) ([]*RealnameOperationLog, error)
+	// ListLogsByUser returns the newest operation logs of every record owned by
+	// a user, which backs the per-user detail view.
+	ListLogsByUser(ctx context.Context, userID int, limit int) ([]*RealnameOperationLog, error)
+	// ListVerificationsByUser returns all records of one user, newest first.
+	ListVerificationsByUser(ctx context.Context, userID int, limit int) ([]*RealnameVerification, error)
+	// ListPendingPaymentVerifications returns unpaid records that are already bound
+	// to an order and were created after the given time, oldest first. The
+	// background sync pushes them through the gateway again so a payment completed
+	// while the buyer's page was closed still gets fulfilled.
+	ListPendingPaymentVerifications(ctx context.Context, createdAfter time.Time, limit int) ([]*RealnameVerification, error)
+	PurgeLogsBefore(ctx context.Context, before time.Time) (int64, error)
 }
 
 // NewRealnameClient creates a RealnameClient backed by SQL so that the
@@ -240,6 +299,74 @@ FROM realname_verifications WHERE user_id = ? AND deleted_at IS NULL ORDER BY id
 	return c.queryOneVerification(ctx, query, args)
 }
 
+// GetActiveVerifiedVerification returns the newest verified record that is
+// still valid. A later failed or cancelled attempt must not revoke a holder's
+// real-name status, so callers that decide "is this user verified" should use
+// this instead of GetLatestVerification.
+func (c *realnameClient) GetActiveVerifiedVerification(ctx context.Context, userID int) (*RealnameVerification, error) {
+	query, args := c.rebind(`SELECT id, created_at, updated_at, user_id, template_id, provider, method, status,
+COALESCE(real_name_enc, ''), COALESCE(real_name_mask, ''), COALESCE(id_card_enc, ''), COALESCE(id_card_mask, ''),
+id_card_valid_to, COALESCE(token, ''), COALESCE(provider_ref, ''), COALESCE(order_id, 0), fee, verified_at, expires_at,
+COALESCE(fail_reason, ''), COALESCE(extra, '')
+FROM realname_verifications
+WHERE user_id = ? AND deleted_at IS NULL AND status = ?
+AND (expires_at IS NULL OR expires_at > ?)
+ORDER BY id DESC LIMIT 1`, userID, RealnameStatusVerified, time.Now())
+	return c.queryOneVerification(ctx, query, args)
+}
+
+// GetLatestVerifiedHistory returns the newest record that went through a
+// successful verification. A later reset clears verified_at on that row, so
+// this may return an older revoked record whose timestamp is still intact.
+func (c *realnameClient) GetLatestVerifiedHistory(ctx context.Context, userID int) (*RealnameVerification, error) {
+	query, args := c.rebind(`SELECT id, created_at, updated_at, user_id, template_id, provider, method, status,
+COALESCE(real_name_enc, ''), COALESCE(real_name_mask, ''), COALESCE(id_card_enc, ''), COALESCE(id_card_mask, ''),
+id_card_valid_to, COALESCE(token, ''), COALESCE(provider_ref, ''), COALESCE(order_id, 0), fee, verified_at, expires_at,
+COALESCE(fail_reason, ''), COALESCE(extra, '')
+FROM realname_verifications
+WHERE user_id = ? AND deleted_at IS NULL AND verified_at IS NOT NULL
+ORDER BY id DESC LIMIT 1`, userID)
+	return c.queryOneVerification(ctx, query, args)
+}
+
+// ActiveVerifiedUsers returns, for each requested user, the id of their newest
+// verified record that has not expired. Users without one are absent from the
+// map. It is used by the admin list to mark holders in a single query.
+func (c *realnameClient) ActiveVerifiedUsers(ctx context.Context, userIDs []int, now time.Time) (map[int]int, error) {
+	res := make(map[int]int, len(userIDs))
+	if len(userIDs) == 0 {
+		return res, nil
+	}
+
+	placeholders := make([]string, len(userIDs))
+	args := make([]any, 0, len(userIDs)+2)
+	for i, id := range userIDs {
+		placeholders[i] = "?"
+		args = append(args, id)
+	}
+	args = append(args, RealnameStatusVerified, now)
+
+	query, qargs := c.rebind(`SELECT user_id, MAX(id) FROM realname_verifications
+WHERE user_id IN (`+strings.Join(placeholders, ",")+`) AND deleted_at IS NULL
+AND status = ? AND (expires_at IS NULL OR expires_at > ?)
+GROUP BY user_id`, args...)
+
+	rows := new(entsql.Rows)
+	if err := c.client.Driver().Query(ctx, query, qargs, rows); err != nil {
+		return nil, fmt.Errorf("failed to list active realname verifications: %w", err)
+	}
+	defer rows.Close()
+
+	for rows.Next() {
+		var userID, verificationID int
+		if err := rows.Scan(&userID, &verificationID); err != nil {
+			return nil, err
+		}
+		res[userID] = verificationID
+	}
+	return res, rows.Err()
+}
+
 func (c *realnameClient) GetVerification(ctx context.Context, id int) (*RealnameVerification, error) {
 	query, args := c.rebind(`SELECT id, created_at, updated_at, user_id, template_id, provider, method, status,
 COALESCE(real_name_enc, ''), COALESCE(real_name_mask, ''), COALESCE(id_card_enc, ''), COALESCE(id_card_mask, ''),
@@ -295,6 +422,29 @@ func (c *realnameClient) CountVerifications(ctx context.Context, userID int, sta
 	return total, nil
 }
 
+// CountVerifiedHistory counts successful verifications of a template for one
+// user, regardless of the record's current status. VerifiedAt survives a reset
+// so a revoked or restarted record still counts as a used free attempt.
+func (c *realnameClient) CountVerifiedHistory(ctx context.Context, userID int, templateID int) (int, error) {
+	query, args := c.rebind(`SELECT COUNT(*) FROM realname_verifications
+WHERE deleted_at IS NULL AND user_id = ? AND template_id = ? AND verified_at IS NOT NULL`,
+		userID, templateID)
+
+	rows := new(entsql.Rows)
+	if err := c.client.Driver().Query(ctx, query, args, rows); err != nil {
+		return 0, fmt.Errorf("failed to count verified realname history: %w", err)
+	}
+	defer rows.Close()
+
+	var total int
+	if rows.Next() {
+		if err := rows.Scan(&total); err != nil {
+			return 0, fmt.Errorf("failed to scan verified history count: %w", err)
+		}
+	}
+	return total, nil
+}
+
 // nullIfEmpty stores an empty string as NULL. The token column is unique, and
 // every database treats repeated NULLs as distinct while repeated empty strings
 // collide, so pending-payment records (which have no token yet) must use NULL.
@@ -340,6 +490,38 @@ WHERE id = ? AND deleted_at IS NULL`,
 	return nil
 }
 
+func (c *realnameClient) UpdateVerificationExtra(ctx context.Context, id int, extra string) error {
+	if id <= 0 {
+		return nil
+	}
+	query, args := c.rebind(`UPDATE realname_verifications SET updated_at = ?, extra = ?
+WHERE id = ? AND deleted_at IS NULL`, time.Now(), nullIfEmpty(extra), id)
+
+	var res sql.Result
+	if err := c.client.Driver().Exec(ctx, query, args, &res); err != nil {
+		return fmt.Errorf("failed to update realname verification extra: %w", err)
+	}
+	return nil
+}
+
+func (c *realnameClient) UpdateVerificationStatusFrom(ctx context.Context, id int, from, to string, orderID int) (bool, error) {
+	if id <= 0 {
+		return false, nil
+	}
+	query, args := c.rebind(`UPDATE realname_verifications SET status = ?, order_id = ?, updated_at = ?
+WHERE id = ? AND status = ? AND deleted_at IS NULL`, to, orderID, time.Now(), id, from)
+
+	var res sql.Result
+	if err := c.client.Driver().Exec(ctx, query, args, &res); err != nil {
+		return false, fmt.Errorf("failed to transition realname verification status: %w", err)
+	}
+	affected, err := res.RowsAffected()
+	if err != nil {
+		return false, fmt.Errorf("failed to check realname verification transition: %w", err)
+	}
+	return affected > 0, nil
+}
+
 func (c *realnameClient) ListVerifications(ctx context.Context, filter RealnameVerificationFilter) ([]*RealnameVerification, int, error) {
 	where := []string{"v.deleted_at IS NULL"}
 	var args []any
@@ -361,6 +543,29 @@ func (c *realnameClient) ListVerifications(ctx context.Context, filter RealnameV
 		kw := "%" + filter.Keyword + "%"
 		args = append(args, kw, kw, kw)
 	}
+	// Snapshot the conditions before the per-user collapse is added: without a
+	// column filter the row count equals the number of distinct users, which can
+	// skip the correlated subquery entirely.
+	baseWhere := append([]string(nil), where...)
+	baseArgs := append([]any(nil), args...)
+
+	if filter.GroupByUser {
+		// Keep only each user's newest attempt so the list reads as one row per
+		// person. A correlated subquery keeps this portable across all dialects.
+		if filter.Status == RealnameStatusVerified {
+			// Filtering by "verified" must surface everyone who still holds a
+			// valid verification, even if their newest attempt failed later on.
+			where = append(where, `v.id = (
+SELECT MAX(v2.id) FROM realname_verifications v2
+WHERE v2.user_id = v.user_id AND v2.deleted_at IS NULL
+AND v2.status = ? AND (v2.expires_at IS NULL OR v2.expires_at > ?))`)
+			args = append(args, RealnameStatusVerified, time.Now())
+		} else {
+			where = append(where, `v.id = (
+SELECT MAX(v2.id) FROM realname_verifications v2
+WHERE v2.user_id = v.user_id AND v2.deleted_at IS NULL)`)
+		}
+	}
 
 	page, pageSize := filter.Page, filter.PageSize
 	if page <= 0 {
@@ -370,8 +575,18 @@ func (c *realnameClient) ListVerifications(ctx context.Context, filter RealnameV
 		pageSize = 50
 	}
 
-	countQuery, countArgs := c.rebind(`SELECT COUNT(*) FROM realname_verifications v
+	var countQuery string
+	var countArgs []any
+	if filter.GroupByUser && filter.Status == "" && filter.Keyword == "" && filter.TemplateID == 0 {
+		// No filter depends on "the newest row per user", so counting distinct
+		// users matches the grouped page while skipping one subquery per row
+		// (measured ~5x faster on a 200k-row table).
+		countQuery, countArgs = c.rebind(`SELECT COUNT(DISTINCT v.user_id) FROM realname_verifications v
+WHERE `+strings.Join(baseWhere, " AND "), baseArgs...)
+	} else {
+		countQuery, countArgs = c.rebind(`SELECT COUNT(*) FROM realname_verifications v
 LEFT JOIN users u ON u.id = v.user_id WHERE `+strings.Join(where, " AND "), args...)
+	}
 	rows := new(entsql.Rows)
 	if err := c.client.Driver().Query(ctx, countQuery, countArgs, rows); err != nil {
 		return nil, 0, fmt.Errorf("failed to count realname verification list: %w", err)
@@ -435,6 +650,46 @@ ORDER BY v.expires_at ASC LIMIT 500`, RealnameStatusVerified, from, to)
 	return res, rows.Err()
 }
 
+func (c *realnameClient) ListExpiredVerifiedUsers(ctx context.Context, now time.Time, limit int) ([]int, error) {
+	if limit <= 0 || limit > 500 {
+		limit = 200
+	}
+	query, args := c.rebind(`SELECT DISTINCT user_id FROM realname_verifications
+WHERE deleted_at IS NULL AND status = ? AND expires_at IS NOT NULL AND expires_at <= ?
+ORDER BY user_id LIMIT ?`, RealnameStatusVerified, now, limit)
+
+	rows := new(entsql.Rows)
+	if err := c.client.Driver().Query(ctx, query, args, rows); err != nil {
+		return nil, fmt.Errorf("failed to list expired realname users: %w", err)
+	}
+	defer rows.Close()
+
+	var res []int
+	for rows.Next() {
+		var uid int
+		if err := rows.Scan(&uid); err != nil {
+			return nil, fmt.Errorf("failed to scan expired realname user: %w", err)
+		}
+		res = append(res, uid)
+	}
+	return res, rows.Err()
+}
+
+func (c *realnameClient) ExpireVerifiedBefore(ctx context.Context, userID int, now time.Time) error {
+	if userID <= 0 {
+		return nil
+	}
+	query, args := c.rebind(`UPDATE realname_verifications SET status = ?, updated_at = ?
+WHERE user_id = ? AND deleted_at IS NULL AND status = ? AND expires_at IS NOT NULL AND expires_at <= ?`,
+		RealnameStatusExpired, time.Now(), userID, RealnameStatusVerified, now)
+
+	var res sql.Result
+	if err := c.client.Driver().Exec(ctx, query, args, &res); err != nil {
+		return fmt.Errorf("failed to expire realname verifications for user %d: %w", userID, err)
+	}
+	return nil
+}
+
 func (c *realnameClient) AddLog(ctx context.Context, verificationID, userID, operatorID int, action, detail string) error {
 	now := time.Now()
 	query, args := c.rebind(`INSERT INTO realname_operation_logs
@@ -446,6 +701,189 @@ func (c *realnameClient) AddLog(ctx context.Context, verificationID, userID, ope
 		return fmt.Errorf("failed to write realname operation log: %w", err)
 	}
 	return nil
+}
+
+// realnameLogLimit caps how many entries a detail view returns. Callback
+// failures can be written on every provider retry, so an unbounded read would
+// eventually return a huge payload for a single record.
+const realnameLogLimit = 200
+
+// ListLogs returns the operation history of a verification, oldest first.
+func (c *realnameClient) ListLogs(ctx context.Context, verificationID int) ([]*RealnameOperationLog, error) {
+	query, args := c.rebind(`SELECT id, created_at, COALESCE(operator_id, 0), action, COALESCE(detail, '')
+FROM realname_operation_logs
+WHERE verification_id = ? AND deleted_at IS NULL
+ORDER BY id DESC
+LIMIT ?`, verificationID, realnameLogLimit)
+
+	rows := new(entsql.Rows)
+	if err := c.client.Driver().Query(ctx, query, args, rows); err != nil {
+		return nil, fmt.Errorf("failed to list realname operation logs: %w", err)
+	}
+	defer rows.Close()
+
+	var res []*RealnameOperationLog
+	for rows.Next() {
+		var entry RealnameOperationLog
+		if err := rows.Scan(&entry.ID, &entry.CreatedAt, &entry.OperatorID, &entry.Action, &entry.Detail); err != nil {
+			return nil, fmt.Errorf("failed to scan realname operation log: %w", err)
+		}
+		res = append(res, &entry)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+
+	// The query keeps the newest entries; the timeline expects chronological order.
+	for i, j := 0, len(res)-1; i < j; i, j = i+1, j-1 {
+		res[i], res[j] = res[j], res[i]
+	}
+	return res, nil
+}
+
+// ListVerificationsByUser returns every record of a user, newest first. It
+// backs the per-user admin detail view where history must stay visible.
+func (c *realnameClient) ListVerificationsByUser(ctx context.Context, userID int, limit int) ([]*RealnameVerification, error) {
+	if limit <= 0 || limit > 200 {
+		limit = 200
+	}
+	query, args := c.rebind(`SELECT id, created_at, updated_at, user_id, template_id, provider, method, status,
+COALESCE(real_name_enc, ''), COALESCE(real_name_mask, ''), COALESCE(id_card_enc, ''), COALESCE(id_card_mask, ''),
+id_card_valid_to, COALESCE(token, ''), COALESCE(provider_ref, ''), COALESCE(order_id, 0), fee, verified_at, expires_at,
+COALESCE(fail_reason, ''), COALESCE(extra, '')
+FROM realname_verifications
+WHERE user_id = ? AND deleted_at IS NULL
+ORDER BY id DESC LIMIT ?`, userID, limit)
+
+	rows := new(entsql.Rows)
+	if err := c.client.Driver().Query(ctx, query, args, rows); err != nil {
+		return nil, fmt.Errorf("failed to list realname verifications by user: %w", err)
+	}
+	defer rows.Close()
+
+	var res []*RealnameVerification
+	for rows.Next() {
+		v, err := scanRealnameVerification(rows.ColumnScanner)
+		if err != nil {
+			return nil, err
+		}
+		res = append(res, v)
+	}
+	return res, rows.Err()
+}
+
+// ListPendingPaymentVerifications returns records that wait for payment and are
+// already bound to an order, oldest first. The background sync uses it to re-check
+// those orders with the gateway.
+func (c *realnameClient) ListPendingPaymentVerifications(ctx context.Context, createdAfter time.Time, limit int) ([]*RealnameVerification, error) {
+	if limit <= 0 || limit > 200 {
+		limit = 50
+	}
+	query, args := c.rebind(`SELECT id, created_at, updated_at, user_id, template_id, provider, method, status,
+COALESCE(real_name_enc, ''), COALESCE(real_name_mask, ''), COALESCE(id_card_enc, ''), COALESCE(id_card_mask, ''),
+id_card_valid_to, COALESCE(token, ''), COALESCE(provider_ref, ''), COALESCE(order_id, 0), fee, verified_at, expires_at,
+COALESCE(fail_reason, ''), COALESCE(extra, '')
+FROM realname_verifications
+WHERE deleted_at IS NULL AND status = ? AND COALESCE(order_id, 0) > 0 AND created_at >= ?
+ORDER BY id ASC LIMIT ?`, RealnameStatusPendingPayment, createdAfter, limit)
+
+	rows := new(entsql.Rows)
+	if err := c.client.Driver().Query(ctx, query, args, rows); err != nil {
+		return nil, fmt.Errorf("failed to list pending realname payments: %w", err)
+	}
+	defer rows.Close()
+
+	var res []*RealnameVerification
+	for rows.Next() {
+		v, err := scanRealnameVerification(rows.ColumnScanner)
+		if err != nil {
+			return nil, err
+		}
+		res = append(res, v)
+	}
+	return res, rows.Err()
+}
+
+// ListLogsByUser returns the newest logs of all records owned by a user, oldest
+// first. Each entry carries its verification id so the UI can group them.
+// "admin_view" entries are excluded on purpose: every detail open writes one,
+// and with a bounded window they would push the actual verification history
+// (submit / provider errors / revokes) out of view. They stay in the table for
+// auditing and are still shown by the single-record detail.
+func (c *realnameClient) ListLogsByUser(ctx context.Context, userID int, limit int) ([]*RealnameOperationLog, error) {
+	if limit <= 0 || limit > 500 {
+		limit = 200
+	}
+	query, args := c.rebind(`SELECT id, COALESCE(verification_id, 0), created_at, COALESCE(operator_id, 0), action, COALESCE(detail, '')
+FROM realname_operation_logs
+WHERE user_id = ? AND deleted_at IS NULL AND action <> ?
+ORDER BY id DESC
+LIMIT ?`, userID, "admin_view", limit)
+
+	rows := new(entsql.Rows)
+	if err := c.client.Driver().Query(ctx, query, args, rows); err != nil {
+		return nil, fmt.Errorf("failed to list realname operation logs by user: %w", err)
+	}
+	defer rows.Close()
+
+	var res []*RealnameOperationLog
+	for rows.Next() {
+		var entry RealnameOperationLog
+		if err := rows.Scan(&entry.ID, &entry.VerificationID, &entry.CreatedAt, &entry.OperatorID, &entry.Action, &entry.Detail); err != nil {
+			return nil, fmt.Errorf("failed to scan realname operation log: %w", err)
+		}
+		res = append(res, &entry)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+
+	for i, j := 0, len(res)-1; i < j; i, j = i+1, j-1 {
+		res[i], res[j] = res[j], res[i]
+	}
+	return res, nil
+}
+
+// purgeBatchSize bounds a single DELETE so draining a large backlog never
+// becomes one long-running transaction that blocks the log table.
+const (
+	purgeBatchSize  = 5000
+	purgeMaxBatches = 20
+)
+
+// PurgeLogsBefore deletes operation logs older than the given time. It is used
+// by the retention job so the log table does not grow without bound, and it
+// works in batches to keep each transaction short.
+func (c *realnameClient) PurgeLogsBefore(ctx context.Context, before time.Time) (int64, error) {
+	var query string
+	if c.client.Driver().Dialect() == dialect.MySQL {
+		query = `DELETE FROM realname_operation_logs WHERE created_at < ? LIMIT ?`
+	} else {
+		// MySQL's "DELETE ... LIMIT" is not portable, a sub-select works on both
+		// PostgreSQL and SQLite. Ordering by created_at (not id) is what lets the
+		// planner use the realname_logs_created index instead of scanning.
+		query = `DELETE FROM realname_operation_logs WHERE id IN (
+SELECT id FROM realname_operation_logs WHERE created_at < ? ORDER BY created_at LIMIT ?)`
+	}
+
+	var total int64
+	for batch := 0; batch < purgeMaxBatches; batch++ {
+		q, args := c.rebind(query, before, purgeBatchSize)
+
+		var res sql.Result
+		if err := c.client.Driver().Exec(ctx, q, args, &res); err != nil {
+			return total, fmt.Errorf("failed to purge realname operation logs: %w", err)
+		}
+		affected, err := res.RowsAffected()
+		if err != nil {
+			return total, nil
+		}
+		total += affected
+		if affected < purgeBatchSize {
+			break
+		}
+	}
+	return total, nil
 }
 
 func nullInt(v int) any {

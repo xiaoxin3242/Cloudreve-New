@@ -1,10 +1,11 @@
-import { Add, Delete } from "@mui/icons-material";
+import { Add, ContentCopy, Delete } from "@mui/icons-material";
 import {
   Alert,
   Box,
   Button,
   Checkbox,
   Chip,
+  CircularProgress,
   Container,
   Dialog,
   DialogActions,
@@ -25,21 +26,27 @@ import {
   TextField,
   Typography,
 } from "@mui/material";
+import type { ReactNode } from "react";
 import { useEffect, useMemo, useState } from "react";
 import {
+  AdminRealnameVerificationDetail,
+  AdminRealnameVerificationItem,
+  AdminUserRealnameDetail,
   batchRealname,
   deleteRealnameTemplate,
   getAdminRealnameSettings,
+  getAdminRealnameVerification,
+  getAdminUserRealname,
   listRealnameTemplates,
   listRealnameVerifications,
+  RealnameOperationLog,
   RealnameTemplate,
-  RealnameVerification,
   saveAdminRealnameSettings,
   saveRealnameTemplate,
 } from "../../../api/realname.ts";
 import { useTranslation } from "react-i18next";
 import { useAppDispatch, useAppSelector } from "../../../redux/hooks.ts";
-import { formatPrice } from "../../../util/index.ts";
+import { copyToClipboard, formatPrice } from "../../../util/index.ts";
 import PageContainer from "../../Pages/PageContainer.tsx";
 import PageHeader from "../../Pages/PageHeader.tsx";
 import ResponsiveTabs from "../../Common/ResponsiveTabs.tsx";
@@ -56,6 +63,7 @@ const methodNames: Record<string, string> = {
 
 const statusNames: Record<string, string> = {
   pending: "realname.statusPending",
+  pending_payment: "realname.statusPendingPayment",
   processing: "realname.statusProcessing",
   verified: "realname.statusVerified",
   rejected: "realname.statusRejected",
@@ -72,8 +80,8 @@ const priceUnits: Record<string, string> = {
 const booleanFields = [
   ["realname_enabled", "realname.enabled"],
   ["realname_entry_visible", "realname.entryVisible"],
-  ["realname_notify_email", "realname.notifyEmail"],
-  ["realname_notify_login", "realname.notifyLogin"],
+  ["realname_expiry_notify_email", "realname.notifyEmail"],
+  ["realname_expiry_notify_login", "realname.notifyLogin"],
   ["realname_new_user_prompt", "realname.newUserPrompt"],
 ] as const;
 
@@ -85,6 +93,7 @@ const textFields = [
   ["realname_default_free_count", "realname.defaultFree"],
   ["realname_submit_interval_seconds", "realname.submitInterval"],
   ["realname_max_inflight", "realname.maxInflight"],
+  ["realname_log_retention_days", "realname.logRetentionDays"],
   ["realname_new_user_prompt_text", "realname.newUserText"],
 ] as const;
 
@@ -267,14 +276,21 @@ const SettingTab = () => {
   );
 };
 
-const emptyTemplate = (): Partial<RealnameTemplate> => ({
+// New templates inherit the site-wide defaults configured on the settings tab
+// ("default price unit" / "default free count"); passing them in keeps those two
+// settings meaningful instead of being stored and never read.
+const emptyTemplate = (defaults?: {
+  priceUnit?: string;
+  freeCount?: number;
+  provider?: string;
+}): Partial<RealnameTemplate> => ({
   name: "",
   description: "",
-  provider: "ojwyun",
+  provider: defaults?.provider ?? "ojwyun",
   methods: ["h5_authority"],
   price: 0,
-  price_unit: "credit",
-  free_count: 0,
+  price_unit: defaults?.priceUnit ?? "credit",
+  free_count: defaults?.freeCount ?? 0,
   valid_months: 0,
   h5_type: 1,
   notice: "",
@@ -491,6 +507,11 @@ const TemplateTab = () => {
   const [editing, setEditing] = useState<Partial<RealnameTemplate>>();
   const [open, setOpen] = useState(false);
   const [providerNames, setProviderNames] = useState<string[]>([]);
+  const [templateDefaults, setTemplateDefaults] = useState<{ priceUnit: string; freeCount: number; provider: string }>({
+    priceUnit: "credit",
+    freeCount: 0,
+    provider: "ojwyun",
+  });
 
   const load = () => {
     dispatch(listRealnameTemplates())
@@ -507,6 +528,18 @@ const TemplateTab = () => {
         if (names.length) {
           setProviderNames(names);
         }
+        const unit = resp?.values?.["realname_default_price_unit"];
+        const free = Number(resp?.values?.["realname_default_free_count"] ?? 0);
+        // Preselect the admin-configured default provider for new templates; an
+        // unregistered value falls back to the first available provider.
+        const configured = resp?.values?.["realname_provider"];
+        const provider =
+          configured && names.includes(configured) ? configured : names[0] ?? "ojwyun";
+        setTemplateDefaults({
+          priceUnit: unit === "balance" || unit === "payment" ? unit : "credit",
+          freeCount: Number.isFinite(free) && free > 0 ? Math.trunc(free) : 0,
+          provider,
+        });
       })
       .catch(() => undefined);
   }, [dispatch]);
@@ -527,7 +560,7 @@ const TemplateTab = () => {
           startIcon={<Add />}
           variant="contained"
           onClick={() => {
-            setEditing(emptyTemplate());
+            setEditing(emptyTemplate(templateDefaults));
             setOpen(true);
           }}
         >
@@ -595,7 +628,7 @@ const TemplateTab = () => {
       </TableContainer>
       <TemplateDialog
         open={open}
-        value={editing ?? emptyTemplate()}
+        value={editing ?? emptyTemplate(templateDefaults)}
         providers={providerNames}
         onClose={() => setOpen(false)}
         onSaved={load}
@@ -604,17 +637,406 @@ const TemplateTab = () => {
   );
 };
 
+const logActionNames: Record<string, string> = {
+  submit: "realname.logSubmit",
+  verified: "realname.logVerified",
+  rejected: "realname.logRejected",
+  callback_error: "realname.logCallbackError",
+  provider_error: "realname.logProviderError",
+  cancel: "realname.logCancel",
+  paid: "realname.logPaid",
+  admin_view: "realname.logAdminView",
+  admin_verified: "realname.logAdminVerified",
+  admin_rejected: "realname.logAdminRejected",
+  admin_revoked: "realname.logAdminRevoked",
+  admin_reset: "realname.logAdminReset",
+  group_upgraded: "realname.logGroupUpgraded",
+  group_reverted: "realname.logGroupReverted",
+};
+
+const InfoRow = ({ label, value }: { label: string; value?: ReactNode }) => (
+  <Stack direction="row" spacing={1} alignItems="flex-start">
+    <Typography variant="body2" color="text.secondary" sx={{ minWidth: 88, flexShrink: 0 }}>
+      {label}
+    </Typography>
+    <Box sx={{ typography: "body2", wordBreak: "break-all", minWidth: 0 }}>{value ?? "-"}</Box>
+  </Stack>
+);
+
+const LogTimeline = ({
+  logs,
+  showRecord,
+}: {
+  logs?: RealnameOperationLog[];
+  showRecord?: boolean;
+}) => {
+  const { t } = useTranslation("dashboard");
+  if (!logs || logs.length === 0) {
+    return (
+      <Typography variant="body2" color="text.secondary">
+        {t("realname.noLogs")}
+      </Typography>
+    );
+  }
+  return (
+    <>
+      {logs.map((log) => (
+        <Stack
+          key={log.id}
+          spacing={0.5}
+          sx={{ pl: 1.5, borderLeft: "2px solid", borderColor: "divider" }}
+        >
+          <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap">
+            <Chip
+              size="small"
+              variant="outlined"
+              label={logActionNames[log.action] ? t(logActionNames[log.action]) : log.action}
+            />
+            {showRecord && !!log.verification_id && (
+              <Typography variant="caption" color="text.secondary">
+                #{log.verification_id}
+              </Typography>
+            )}
+            <Typography variant="caption" color="text.secondary">
+              {new Date(log.created_at).toLocaleString()}
+            </Typography>
+            {!!log.operator_id && (
+              <Typography variant="caption" color="text.secondary">
+                admin #{log.operator_id}
+              </Typography>
+            )}
+          </Stack>
+          {log.detail && (
+            <Typography
+              variant="body2"
+              sx={{ whiteSpace: "pre-wrap", wordBreak: "break-word", fontSize: 12 }}
+            >
+              {log.detail}
+            </Typography>
+          )}
+        </Stack>
+      ))}
+    </>
+  );
+};
+
+const VerificationDetailDialog = ({
+  id,
+  onClose,
+}: {
+  id: number;
+  onClose: () => void;
+}) => {
+  const dispatch = useAppDispatch();
+  const { t } = useTranslation("dashboard");
+  const [detail, setDetail] = useState<AdminRealnameVerificationDetail>();
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [copied, setCopied] = useState("");
+
+  useEffect(() => {
+    setLoading(true);
+    setError("");
+    setDetail(undefined);
+    dispatch(getAdminRealnameVerification(id))
+      .then((resp) => setDetail(resp))
+      .catch((e) => setError(e instanceof Error ? e.message : t("realname.loadFailed")))
+      .finally(() => setLoading(false));
+    // `t` is deliberately omitted: i18next keeps it stable per language, and
+    // adding it here would refetch the record on every language switch.
+  }, [dispatch, id]);
+
+  const copy = (field: string, value?: string) => {
+    if (!value) {
+      return;
+    }
+    if (!navigator.clipboard) {
+      // Plain-HTTP pages (self-hosted LAN without TLS) have no Clipboard API. Defer
+      // to the shared helper, which tells the user to copy the value manually
+      // instead of leaving the button silently broken.
+      copyToClipboard(value);
+      return;
+    }
+    navigator.clipboard
+      .writeText(value)
+      .then(() => {
+        setCopied(field);
+        setTimeout(() => setCopied(""), 2000);
+      })
+      .catch((err) => console.warn("Failed to copy real-name detail", err));
+  };
+
+  const copyButton = (field: string, value?: string) =>
+    value ? (
+      <Stack direction="row" spacing={0.5} alignItems="center">
+        <IconButton size="small" onClick={() => copy(field, value)} title={t("realname.copy")}>
+          <ContentCopy fontSize="inherit" />
+        </IconButton>
+        {copied === field && (
+          <Typography variant="caption" color="success.main">
+            {t("realname.copied")}
+          </Typography>
+        )}
+      </Stack>
+    ) : null;
+
+  return (
+    <Dialog open fullWidth maxWidth="md" onClose={onClose}>
+      <DialogTitle>{t("realname.detailTitle")}</DialogTitle>
+      <DialogContent dividers>
+        {loading && (
+          <Stack alignItems="center" sx={{ py: 4 }}>
+            <CircularProgress size={28} />
+          </Stack>
+        )}
+        {!loading && error && (
+          <Typography variant="body2" color="error">
+            {error}
+          </Typography>
+        )}
+        {!loading && !error && detail && (
+          <Stack spacing={2}>
+            <Stack spacing={1}>
+              <Typography variant="subtitle2">{t("realname.detailBasic")}</Typography>
+              <InfoRow label={t("realname.detailId")} value={detail.id} />
+              <InfoRow
+                label={t("realname.colUser")}
+                value={detail.user_name || detail.user_email || detail.user_id}
+              />
+              <InfoRow label={t("realname.colTemplate")} value={detail.template_name || detail.template_id} />
+              <InfoRow
+                label={t("realname.colStatus")}
+                value={
+                  <Chip
+                    size="small"
+                    label={statusNames[detail.status ?? ""] ? t(statusNames[detail.status ?? ""]) : detail.status}
+                  />
+                }
+              />
+              <InfoRow
+                label={t("realname.colMethods")}
+                value={methodNames[detail.method ?? ""] ? t(methodNames[detail.method ?? ""]) : detail.method}
+              />
+              <InfoRow label={t("realname.detailProvider")} value={detail.provider} />
+              <InfoRow
+                label={t("realname.detailCreatedAt")}
+                value={detail.created_at ? new Date(detail.created_at).toLocaleString() : "-"}
+              />
+              <InfoRow
+                label={t("realname.colVerifiedAt")}
+                value={detail.verified_at ? new Date(detail.verified_at).toLocaleString() : "-"}
+              />
+              <InfoRow
+                label={t("realname.detailExpiresAt")}
+                value={detail.expires_at ? new Date(detail.expires_at).toLocaleString() : "-"}
+              />
+            </Stack>
+
+            <Divider />
+
+            <Stack spacing={1}>
+              <Typography variant="subtitle2">{t("realname.detailPersonal")}</Typography>
+              <InfoRow
+                label={t("realname.realNameFull")}
+                value={
+                  <Stack direction="row" spacing={0.5} alignItems="center">
+                    <Typography variant="body2">{detail.real_name || detail.real_name_mask || "-"}</Typography>
+                    {copyButton("name", detail.real_name)}
+                  </Stack>
+                }
+              />
+              <InfoRow
+                label={t("realname.idCardFull")}
+                value={
+                  <Stack direction="row" spacing={0.5} alignItems="center">
+                    <Typography variant="body2">{detail.id_card || detail.id_card_mask || "-"}</Typography>
+                    {copyButton("idcard", detail.id_card)}
+                  </Stack>
+                }
+              />
+              {detail.decrypt_error && (
+                <Alert severity="warning" variant="outlined">
+                  {t("realname.decryptFailed")}
+                </Alert>
+              )}
+              <Typography variant="caption" color="text.secondary">
+                {t("realname.auditNotice")}
+              </Typography>
+            </Stack>
+
+            {detail.fail_reason && (
+              <>
+                <Divider />
+                <Stack spacing={1}>
+                  <Typography variant="subtitle2" color="error">
+                    {t("realname.detailFailReason")}
+                  </Typography>
+                  <Typography variant="body2" sx={{ whiteSpace: "pre-wrap", wordBreak: "break-word" }}>
+                    {detail.fail_reason}
+                  </Typography>
+                </Stack>
+              </>
+            )}
+
+            <Divider />
+
+            <Stack spacing={1}>
+              <Typography variant="subtitle2">{t("realname.logsTitle")}</Typography>
+              <LogTimeline logs={detail.logs} />
+            </Stack>
+          </Stack>
+        )}
+      </DialogContent>
+      <DialogActions>
+        <Button onClick={onClose}>{t("realname.close")}</Button>
+      </DialogActions>
+    </Dialog>
+  );
+};
+
+const UserRealnameDialog = ({
+  userId,
+  onClose,
+}: {
+  userId: number;
+  onClose: () => void;
+}) => {
+  const dispatch = useAppDispatch();
+  const { t } = useTranslation("dashboard");
+  const [detail, setDetail] = useState<AdminUserRealnameDetail>();
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    setLoading(true);
+    setError("");
+    setDetail(undefined);
+    dispatch(getAdminUserRealname(userId))
+      .then((resp) => setDetail(resp))
+      .catch((e) => setError(e instanceof Error ? e.message : t("realname.loadFailed")))
+      .finally(() => setLoading(false));
+    // `t` is deliberately omitted: it stays stable per language.
+  }, [dispatch, userId]);
+
+  const active = detail?.records?.find((r) => r.valid);
+
+  return (
+    <Dialog open fullWidth maxWidth="md" onClose={onClose}>
+      <DialogTitle>{t("realname.userDetailTitle")}</DialogTitle>
+      <DialogContent dividers>
+        {loading && (
+          <Stack alignItems="center" sx={{ py: 4 }}>
+            <CircularProgress size={28} />
+          </Stack>
+        )}
+        {!loading && error && (
+          <Typography variant="body2" color="error">
+            {error}
+          </Typography>
+        )}
+        {!loading && !error && detail && (
+          <Stack spacing={2}>
+            <Stack spacing={1}>
+              <Typography variant="subtitle2">{t("realname.detailBasic")}</Typography>
+              <InfoRow label={t("realname.colUser")} value={detail.user_name || detail.user_email || detail.user_id} />
+              <InfoRow label={t("realname.detailId")} value={detail.user_id} />
+            </Stack>
+
+            <Divider />
+
+            <Stack spacing={1}>
+              <Typography variant="subtitle2">{t("realname.activeTitle")}</Typography>
+              {active ? (
+                <>
+                  <InfoRow
+                    label={t("realname.realNameFull")}
+                    value={active.real_name || active.real_name_mask || "-"}
+                  />
+                  <InfoRow
+                    label={t("realname.idCardFull")}
+                    value={active.id_card || active.id_card_mask || "-"}
+                  />
+                  <InfoRow
+                    label={t("realname.colVerifiedAt")}
+                    value={active.verified_at ? new Date(active.verified_at).toLocaleString() : "-"}
+                  />
+                  <InfoRow
+                    label={t("realname.detailExpiresAt")}
+                    value={active.expires_at ? new Date(active.expires_at).toLocaleString() : t("realname.permanent")}
+                  />
+                </>
+              ) : (
+                <Typography variant="body2" color="text.secondary">
+                  {t("realname.noActive")}
+                </Typography>
+              )}
+            </Stack>
+
+            <Divider />
+
+            <Stack spacing={1}>
+              <Typography variant="subtitle2">
+                {t("realname.recordsTitle")}（{detail.records?.length ?? 0}）
+              </Typography>
+              {detail.records?.map((r) => (
+                <Stack
+                  key={r.id}
+                  spacing={0.5}
+                  sx={{ p: 1, border: "1px solid", borderColor: "divider", borderRadius: 1 }}
+                >
+                  <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap">
+                    <Typography variant="caption" color="text.secondary">
+                      #{r.id}
+                    </Typography>
+                    <Chip
+                      size="small"
+                      label={statusNames[r.status ?? ""] ? t(statusNames[r.status ?? ""]) : r.status}
+                    />
+                    {r.valid && <Chip size="small" color="success" label={t("realname.validBadge")} />}
+                    <Typography variant="caption" color="text.secondary">
+                      {new Date(r.created_at).toLocaleString()}
+                    </Typography>
+                  </Stack>
+                  <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap">
+                    <Typography variant="body2" noWrap title={r.template_name || String(r.template_id)}>
+                      {r.template_name || `#${r.template_id}`}
+                    </Typography>
+                    <Typography variant="caption" color="text.secondary">
+                      {methodNames[r.method ?? ""] ? t(methodNames[r.method ?? ""]) : r.method}
+                    </Typography>
+                  </Stack>
+                  <Typography variant="body2" color="text.secondary">
+                    {r.real_name_mask} {r.id_card_mask}
+                  </Typography>
+                  {r.fail_reason && (
+                    <Typography variant="body2" color="error" sx={{ whiteSpace: "pre-wrap", wordBreak: "break-word" }}>
+                      {r.fail_reason}
+                    </Typography>
+                  )}
+                </Stack>
+              ))}
+            </Stack>
+
+            <Divider />
+
+            <Stack spacing={1}>
+              <Typography variant="subtitle2">{t("realname.logsTitle")}</Typography>
+              <LogTimeline logs={detail.logs} showRecord />
+            </Stack>
+          </Stack>
+        )}
+      </DialogContent>
+      <DialogActions>
+        <Button onClick={onClose}>{t("realname.close")}</Button>
+      </DialogActions>
+    </Dialog>
+  );
+};
+
 const RecordTab = () => {
   const dispatch = useAppDispatch();
   const { t } = useTranslation("dashboard");
-  const [items, setItems] = useState<
-    (RealnameVerification & {
-      template_name?: string;
-      user_name?: string;
-      user_email?: string;
-      user_id?: number;
-    })[]
-  >([]);
+  const [items, setItems] = useState<AdminRealnameVerificationItem[]>([]);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
   const [filters, setFilters] = useState({ status: "", templateID: "", user: "", keyword: "" });
@@ -625,6 +1047,11 @@ const RecordTab = () => {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [pageSize, setPageSize] = useState(20);
+  const [detailId, setDetailId] = useState<number>();
+  // Grouped (one row per user) is the default view; the flat list stays
+  // available for auditing single attempts.
+  const [grouped, setGrouped] = useState(true);
+  const [userDetailId, setUserDetailId] = useState<number>();
 
   const load = () => {
     dispatch(
@@ -635,6 +1062,7 @@ const RecordTab = () => {
         template_id: applied.templateID ? Number(applied.templateID) : undefined,
         user_id: applied.user || undefined,
         keyword: applied.keyword || undefined,
+        group_by_user: grouped,
       }),
     )
       .then((resp) => {
@@ -645,7 +1073,7 @@ const RecordTab = () => {
       .catch(() => undefined);
   };
 
-  useEffect(load, [dispatch, page, pageSize, applied]);
+  useEffect(load, [dispatch, page, pageSize, applied, grouped]);
 
   useEffect(() => {
     dispatch(listRealnameTemplates())
@@ -655,9 +1083,17 @@ const RecordTab = () => {
 
   const act = (action: "verified" | "rejected" | "revoked" | "reset") => {
     if (!selected.length) return;
+    const selectedItems = items.filter((i) => selected.includes(i.id!));
+    const userIDs = selectedItems.map((i) => i.user_id).filter((v): v is number => !!v);
+    // 聚合视图选中的是「人」：按用户提交，后端会展开为需要变更的记录
+    // （撤销/重置会覆盖该用户全部有效记录，避免旧记录继续生效）。
+    const payload =
+      grouped && userIDs.length === selectedItems.length
+        ? { user_ids: userIDs, action, reason }
+        : { ids: selected, action, reason };
     setBusy(true);
     setError("");
-    dispatch(batchRealname({ ids: selected, action, reason }))
+    dispatch(batchRealname(payload))
       .then(load)
       .catch((e) => setError(e instanceof Error ? e.message : t("realname.saveFailed")))
       .finally(() => setBusy(false));
@@ -665,6 +1101,18 @@ const RecordTab = () => {
 
   return (
     <Stack spacing={2}>
+      <FormControlLabel
+        control={
+          <Switch
+            checked={grouped}
+            onChange={(e) => {
+              setGrouped(e.target.checked);
+              setPage(1);
+            }}
+          />
+        }
+        label={t("realname.groupByUser")}
+      />
       {error && (
         <Typography variant="body2" color="error">
           {error}
@@ -786,8 +1234,19 @@ const RecordTab = () => {
           </TableHead>
           <TableBody>
             {items.map((item) => (
-              <TableRow key={item.id} hover>
-                <TableCell padding="checkbox">
+              <TableRow
+                key={item.id}
+                hover
+                sx={{ cursor: "pointer" }}
+                onClick={() => {
+                  if (grouped && item.user_id) {
+                    setUserDetailId(item.user_id);
+                  } else {
+                    setDetailId(item.id!);
+                  }
+                }}
+              >
+                <TableCell padding="checkbox" onClick={(e) => e.stopPropagation()}>
                   <Checkbox
                     checked={selected.includes(item.id!)}
                     onChange={(e) =>
@@ -804,11 +1263,25 @@ const RecordTab = () => {
                 </TableCell>
                 <TableCell>
                   <Typography variant="inherit" noWrap title={item.template_name || item.template_id}>
-                    {item.template_name || item.template_id}
+                    {item.template_name || `#${item.template_id}`}
                   </Typography>
                 </TableCell>
                 <TableCell>
-                  <Chip size="small" label={statusNames[item.status ?? ""] ? t(statusNames[item.status ?? ""]) : item.status} />
+                  <Stack direction="row" spacing={0.5} alignItems="center" flexWrap="wrap">
+                    <Chip
+                      size="small"
+                      label={statusNames[item.status ?? ""] ? t(statusNames[item.status ?? ""]) : item.status}
+                    />
+                    {/* 聚合视图里最新一次尝试可能失败，但用户仍持有有效实名 */}
+                    {grouped && item.has_valid_verification && item.status !== "verified" && (
+                      <Chip
+                        size="small"
+                        variant="outlined"
+                        color="success"
+                        label={t("realname.validBadge")}
+                      />
+                    )}
+                  </Stack>
                 </TableCell>
                 <TableCell>
                   <Typography variant="inherit" noWrap>
@@ -842,6 +1315,13 @@ const RecordTab = () => {
         }}
         onChange={(_, value) => setPage(value)}
       />
+
+      {detailId !== undefined && (
+        <VerificationDetailDialog id={detailId} onClose={() => setDetailId(undefined)} />
+      )}
+      {userDetailId !== undefined && (
+        <UserRealnameDialog userId={userDetailId} onClose={() => setUserDetailId(undefined)} />
+      )}
     </Stack>
   );
 };

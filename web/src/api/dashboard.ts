@@ -276,6 +276,16 @@ export interface PolicySetting {
   encryption?: boolean;
 }
 
+/** 用户实名认证状态摘要（管理端用户详情） */
+export interface UserRealnameSummary {
+  status: string;
+  verified_at?: string;
+  expires_at?: string;
+  real_name_mask?: string;
+  id_card_mask?: string;
+  fail_reason?: string;
+}
+
 export interface User extends CommonMixin {
   email: string;
   nick: string;
@@ -296,6 +306,8 @@ export interface User extends CommonMixin {
     openid?: OpenID[];
     passkey?: Passkey[];
   };
+  /** 实名认证状态，仅用户详情接口返回 */
+  realname?: UserRealnameSummary;
 
   hash_id?: string;
   two_fa_enabled?: boolean;
@@ -367,6 +379,11 @@ export enum PaymentStatus {
   canceled = "canceled",
   created = "created",
   paid = "paid",
+  // fulfilling is the transient state between claiming an order and finishing
+  // fulfilment. The status endpoint can return it while another worker is
+  // granting the product; the money is already received, so the UI must treat
+  // it as "paid, still processing", not as "not paid yet".
+  fulfilling = "fulfilling",
   fulfilled = "fulfilled",
   fulfill_failed = "fulfill_failed",
 }

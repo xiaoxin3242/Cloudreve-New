@@ -1,6 +1,7 @@
 import { OpenInNew } from "@mui/icons-material";
 import {
   Box,
+  Chip,
   Collapse,
   Divider,
   FormControl,
@@ -29,6 +30,16 @@ import { CapacityBar } from "../../../Pages/Setting/StorageSetting";
 import GroupSelectionInput from "../../Common/GroupSelectionInput";
 import { NoMarginHelperText } from "../../Settings/Settings";
 import { UserDialogContext } from "./UserDialog";
+const realnameStatusKeys: Record<string, string> = {
+  pending: "realname.statusPending",
+  processing: "realname.statusProcessing",
+  verified: "realname.statusVerified",
+  rejected: "realname.statusRejected",
+  expired: "realname.statusExpired",
+  revoked: "realname.statusRevoked",
+  pending_payment: "realname.statusPendingPayment",
+};
+
 const UserForm = ({ reload, setLoading }: { reload: () => void; setLoading: (loading: boolean) => void }) => {
   const dispatch = useAppDispatch();
   const { enqueueSnackbar } = useSnackbar();
@@ -259,6 +270,42 @@ const UserForm = ({ reload, setLoading }: { reload: () => void; setLoading: (loa
                   </Link>
                 )}
               </Typography>
+            </SettingForm>
+            <SettingForm title={t("user.realname")} noContainer lgWidth={6}>
+              <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap">
+                <Chip
+                  size="small"
+                  color={
+                    !values.realname
+                      ? "default"
+                      : values.realname.status === "verified"
+                        ? "success"
+                        : ["rejected", "revoked", "expired"].includes(values.realname.status)
+                          ? "error"
+                          : "warning"
+                  }
+                  label={
+                    values.realname
+                      ? t(realnameStatusKeys[values.realname.status] ?? values.realname.status)
+                      : t("user.realnameNotVerified")
+                  }
+                />
+                {values.realname?.expires_at && (
+                  <Typography variant="caption" color="text.secondary">
+                    {t("user.realnameExpires", {
+                      date: new Date(values.realname.expires_at).toLocaleDateString(),
+                    })}
+                  </Typography>
+                )}
+              </Stack>
+              {values.realname?.real_name_mask && (
+                <NoMarginHelperText>
+                  {values.realname.real_name_mask} {values.realname.id_card_mask}
+                </NoMarginHelperText>
+              )}
+              {values.realname?.status === "rejected" && values.realname.fail_reason && (
+                <NoMarginHelperText>{values.realname.fail_reason}</NoMarginHelperText>
+              )}
             </SettingForm>
           </Grid>
         </Box>

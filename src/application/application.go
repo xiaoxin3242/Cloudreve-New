@@ -24,7 +24,7 @@ import (
 	"github.com/cloudreve/Cloudreve/v4/routers"
 	"github.com/cloudreve/Cloudreve/v4/service/audit"
 	"github.com/cloudreve/Cloudreve/v4/service/realname"
-	_ "github.com/cloudreve/Cloudreve/v4/service/vas"
+	"github.com/cloudreve/Cloudreve/v4/service/vas"
 	"github.com/gin-gonic/gin"
 )
 
@@ -107,6 +107,14 @@ func (s *server) Start() error {
 
 		crontab.Register(setting.CronTypeRealnameExpiry, func(ctx context.Context) {
 			realname.NotifyExpiring(ctx)
+			// Revert the group upgrade of records whose validity just ended, then
+			// retire them; without this an expired holder keeps the upgraded group.
+			realname.ReconcileExpiredUpgrades(ctx)
+			realname.PurgeExpiredLogs(ctx)
+		})
+
+		crontab.Register(setting.CronTypeRealnamePaymentSync, func(ctx context.Context) {
+			vas.SyncPendingRealnamePayments(ctx)
 		})
 
 		// Initialize email queue before user traffic starts.

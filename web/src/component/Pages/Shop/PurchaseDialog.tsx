@@ -79,6 +79,9 @@ const PurchaseDialog = ({
   });
   const paymentRef = useRef<Payment>();
   const paymentStarted = useRef(false);
+  // Guards the hand-over to the caller: a status request that was already in
+  // flight when fulfilment was detected would otherwise fire the callback twice.
+  const completedRef = useRef(false);
   const loggedIn = useMemo(() => !!SessionManager.currentLoginOrNull(), []);
 
   const paymentOptions = useMemo<PaymentOption[]>(() => {
@@ -110,6 +113,7 @@ const PurchaseDialog = ({
     clearPolling();
     paymentRef.current = undefined;
     paymentStarted.current = false;
+    completedRef.current = false;
     setStep(0);
     setQuantity(1);
     setProviderID("");
@@ -141,11 +145,14 @@ const PurchaseDialog = ({
         clearPolling();
         setNotice("");
         setStep(3);
-        window.setTimeout(() => {
+        // Hand over immediately: the order is already fulfilled server-side, so any
+        // extra delay only postpones the product (a real-name QR code, for example).
+        if (!completedRef.current) {
+          completedRef.current = true;
           if (openRef.current) {
             onPaymentCompleted?.(result);
           }
-        }, 2000);
+        }
         return;
       }
       if (result.status === PaymentStatus.canceled || result.status === PaymentStatus.fulfill_failed) {
@@ -154,9 +161,10 @@ const PurchaseDialog = ({
         setError(t("application:vas.fulfillFailed"));
         return;
       }
-      if (result.status === PaymentStatus.paid) {
+      if (result.status === PaymentStatus.paid || result.status === PaymentStatus.fulfilling) {
         // Money received, fulfilment still running: keep the QR code on screen
-        // and keep polling until the order reaches a final state.
+        // and keep polling until the order reaches a final state. "fulfilling"
+        // is the same situation from the buyer's point of view.
         setNotice(t("application:vas.paymentReceived"));
         return;
       }
@@ -245,7 +253,18 @@ const PurchaseDialog = ({
           setStep(2);
           // Never navigate away on our own: the dialog shows the QR code plus an
           // explicit "open in new window" action instead.
-          pollTimer.current = setInterval(pollPayment, 10000);
+          // Poll fast while the user is likely paying (a status call also performs
+          // fulfilment server-side, so this is what actually shortens the wait),
+          // then fall back to the slow cadence for long-lived dialogs.
+          let ticks = 0;
+          pollTimer.current = setInterval(() => {
+            ticks += 1;
+            pollPayment();
+            if (ticks === 20) {
+              clearPolling();
+              pollTimer.current = setInterval(pollPayment, 10000);
+            }
+          }, 3000);
         })
         .catch((e: Error) => {
           setStep(4);
@@ -310,6 +329,38 @@ const PurchaseDialog = ({
   }, [loggedIn, paymentOptions, startPayment, step]);
 
   useEffect(() => clearPolling, [clearPolling]);
+
+  // A cashier page opened in a new window leaves this tab idle. When the user
+  // comes back (window focus or tab visible) query the order right away instead
+  // of waiting for the next poll tick, so the product opens immediately.
+  useEffect(() => {
+    if (!open) {
+      return;
+    }
+    const checkNow = () => {
+      if (document.visibilityState !== "visible") {
+        return;
+      }
+      // Skip terminal orders: re-polling a canceled/fulfilled one on every focus
+      // would just repeat the same answer.
+      const current = paymentRef.current;
+      if (
+        !current ||
+        current.status === PaymentStatus.fulfilled ||
+        current.status === PaymentStatus.canceled ||
+        current.status === PaymentStatus.fulfill_failed
+      ) {
+        return;
+      }
+      pollPayment();
+    };
+    window.addEventListener("focus", checkNow);
+    document.addEventListener("visibilitychange", checkNow);
+    return () => {
+      window.removeEventListener("focus", checkNow);
+      document.removeEventListener("visibilitychange", checkNow);
+    };
+  }, [open, pollPayment]);
 
   const close = () => {
     // Closing must always work. An in-flight status query used to lock the X

@@ -19,14 +19,10 @@ func IsVerified(ctx context.Context, dep dependency.Dep, userID int) bool {
 		return false
 	}
 	client := inventory.NewRealnameClient(dep.DBClient())
-	v, err := client.GetLatestVerification(ctx, userID)
+	// Any still-valid verified record counts: a newer pending/rejected attempt
+	// must not strip an existing holder of their real-name status.
+	v, err := client.GetActiveVerifiedVerification(ctx, userID)
 	if err != nil || v == nil {
-		return false
-	}
-	if v.Status != inventory.RealnameStatusVerified {
-		return false
-	}
-	if v.ExpiresAt != nil && v.ExpiresAt.Before(time.Now()) {
 		return false
 	}
 	return true
@@ -54,10 +50,12 @@ func (g dependencyGuard) EnsurePreview(ctx context.Context, user *ent.User, file
 	return EnsurePreview(ctx, g.dep, user, fileCreatedAt)
 }
 
-// latestVerification returns the latest record regardless of status.
+// latestVerification returns the newest record that actually passed
+// verification. A newer pending or reset row carries no verified_at, and using
+// it would strip a previously verified user of their legacy-file exemption.
 func latestVerification(ctx context.Context, dep dependency.Dep, userID int) *inventory.RealnameVerification {
 	client := inventory.NewRealnameClient(dep.DBClient())
-	v, err := client.GetLatestVerification(ctx, userID)
+	v, err := client.GetLatestVerifiedHistory(ctx, userID)
 	if err != nil {
 		return nil
 	}

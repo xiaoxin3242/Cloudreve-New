@@ -12,6 +12,7 @@ import (
 	"math/big"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	entsql "entgo.io/ent/dialect/sql"
@@ -663,6 +664,20 @@ func (s *ListStoragePacksService) List(c *gin.Context) (*ListStoragePacksRespons
 	return res, nil
 }
 
+// realnameCheckoutLocks serializes real-name order creation per verification.
+// Without it two concurrent opens (a double click or two tabs) both pass the
+// "no order yet" check and leave two payable orders behind; paying both would
+// charge the buyer twice for one verification. Entries live for the process
+// lifetime, which matches the single-instance scope of the submit lock.
+var realnameCheckoutLocks sync.Map
+
+func lockRealnameCheckout(verificationID int) func() {
+	value, _ := realnameCheckoutLocks.LoadOrStore(verificationID, &sync.Mutex{})
+	mu := value.(*sync.Mutex)
+	mu.Lock()
+	return mu.Unlock
+}
+
 // Create creates a new order for the current user. Prices and product
 // properties are always resolved from the server-side SKU configuration.
 func (s *CreatePaymentService) Create(c *gin.Context) (*PaymentResponse, error) {
@@ -770,6 +785,10 @@ func (s *CreatePaymentService) Create(c *gin.Context) (*PaymentResponse, error) 
 		if err != nil || verificationID <= 0 {
 			return nil, serializer.NewError(serializer.CodeParamErr, "Invalid realname verification", nil)
 		}
+		// Serialize the read-check-create sequence per verification so a double
+		// click or a second tab cannot each leave a payable order behind.
+		unlockCheckout := lockRealnameCheckout(verificationID)
+		defer unlockCheckout()
 		realnameClient := inventory.NewRealnameClient(dep.DBClient())
 		verification, err := realnameClient.GetVerification(c, verificationID)
 		if err != nil || verification.UserID != user.ID ||
@@ -779,7 +798,13 @@ func (s *CreatePaymentService) Create(c *gin.Context) (*PaymentResponse, error) 
 		// 已有订单时先核对状态：已支付或履约中的订单不能被新订单顶替，
 		// 否则在履约延迟的窗口内点「继续支付」会重复扣款。
 		if verification.OrderID > 0 {
-			if p, err := dep.VASClient().GetPaymentByID(c, verification.OrderID); err == nil && p != nil {
+			p, err := dep.VASClient().GetPaymentByID(c, verification.OrderID)
+			if err != nil {
+				// 订单状态未知时绝不能新建订单：旧订单可能已经支付，放行会造成重复扣款。
+				return nil, serializer.NewError(serializer.CodeDBError,
+					"无法确认实名认证订单状态，请稍后重试", err)
+			}
+			if p != nil {
 				switch p.Status {
 				case PaymentStatusFulfillFailed:
 					// 已扣款但履约失败，必须由管理员处理，绝不能让用户再次支付
@@ -788,6 +813,12 @@ func (s *CreatePaymentService) Create(c *gin.Context) (*PaymentResponse, error) 
 				case PaymentStatusPaid, PaymentStatusFulfilling, PaymentStatusFulfilled:
 					return nil, serializer.NewError(serializer.CodeParamErr,
 						"该实名认证已有支付正在处理，请稍候刷新查看结果", nil)
+				case PaymentStatusCreated:
+					// 旧订单仍未支付、渠道侧依然可支付。此时再建一张订单会让两张
+					// 二维码同时可付，用户分别支付就会重复扣款；而把旧单本地作废
+					// 又会让其后到达的支付回调无法履约（钱变死账）。因此拒绝重复下单。
+					return nil, serializer.NewError(serializer.CodeParamErr,
+						"该实名认证已有待支付订单，请完成当前支付；如需重新生成二维码，请先在实名页面取消当前待支付记录后再重新发起", nil)
 				}
 			}
 		}
@@ -953,6 +984,10 @@ func (s *CreatePaymentService) Create(c *gin.Context) (*PaymentResponse, error) 
 				return nil, serializer.NewError(serializer.CodeDBError, "Failed to get payment", err)
 			}
 			res := buildPaymentResponse(payment, dep)
+			// This path returns before the shared tail below, so it must attach the
+			// poll signature too; otherwise the dialog cannot check the status and
+			// reports a missing-signature error.
+			res.PaymentSign = signPaymentStatus(dep, payment.TradeNo)
 			return &res, nil
 		}
 		if err := fulfillPayment(c, payment); err != nil {
@@ -1060,7 +1095,6 @@ func (s *ListPaymentsService) List(c *gin.Context) (*ListPaymentsResponse, error
 // Status polls an order status by trade number and signature.
 func (s *PaymentStatusService) Status(c *gin.Context) (*PaymentResponse, error) {
 	dep := dependency.FromContext(c)
-	cfg := dep.SettingProvider().VAS(c)
 	if !validPaymentSignature(c, dep, s.TradeNo, s.Signature) {
 		return nil, serializer.NewError(serializer.CodeNoPermissionErr, "Invalid payment signature", nil)
 	}
@@ -1072,6 +1106,22 @@ func (s *PaymentStatusService) Status(c *gin.Context) (*PaymentResponse, error) 
 		}
 		return nil, serializer.NewError(serializer.CodeDBError, "Failed to get payment", err)
 	}
+
+	payment, err = syncPaymentStatus(c, dep, payment)
+	if err != nil {
+		return nil, err
+	}
+
+	res := buildPaymentResponse(payment, dep)
+	res.PaymentSign = signPaymentStatus(dep, payment.TradeNo)
+	return &res, nil
+}
+
+// syncPaymentStatus queries the gateway while an order is still open, confirms the
+// payment and fulfils the product. It is shared by the signed status endpoint and
+// the background real-name payment sync so both behave identically.
+func syncPaymentStatus(c context.Context, dep dependency.Dep, payment *inventory.Payment) (*inventory.Payment, error) {
+	cfg := dep.SettingProvider().VAS(c)
 
 	if payment.Status == PaymentStatusCreated && payment.ProviderID != nil && *payment.ProviderID != "local" {
 		provider, err := findPaymentProvider(cfg.Payment, *payment.ProviderID)
@@ -1115,13 +1165,11 @@ func (s *PaymentStatusService) Status(c *gin.Context) (*PaymentResponse, error) 
 			return nil, serializer.NewError(serializer.CodeDBError, "Failed to claim payment: "+err.Error(), nil)
 		}
 		if !claimed {
-			payment, err = dep.VASClient().GetPaymentByID(c, payment.ID)
+			updated, err := dep.VASClient().GetPaymentByID(c, payment.ID)
 			if err != nil {
 				return nil, serializer.NewError(serializer.CodeDBError, "Failed to get payment", err)
 			}
-			res := buildPaymentResponse(payment, dep)
-			res.PaymentSign = signPaymentStatus(dep, payment.TradeNo)
-			return &res, nil
+			return updated, nil
 		}
 		if err := fulfillPayment(c, payment); err != nil {
 			_ = dep.VASClient().UpdatePaymentStatus(c, payment.ID, PaymentStatusFulfillFailed)
@@ -1139,11 +1187,7 @@ func (s *PaymentStatusService) Status(c *gin.Context) (*PaymentResponse, error) 
 		})
 	}
 
-	res := buildPaymentResponse(payment, dep)
-	// Keep the poll signature on every reply: the dialog reuses the previous
-	// response as the base for the next poll and would otherwise lose it.
-	res.PaymentSign = signPaymentStatus(dep, payment.TradeNo)
-	return &res, nil
+	return payment, nil
 }
 
 // AdminList lists all orders.
@@ -1273,6 +1317,27 @@ func (s *AdminFulfillPaymentService) Fulfill(c *gin.Context) (*PaymentResponse, 
 // AdminDelete deletes orders in batch.
 func (s *AdminDeletePaymentsService) AdminDelete(c *gin.Context) error {
 	dep := dependency.FromContext(c)
+
+	// Refuse to delete an order whose payment was already taken but whose product
+	// has not been granted yet. Besides removing the only row an operator can
+	// retry fulfilment from, a real-name record keeps this order id: a deleted
+	// row makes its resumption fail with "order status unknown" while the buyer
+	// has already been charged. created/canceled/fulfilled stay deletable.
+	for _, id := range s.IDs {
+		p, err := dep.VASClient().GetPaymentByID(c, id)
+		if err != nil {
+			if errors.Is(err, inventory.ErrPaymentNotFound) {
+				continue
+			}
+			return serializer.NewError(serializer.CodeDBError, "Failed to check payment before deletion", err)
+		}
+		switch p.Status {
+		case PaymentStatusPaid, PaymentStatusFulfilling, PaymentStatusFulfillFailed:
+			return serializer.NewError(serializer.CodeParamErr,
+				"订单已支付或支付后处理中，不能删除；请先在订单列表完成履约或处理退款", nil)
+		}
+	}
+
 	if err := dep.VASClient().DeletePayments(c, s.IDs...); err != nil {
 		return serializer.NewError(serializer.CodeDBError, "Failed to delete payments", err)
 	}
@@ -1806,7 +1871,7 @@ func firstNonEmpty(values ...string) string {
 	return ""
 }
 
-func fulfillPayment(c *gin.Context, payment *inventory.Payment) error {
+func fulfillPayment(c context.Context, payment *inventory.Payment) error {
 	dep := dependency.FromContext(c)
 
 	switch payment.ProductType {
@@ -1961,7 +2026,7 @@ func fulfillPayment(c *gin.Context, payment *inventory.Payment) error {
 
 // sendPaymentReceipt sends a receipt once per order. Delivery failures are
 // logged but never roll back an already fulfilled product.
-func sendPaymentReceipt(c *gin.Context, dep dependency.Dep, payment *inventory.Payment) {
+func sendPaymentReceipt(c context.Context, dep dependency.Dep, payment *inventory.Payment) {
 	if payment == nil || payment.Creator == nil || *payment.Creator <= 0 {
 		return
 	}
@@ -2053,7 +2118,7 @@ func creditShareOwnerWithClient(ctx context.Context, ginCtx *gin.Context, client
 // applyGroupProduct moves the user into a group for a number of days. Renewals
 // of the same, still-active group extend the existing expiry instead of
 // replacing it.
-func applyGroupProduct(c *gin.Context, userID, groupID, days int) error {
+func applyGroupProduct(c context.Context, userID, groupID, days int) error {
 	if groupID <= 0 {
 		return serializer.NewError(serializer.CodeParamErr, "Invalid group product", nil)
 	}
@@ -2173,7 +2238,7 @@ func signPaymentStatus(dep dependency.Dep, tradeNo string) string {
 // confirmPaymentPaid validates a provider's confirmed transaction against the
 // local order, then atomically marks it paid. Any mismatch is rejected before
 // state changes so a callback cannot underpay or target another order.
-func confirmPaymentPaid(c *gin.Context, dep dependency.Dep, payment *inventory.Payment,
+func confirmPaymentPaid(c context.Context, dep dependency.Dep, payment *inventory.Payment,
 	result *PaymentQueryResult, currency string) error {
 	if result == nil || !result.Paid {
 		return nil

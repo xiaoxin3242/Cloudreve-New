@@ -237,23 +237,32 @@ func EnsureRealnameSchema(ctx context.Context, client *ent.Client, l logging.Log
 		patchStatements = []string{
 			"ALTER TABLE `realname_templates` ADD COLUMN `h5_type` int NOT NULL DEFAULT 1",
 			"ALTER TABLE `realname_templates` ADD COLUMN `preview_required` bool NOT NULL DEFAULT false",
+			// The retention job deletes by created_at, so it needs its own index.
+			"CREATE INDEX `realname_logs_created` ON `realname_operation_logs` (`created_at`)",
+			// The per-user detail view reads logs by user_id; without this index
+			// every open scans the whole log table.
+			"CREATE INDEX `realname_logs_user` ON `realname_operation_logs` (`user_id`, `id`)",
 		}
 	case dialect.Postgres:
 		patchStatements = []string{
 			`ALTER TABLE "realname_templates" ADD COLUMN IF NOT EXISTS "h5_type" integer NOT NULL DEFAULT 1`,
 			`ALTER TABLE "realname_templates" ADD COLUMN IF NOT EXISTS "preview_required" boolean NOT NULL DEFAULT false`,
+			`CREATE INDEX IF NOT EXISTS "realname_logs_created" ON "realname_operation_logs" ("created_at")`,
+			`CREATE INDEX IF NOT EXISTS "realname_logs_user" ON "realname_operation_logs" ("user_id", "id")`,
 		}
 	default:
 		patchStatements = []string{
 			"ALTER TABLE `realname_templates` ADD COLUMN `h5_type` integer NOT NULL DEFAULT 1",
 			"ALTER TABLE `realname_templates` ADD COLUMN `preview_required` integer NOT NULL DEFAULT 0",
+			"CREATE INDEX IF NOT EXISTS `realname_logs_created` ON `realname_operation_logs` (`created_at`)",
+			"CREATE INDEX IF NOT EXISTS `realname_logs_user` ON `realname_operation_logs` (`user_id`, `id`)",
 		}
 	}
 
 	for _, stmt := range patchStatements {
 		var res sql.Result
 		if err := drv.Exec(ctx, stmt, []any{}, &res); err != nil && l != nil {
-			l.Debug("Real-name schema column patch skipped")
+			l.Debug("Real-name schema patch skipped: %s", err)
 		}
 	}
 

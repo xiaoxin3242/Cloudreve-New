@@ -1,6 +1,8 @@
 package controllers
 
 import (
+	"errors"
+
 	"github.com/cloudreve/Cloudreve/v4/inventory"
 	"github.com/cloudreve/Cloudreve/v4/pkg/serializer"
 	realnamesvc "github.com/cloudreve/Cloudreve/v4/service/realname"
@@ -8,17 +10,36 @@ import (
 )
 
 func realnameRespond(c *gin.Context, data any, err error) {
-	if err != nil {
-		if _, ok := err.(serializer.AppError); !ok {
-			// 未包装的原始错误没有可展示的文案，serializer.Err 会返回空 msg，
-			// 前端只能显示「未知错误」。这里统一补一层用户可读的提示。
-			err = serializer.NewError(serializer.CodeInternalSetting, "实名认证操作失败，请稍后重试", err)
-		}
-		c.JSON(200, serializer.Err(c, err))
+	if err == nil {
+		c.JSON(200, serializer.Response{Data: data})
+		return
+	}
+
+	// Match with errors.As instead of a plain type assertion: a real-name error
+	// may be wrapped with %w or be an *AppError. A missed match used to fall
+	// through to the generic "database operation failed" response, which hid the
+	// real reason inside parentheses (e.g. "数据库操作失败 (实名认证服务内部错误)").
+	var appErr serializer.AppError
+	if errors.As(err, &appErr) {
+		c.JSON(200, serializer.Err(c, appErr))
 		c.Abort()
 		return
 	}
-	c.JSON(200, serializer.Response{Data: data})
+	var appErrPtr *serializer.AppError
+	if errors.As(err, &appErrPtr) && appErrPtr != nil {
+		c.JSON(200, serializer.Err(c, *appErrPtr))
+		c.Abort()
+		return
+	}
+
+	// An unwrapped raw error has no user-facing message; serializer.Err would
+	// produce an empty msg and the UI would show "unknown error". Use the
+	// real-name internal error rather than CodeInternalSetting: the frontend
+	// renders 50005 as "内部错误 (…)" in Chinese but as a bare "Internal error."
+	// in English, which drops the actionable hint.
+	err = realnamesvc.ErrInternal.WithError(err)
+	c.JSON(200, serializer.Err(c, err))
+	c.Abort()
 }
 
 // RealnameConfig returns the user facing real-name configuration.
@@ -131,6 +152,30 @@ func AdminRealnameDeleteTemplate(c *gin.Context) {
 // AdminRealnameList lists verification records.
 func AdminRealnameList(c *gin.Context) {
 	resp, err := realnamesvc.AdminListVerifications(c)
+	realnameRespond(c, resp, err)
+}
+
+// AdminRealnameVerification returns one record with decrypted personal data and
+// its operation logs.
+func AdminRealnameVerification(c *gin.Context) {
+	id := atoiOrZero(c.Param("id"))
+	if id <= 0 {
+		realnameRespond(c, nil, realnamesvc.ErrNotFound)
+		return
+	}
+	resp, err := realnamesvc.AdminGetVerification(c, id)
+	realnameRespond(c, resp, err)
+}
+
+// AdminRealnameUser returns every verification attempt of one user together
+// with their logs (the grouped records view).
+func AdminRealnameUser(c *gin.Context) {
+	id := atoiOrZero(c.Param("id"))
+	if id <= 0 {
+		realnameRespond(c, nil, realnamesvc.ErrNotFound)
+		return
+	}
+	resp, err := realnamesvc.AdminGetUserRealnameDetail(c, id)
 	realnameRespond(c, resp, err)
 }
 

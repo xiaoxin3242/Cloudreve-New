@@ -7,8 +7,10 @@ import (
 	"encoding/json"
 	"errors"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/cloudreve/Cloudreve/v4/application/constants"
@@ -43,13 +45,17 @@ const (
 	SettingProviders        = "realname_providers"
 	SettingSubmitInterval   = "realname_submit_interval_seconds"
 	SettingMaxInflight      = "realname_max_inflight"
+	// SettingLogRetention is the number of days to keep operation logs. Zero
+	// keeps them forever; a positive value lets the retention job delete older
+	// entries so the log table cannot grow without bound.
+	SettingLogRetention = "realname_log_retention_days"
 )
 
 var realnameSettingKeys = []string{
 	SettingEnabled, SettingEnabledAt, SettingEntryVisible, SettingProvider, SettingEndpoint, SettingKey, SettingKeyCode,
 	SettingNotice, SettingExpiryDays, SettingNotifyEmail, SettingNotifyLogin, SettingLegacyPolicy,
 	SettingLegacyGrace, SettingDefaultFreeCount, SettingDefaultPriceUnit, SettingNewUserPrompt,
-	SettingNewUserText, SettingProviders, SettingSubmitInterval, SettingMaxInflight,
+	SettingNewUserText, SettingProviders, SettingSubmitInterval, SettingMaxInflight, SettingLogRetention,
 }
 
 // Errors surfaced to the API.
@@ -117,6 +123,9 @@ type Config struct {
 	// same user; MaxInflight caps how many records may be in flight at once.
 	SubmitIntervalSeconds int
 	MaxInflight           int
+	// LogRetentionDays controls how long operation logs are kept. Zero keeps
+	// them forever; positive values are enforced by the retention job.
+	LogRetentionDays int
 }
 
 // VerificationView is the safe, masked representation exposed to users.
@@ -182,7 +191,7 @@ func LoadConfig(ctx context.Context, dep dependency.Dep) *Config {
 	cfg.ExpiryNotifyDays = atoi(values[SettingExpiryDays], cfg.ExpiryNotifyDays)
 	cfg.NotifyEmail = atoiBool(values[SettingNotifyEmail])
 	cfg.NotifyLogin = atoiBool(values[SettingNotifyLogin])
-	cfg.LegacyFilePolicy = firstNonEmpty(values[SettingLegacyPolicy], cfg.LegacyFilePolicy)
+	cfg.LegacyFilePolicy = strings.ToLower(firstNonEmpty(values[SettingLegacyPolicy], cfg.LegacyFilePolicy))
 	cfg.LegacyFileGrace = atoi(values[SettingLegacyGrace], cfg.LegacyFileGrace)
 	cfg.DefaultFreeCount = atoi(values[SettingDefaultFreeCount], 0)
 	cfg.DefaultPriceUnit = firstNonEmpty(values[SettingDefaultPriceUnit], cfg.DefaultPriceUnit)
@@ -191,6 +200,7 @@ func LoadConfig(ctx context.Context, dep dependency.Dep) *Config {
 	cfg.Providers = parseProviderSettings(values[SettingProviders])
 	cfg.SubmitIntervalSeconds = atoi(values[SettingSubmitInterval], cfg.SubmitIntervalSeconds)
 	cfg.MaxInflight = atoi(values[SettingMaxInflight], cfg.MaxInflight)
+	cfg.LogRetentionDays = atoi(values[SettingLogRetention], 0)
 	return cfg
 }
 
@@ -235,13 +245,64 @@ func (c *Config) providerConfig() realnamepkg.Config {
 // falls back to the default ojwyun settings when the provider has no dedicated
 // entry in realname_providers.
 func (c *Config) providerConfigFor(name string) realnamepkg.Config {
-	if pc, ok := c.Providers[name]; ok {
-		if pc.Endpoint == "" {
-			pc.Endpoint = c.Endpoint
-		}
-		return pc
+	pc, ok := c.Providers[name]
+	if !ok {
+		return realnamepkg.Config{Endpoint: c.Endpoint, Key: c.Key, KeyCode: c.KeyCode}
 	}
-	return realnamepkg.Config{Endpoint: c.Endpoint, Key: c.Key, KeyCode: c.KeyCode}
+	// Fall back per field, not per entry. An administrator who only overrides the
+	// endpoint (a reverse proxy, for example) must keep using the default
+	// credentials; dropping them left an empty key and made every submission fail.
+	if pc.Endpoint == "" {
+		pc.Endpoint = c.Endpoint
+	}
+	if pc.Key == "" {
+		pc.Key = c.Key
+	}
+	if pc.KeyCode == "" {
+		pc.KeyCode = c.KeyCode
+	}
+	return pc
+}
+
+// logIDCardPattern matches an 18-digit mainland ID number (last digit may be X).
+var logIDCardPattern = regexp.MustCompile(`\d{17}[\dXx]`)
+
+// scrubLogDetail masks ID numbers and bounds the length of an operation log
+// detail. Providers sometimes echo the submitted payload in their error text,
+// and the log table must not become a second plaintext copy of personal data.
+func scrubLogDetail(s string) string {
+	s = logIDCardPattern.ReplaceAllString(s, "******************")
+	if len(s) <= 500 {
+		return s
+	}
+	// Truncate by rune so a multi-byte character at the boundary is never cut
+	// in half, which would produce invalid UTF-8 in the log row.
+	runes := []rune(s)
+	if len(runes) > 500 {
+		runes = runes[:500]
+	}
+	return string(runes)
+}
+
+// logErrorDetail flattens a raw error into a bounded, sanitized string.
+func logErrorDetail(err error) string {
+	if err == nil {
+		return ""
+	}
+	return scrubLogDetail(err.Error())
+}
+
+// logErrorDetailWithName additionally redacts the submitted real name. Provider
+// errors sometimes echo the request payload, and neither the system log nor the
+// operation log may become a plaintext copy of the user's identity. A name
+// shorter than two runes is skipped: replacing a single common character would
+// mangle the whole message without meaningfully protecting anyone.
+func logErrorDetailWithName(err error, name string) string {
+	s := logErrorDetail(err)
+	if n := strings.TrimSpace(name); len([]rune(n)) >= 2 {
+		s = strings.ReplaceAll(s, n, "***")
+	}
+	return s
 }
 
 // currentUserWithGroup returns the logged-in user with its group edge loaded.
@@ -304,18 +365,39 @@ func GetUserConfig(c *gin.Context) (*UserConfig, error) {
 		}
 	}
 
-	latest, err := client.GetLatestVerification(ctx, u.ID)
-	if err == nil {
+	// In-flight attempts first, then a still-valid verification, then the newest
+	// attempt: the page must follow a session the user just started while never
+	// claiming a holder is unverified.
+	if v := effectiveVerification(ctx, client, u.ID); v != nil {
 		// Self-heal a missed group upgrade: the transition usually happens in
 		// the callback, but a failure there would otherwise leave the user
 		// verified yet still in the restricted group.
-		if latest != nil && latest.Status == inventory.RealnameStatusVerified {
-			ApplyGroupUpgrade(ctx, dep, latest)
-		}
-		resp.Verification = viewVerification(latest, cfg.ExpiryNotifyDays)
+		ApplyGroupUpgrade(ctx, dep, v)
+		resp.Verification = viewVerification(v, cfg.ExpiryNotifyDays)
 	}
 
 	return resp, nil
+}
+
+// effectiveVerification decides what the user-facing page should show. An
+// in-flight attempt takes precedence so the callback poller keeps following the
+// session the user just started; after that a still-valid verification wins over
+// newer failed or revoked rows. A lingering pending_payment record is only
+// surfaced when the user is not verified yet: otherwise the page would invite an
+// already-verified user to pay again for an abandoned order.
+func effectiveVerification(ctx context.Context, client inventory.RealnameClient, userID int) *inventory.RealnameVerification {
+	latest, err := client.GetLatestVerification(ctx, userID)
+	if err != nil {
+		return nil
+	}
+	switch latest.Status {
+	case inventory.RealnameStatusPending, inventory.RealnameStatusProcessing:
+		return latest
+	}
+	if active, err := client.GetActiveVerifiedVerification(ctx, userID); err == nil {
+		return active
+	}
+	return latest
 }
 
 // GetStatus returns the latest verification status of the current user.
@@ -328,17 +410,12 @@ func GetStatus(c *gin.Context) (*VerificationView, error) {
 	}
 
 	client := inventory.NewRealnameClient(dep.DBClient())
-	latest, err := client.GetLatestVerification(ctx, u.ID)
-	if err != nil {
-		if errors.Is(err, inventory.ErrRealnameVerificationNotFound) {
-			return nil, nil
-		}
-		return nil, err
-	}
-
 	cfg := LoadConfig(ctx, dep)
-	view := viewVerification(latest, cfg.ExpiryNotifyDays)
-	return view, nil
+	v := effectiveVerification(ctx, client, u.ID)
+	if v == nil {
+		return nil, nil
+	}
+	return viewVerification(v, cfg.ExpiryNotifyDays), nil
 }
 
 // SubmitRequest is the user payload to start a verification.
@@ -361,6 +438,20 @@ type SubmitResponse struct {
 	VerificationID int    `json:"verification_id,omitempty"`
 }
 
+// submitLocks serializes submissions per user. Without it two concurrent
+// requests (a double click, a client retry, or two open tabs) can both see "no
+// in-flight record" and then each deduct credit before either record exists,
+// charging the user twice. A plain per-user mutex is enough: submissions are rare
+// and the provider call is bounded; entries live for the process lifetime.
+var submitLocks sync.Map
+
+func lockUserSubmit(userID int) func() {
+	value, _ := submitLocks.LoadOrStore(userID, &sync.Mutex{})
+	mu := value.(*sync.Mutex)
+	mu.Lock()
+	return mu.Unlock
+}
+
 // Submit starts a verification session.
 func Submit(c *gin.Context, req *SubmitRequest) (*SubmitResponse, error) {
 	ctx := c.Request.Context()
@@ -378,7 +469,20 @@ func Submit(c *gin.Context, req *SubmitRequest) (*SubmitResponse, error) {
 		return nil, ErrNotRequired
 	}
 
+	// Serialize this user's submissions: the reuse check, the credit deduction and
+	// the record creation below must observe one consistent state, otherwise two
+	// parallel requests both pass the "nothing in flight" check and double-charge.
+	unlockSubmit := lockUserSubmit(u.ID)
+	defer unlockSubmit()
+
 	client := inventory.NewRealnameClient(dep.DBClient())
+	// Resuming an explicit record is handled before the template checks: the user
+	// already paid for it, so an admin disabling or removing the template must
+	// not strand that payment. resumePaidVerification re-reads the record, checks
+	// ownership and never charges twice.
+	if req.VerificationID > 0 {
+		return resumePaidVerification(c, dep, client, cfg, u, req)
+	}
 	tpl, err := client.GetTemplate(ctx, u.Edges.Group.Settings.RealnameTemplateID)
 	if err != nil {
 		if errors.Is(err, inventory.ErrRealnameTemplateNotFound) {
@@ -393,10 +497,6 @@ func Submit(c *gin.Context, req *SubmitRequest) (*SubmitResponse, error) {
 		return nil, ErrInvalidMethod
 	}
 
-	if req.VerificationID > 0 {
-		return resumePaidVerification(c, dep, client, cfg, u, req)
-	}
-
 	// Reuse a record that is still in flight so that a cancelled payment or a
 	// failed resume never spawns a duplicate record or charges the user twice.
 	if latest, err := client.GetLatestVerification(ctx, u.ID); err == nil && latest != nil &&
@@ -409,14 +509,21 @@ func Submit(c *gin.Context, req *SubmitRequest) (*SubmitResponse, error) {
 				p, err := dep.VASClient().GetPaymentByID(ctx, latest.OrderID)
 				if err != nil {
 					// 订单状态未知时不能放行新的支付，否则可能重复扣款
-					return nil, serializer.NewError(serializer.CodeDBError, "Failed to check payment status", err)
+					return nil, ErrInternal.WithError(err)
 				}
 				if p != nil {
 					switch p.Status {
 					case paymentStatusFulfilled:
-						latest.Status = inventory.RealnameStatusPending
-						if err := client.UpdateVerification(ctx, latest); err != nil {
+						// Conditional transition: if an admin revoked or reset the
+						// record between the read above and here, that decision must
+						// win instead of being overwritten back to pending.
+						updated, err := client.UpdateVerificationStatusFrom(ctx, latest.ID,
+							inventory.RealnameStatusPendingPayment, inventory.RealnameStatusPending, latest.OrderID)
+						if err != nil {
 							return nil, serializer.NewError(serializer.CodeDBError, "Failed to restore verification status", err)
+						}
+						if !updated {
+							return nil, ErrNotFound
 						}
 						req.VerificationID = latest.ID
 						return resumePaidVerification(c, dep, client, cfg, u, req)
@@ -441,11 +548,27 @@ func Submit(c *gin.Context, req *SubmitRequest) (*SubmitResponse, error) {
 		// instead of rewriting its provider token. Records that never obtained a
 		// provider session, or that are clearly abandoned, are restarted on the
 		// same row so attempts never pile up.
-		if latest.OrderID > 0 || latest.Token == "" || time.Since(latest.CreatedAt) > 30*time.Minute {
-			req.VerificationID = latest.ID
-			return resumePaidVerification(c, dep, client, cfg, u, req)
+		//
+		// A record that was verified for free keeps fee 0 on purpose. Once the free
+		// quota is spent (an admin "require re-verification" keeps verified_at, and
+		// that is what burns the quota), resuming such a row would let the user be
+		// verified again without paying, so it falls through to the paid flow below.
+		resumable := latest.Fee > 0 || tpl.Price <= 0 || remainingFree(ctx, client, u.ID, tpl) > 0
+		if resumable {
+			if latest.OrderID > 0 || latest.Token == "" || time.Since(latest.CreatedAt) > 30*time.Minute {
+				req.VerificationID = latest.ID
+				return resumePaidVerification(c, dep, client, cfg, u, req)
+			}
+			return nil, ErrInProgress
 		}
-		return nil, ErrInProgress
+		// The new attempt below creates its own record, so retire this one first:
+		// otherwise it keeps counting against the in-flight cap and a site with
+		// max_inflight = 1 would leave the user unable to submit at all.
+		latest.Status = inventory.RealnameStatusExpired
+		latest.FailReason = "免费认证次数已用完，需重新支付认证费用"
+		if err := client.UpdateVerification(ctx, latest); err != nil {
+			dep.Logger().Warning("Failed to retire exhausted realname record %d: %s", latest.ID, err)
+		}
 	}
 
 	if err := enforceSubmitRateLimit(ctx, client, cfg, u.ID); err != nil {
@@ -522,11 +645,15 @@ func Submit(c *gin.Context, req *SubmitRequest) (*SubmitResponse, error) {
 	secret := dep.SettingProvider().SecretKey(ctx)
 	nameEnc, err := realnamepkg.Encrypt(secret, name)
 	if err != nil {
-		return nil, err
+		// The credit was already deducted above: it must be returned, otherwise the
+		// user pays for a verification that was never started.
+		refundCredit(ctx, dep, u.ID, charged, tpl.Name)
+		return nil, ErrInternal.WithError(err)
 	}
 	idEnc, err := realnamepkg.Encrypt(secret, idCard)
 	if err != nil {
-		return nil, err
+		refundCredit(ctx, dep, u.ID, charged, tpl.Name)
+		return nil, ErrInternal.WithError(err)
 	}
 
 	// Prefer the configured site URL; requestBase trusts the Host header.
@@ -541,6 +668,9 @@ func Submit(c *gin.Context, req *SubmitRequest) (*SubmitResponse, error) {
 		H5Type:    h5TypeOf(tpl, req.H5Type),
 	})
 	if err != nil {
+		// No verification row exists yet, so this failure cannot be attached to
+		// the operation log; surface it in the system log for diagnosis.
+		dep.Logger().Warning("Failed to submit realname verification to provider %s: %s", tpl.Provider, logErrorDetailWithName(err, name))
 		refundCredit(ctx, dep, u.ID, charged, tpl.Name)
 		return nil, ErrInternal.WithError(err)
 	}
@@ -619,10 +749,29 @@ func Query(c *gin.Context, token string) (*VerificationView, error) {
 	}
 
 	view := viewVerification(v, cfg.ExpiryNotifyDays)
-	if view.Status == inventory.RealnameStatusVerified && v.ExpiresAt != nil && v.ExpiresAt.Before(time.Now()) {
-		view.Status = inventory.RealnameStatusExpired
-	}
 	return view, nil
+}
+
+// canAdvance re-reads a record and reports whether the caller may still move it to
+// verified. A provider query can take seconds, so the in-memory copy may be stale:
+// an admin who revoked, rejected or reset the record meanwhile must win, and a
+// reset that cleared the token must not be undone by writing the old token back.
+// Comparing the token also rejects a success that belongs to a replaced session.
+func canAdvance(ctx context.Context, client inventory.RealnameClient, v *inventory.RealnameVerification) (*inventory.RealnameVerification, bool) {
+	if v == nil || v.ID <= 0 {
+		return nil, false
+	}
+	current, err := client.GetVerification(ctx, v.ID)
+	if err != nil {
+		return nil, false
+	}
+	if current.Token == "" || current.Token != v.Token {
+		return nil, false
+	}
+	if current.Status != inventory.RealnameStatusPending && current.Status != inventory.RealnameStatusProcessing {
+		return nil, false
+	}
+	return current, true
 }
 
 func refreshVerification(ctx context.Context, dep dependency.Dep, client inventory.RealnameClient, cfg *Config, v *inventory.RealnameVerification) error {
@@ -641,6 +790,16 @@ func refreshVerification(ctx context.Context, dep dependency.Dep, client invento
 		// left untouched and the provider callback decides the result.
 		return nil
 	}
+
+	// The query above may have taken seconds; re-read and refuse to advance a
+	// record an admin already handled (or whose session was replaced/reset).
+	fresh, ok := canAdvance(ctx, client, v)
+	if !ok {
+		return nil
+	}
+	// Copy the fresh row back into the caller's struct: the caller renders
+	// what it passed in, so a local rebind would leave it showing the old state.
+	*v = *fresh
 
 	tpl, err := client.GetTemplate(ctx, v.TemplateID)
 	if err != nil {
@@ -672,6 +831,8 @@ func HandleCallback(c *gin.Context, providerName string, params map[string]strin
 	}
 	result, err := provider.VerifyCallback(cfg.providerConfigFor(providerName), params)
 	if err != nil {
+		// Without a verified token there is no record to attach a log entry to.
+		dep.Logger().Warning("Failed to verify realname callback from %s: %s", providerName, err)
 		return ErrCallbackInvalid.WithError(err)
 	}
 
@@ -694,20 +855,27 @@ func HandleCallback(c *gin.Context, providerName string, params map[string]strin
 	// cause one extra query.
 	confirmed, err := provider.Query(ctx, cfg.providerConfigFor(providerName), v.Method, result.Token)
 	if err != nil {
+		// 记录失败原因，便于管理端在认证详情里看到回调异常。
+		_ = client.AddLog(ctx, v.ID, v.UserID, 0, "callback_error", logErrorDetail(err))
 		// Keep the record in flight so the provider can retry its notification.
 		return ErrInternal.WithError(err)
 	}
 	if confirmed == nil {
+		_ = client.AddLog(ctx, v.ID, v.UserID, 0, "callback_error", "empty query result")
 		return ErrInternal.WithError(errors.New("empty query result"))
 	}
 
+	// Both outcomes below advance the record (verified or rejected), so both must
+	// apply to the same in-flight session that was queried above. Evaluated on a
+	// fresh read because the provider query can take seconds: an admin decision
+	// taken meanwhile, or a reset that cleared the token, must win.
+	fresh, ok := canAdvance(ctx, client, v)
+	if !ok {
+		return nil
+	}
+	*v = *fresh
+
 	if confirmed.Success {
-		// Only advance records that are still in flight: an admin decision
-		// (verified manually, revoked, rejected) must not be overwritten by a
-		// late or repeated provider callback.
-		if v.Status != inventory.RealnameStatusPending && v.Status != inventory.RealnameStatusProcessing {
-			return nil
-		}
 		tpl, err := client.GetTemplate(ctx, v.TemplateID)
 		if err != nil {
 			tpl = &inventory.RealnameTemplate{}
@@ -731,16 +899,21 @@ func HandleCallback(c *gin.Context, providerName string, params map[string]strin
 		return nil
 	}
 
-	if v.Status != inventory.RealnameStatusPending && v.Status != inventory.RealnameStatusProcessing {
-		return nil
-	}
-
 	v.Status = inventory.RealnameStatusRejected
-	v.FailReason = confirmed.Message
+	// The provider message is user-visible and persisted; sanitize it as well so
+	// an echoed ID number never lands in the record in plaintext.
+	v.FailReason = scrubLogDetail(confirmed.Message)
 	if err := client.UpdateVerification(ctx, v); err != nil {
 		return err
 	}
-	_ = client.AddLog(ctx, v.ID, v.UserID, 0, "rejected", confirmed.Message)
+	// The provider sometimes rejects without a message; keep the log readable
+	// instead of writing an empty entry. The message may echo the submitted
+	// identity, so it is sanitized before it is stored.
+	detail := strings.TrimSpace(confirmed.Message)
+	if detail == "" {
+		detail = "rejected without a provider reason"
+	}
+	_ = client.AddLog(ctx, v.ID, v.UserID, 0, "rejected", scrubLogDetail(detail))
 	return nil
 }
 
@@ -831,6 +1004,15 @@ func viewVerification(v *inventory.RealnameVerification, notifyDays int) *Verifi
 			expiringSoon = true
 		}
 	}
+	// VerifiedAt/ExpiresAt only belong to a record that currently grants a
+	// verification (or one whose window just ran out). A reset row keeps its
+	// timestamp for the free-quota count and legacy exemption, but the user page
+	// must not show a "verified at" line next to a "pending" badge.
+	var verifiedAt, expiresAt *time.Time
+	if status == inventory.RealnameStatusVerified || status == inventory.RealnameStatusExpired {
+		verifiedAt = v.VerifiedAt
+		expiresAt = v.ExpiresAt
+	}
 	return &VerificationView{
 		ID:           v.ID,
 		TemplateID:   v.TemplateID,
@@ -839,8 +1021,8 @@ func viewVerification(v *inventory.RealnameVerification, notifyDays int) *Verifi
 		Status:       status,
 		RealNameMask: v.RealNameMask,
 		IDCardMask:   v.IDCardMask,
-		VerifiedAt:   v.VerifiedAt,
-		ExpiresAt:    v.ExpiresAt,
+		VerifiedAt:   verifiedAt,
+		ExpiresAt:    expiresAt,
 		ExpiringSoon: expiringSoon,
 		FailReason:   v.FailReason,
 		CreatedAt:    v.CreatedAt,
@@ -885,13 +1067,9 @@ func remainingFree(ctx context.Context, client inventory.RealnameClient, userID 
 	if tpl.FreeCount <= 0 {
 		return 0
 	}
-	_, used, err := client.ListVerifications(ctx, inventory.RealnameVerificationFilter{
-		UserID:     userID,
-		TemplateID: tpl.ID,
-		Status:     inventory.RealnameStatusVerified,
-		Page:       1,
-		PageSize:   1,
-	})
+	// Count successful verifications, not records that are "verified right now":
+	// an admin revoke/reset must not hand the user fresh free attempts.
+	used, err := client.CountVerifiedHistory(ctx, userID, tpl.ID)
 	if err != nil {
 		return tpl.FreeCount
 	}
@@ -908,12 +1086,16 @@ func refundCredit(ctx context.Context, dep dependency.Dep, userID int, amount in
 	if amount <= 0 || userID <= 0 {
 		return
 	}
-	_, _ = dep.VASClient().ChangeCredit(ctx, &inventory.CreditChangeArgs{
+	if _, err := dep.VASClient().ChangeCredit(ctx, &inventory.CreditChangeArgs{
 		UserID: userID,
 		Change: amount,
 		Reason: "realname_refund",
 		Detail: detail,
-	})
+	}); err != nil {
+		// Never silent: a failed refund means the user paid for nothing.
+		dep.Logger().Error("Failed to refund %d credit to user %d after real-name failure: %s",
+			amount, userID, err)
+	}
 }
 
 func computeExpiry(tpl *inventory.RealnameTemplate, idCardValidTo *time.Time, now time.Time) *time.Time {
@@ -1073,7 +1255,7 @@ func Cancel(c *gin.Context, req *CancelRequest) error {
 		p, err := dep.VASClient().GetPaymentByID(ctx, v.OrderID)
 		if err != nil {
 			// 订单状态未知时不能取消，否则可能把已付款的记录置为过期
-			return serializer.NewError(serializer.CodeDBError, "Failed to check payment status", err)
+			return ErrInternal.WithError(err)
 		}
 		if p != nil {
 			switch p.Status {
@@ -1083,7 +1265,14 @@ func Cancel(c *gin.Context, req *CancelRequest) error {
 				return ErrPaymentNotCompleted
 			}
 			if p.Status == paymentStatusCreated {
-				_ = dep.VASClient().UpdatePaymentStatus(ctx, p.ID, paymentStatusCanceled)
+				if err := dep.VASClient().UpdatePaymentStatus(ctx, p.ID, paymentStatusCanceled); err != nil {
+					// The record is voided below either way; if the user still pays this
+					// order later, fulfilment restores the record, so nothing is lost.
+					// The failure itself must stay visible: a stuck "created" order in
+					// the admin order list has no other explanation.
+					dep.Logger().Warning("Failed to cancel realname payment %d for verification %d: %s",
+						p.ID, v.ID, err)
+				}
 			}
 		}
 	}
@@ -1111,13 +1300,26 @@ func resumePaidVerification(c *gin.Context, dep dependency.Dep, client inventory
 	if v.Status == inventory.RealnameStatusPendingPayment {
 		// 支付已完成但记录状态尚未同步时自愈，避免用户被迫重复支付。
 		if v.OrderID > 0 {
-			if p, err := dep.VASClient().GetPaymentByID(ctx, v.OrderID); err == nil && p != nil {
+			p, err := dep.VASClient().GetPaymentByID(ctx, v.OrderID)
+			if err != nil {
+				// 订单状态未知时不能放行：否则会走到下面的 ErrPaymentRequired，
+				// 提示已经付过款的用户再次支付。
+				return nil, ErrInternal.WithError(err)
+			}
+			if p != nil {
 				switch p.Status {
 				case paymentStatusFulfilled:
-					v.Status = inventory.RealnameStatusPending
-					if err := client.UpdateVerification(ctx, v); err != nil {
+					// Conditional transition: a concurrent admin revoke/reset must
+					// win instead of being overwritten back to pending.
+					updated, err := client.UpdateVerificationStatusFrom(ctx, v.ID,
+						inventory.RealnameStatusPendingPayment, inventory.RealnameStatusPending, v.OrderID)
+					if err != nil {
 						return nil, err
 					}
+					if !updated {
+						return nil, ErrNotFound
+					}
+					v.Status = inventory.RealnameStatusPending
 				case paymentStatusPaid, paymentStatusFulfilling:
 					return nil, ErrPaymentProcessing
 				case paymentStatusFulfillFailed:
@@ -1134,13 +1336,31 @@ func resumePaidVerification(c *gin.Context, dep dependency.Dep, client inventory
 	}
 
 	secret := dep.SettingProvider().SecretKey(ctx)
-	name, err := realnamepkg.Decrypt(secret, v.RealNameEnc)
-	if err != nil {
-		return nil, ErrInternal.WithError(err)
-	}
-	idCard, err := realnamepkg.Decrypt(secret, v.IDCardEnc)
-	if err != nil {
-		return nil, ErrInternal.WithError(err)
+	// The record is reused so a paid attempt is never charged twice, but the
+	// identity must still follow what the user just typed: after an admin
+	// "require re-verification" the page renders the form again, and ignoring the
+	// new input would silently re-verify the old identity with no way to fix a
+	// wrong name. A payload without identity data (payment resume) keeps the
+	// stored values.
+	name, idCard := "", ""
+	identityUpdated := false
+	if newName, newIDCard := strings.TrimSpace(req.Name), strings.ToUpper(strings.TrimSpace(req.IDCard)); newName != "" || newIDCard != "" {
+		// Both fields are submitted together; a half-filled payload is invalid.
+		if !validName(newName) || !validIDCard(newIDCard) {
+			return nil, ErrInvalidParam
+		}
+		name, idCard = newName, newIDCard
+		identityUpdated = true
+	} else {
+		decryptedName, err := realnamepkg.Decrypt(secret, v.RealNameEnc)
+		if err != nil {
+			return nil, ErrInternal.WithError(err)
+		}
+		decryptedIDCard, err := realnamepkg.Decrypt(secret, v.IDCardEnc)
+		if err != nil {
+			return nil, ErrInternal.WithError(err)
+		}
+		name, idCard = decryptedName, decryptedIDCard
 	}
 
 	provider, err := realnamepkg.Get(v.Provider)
@@ -1151,9 +1371,16 @@ func resumePaidVerification(c *gin.Context, dep dependency.Dep, client inventory
 	if err != nil {
 		tpl = &inventory.RealnameTemplate{H5Type: 1}
 	}
+	// The form is shown again (for example after an admin reset), so a method the
+	// user re-selected must win over the one stored on the reused row. A value
+	// the template does not offer is ignored instead of failing the resume.
+	method := v.Method
+	if req.Method != "" && containsString(tpl.Methods, req.Method) {
+		method = req.Method
+	}
 	base := realnameBaseURL(c, dep)
 	submit, err := provider.Submit(ctx, cfg.providerConfigFor(v.Provider), realnamepkg.SubmitRequest{
-		Method:    v.Method,
+		Method:    method,
 		Name:      name,
 		IDCard:    idCard,
 		ReturnURL: base + constants.APIPrefix + "/realname/return/" + v.Provider,
@@ -1162,11 +1389,42 @@ func resumePaidVerification(c *gin.Context, dep dependency.Dep, client inventory
 		H5Type:    h5TypeOf(tpl, req.H5Type),
 	})
 	if err != nil {
+		_ = client.AddLog(ctx, v.ID, v.UserID, 0, "provider_error", logErrorDetailWithName(err, name))
 		return nil, ErrInternal.WithError(err)
 	}
 
+	// The provider submit above can take seconds. Re-read before persisting so an
+	// admin decision taken meanwhile (revoke / reject / reset) is not overwritten,
+	// no stale field is written back, and a concurrent resume that already attached
+	// a session is not replaced by a second one.
+	current, err := client.GetVerification(ctx, v.ID)
+	if err != nil {
+		return nil, ErrNotFound
+	}
+	if current.Status != inventory.RealnameStatusPending || current.Token != v.Token {
+		return nil, ErrNotFound
+	}
+	*v = *current
+
 	v.Token = submit.Token
 	v.Status = inventory.RealnameStatusPending
+	v.Method = method
+	if identityUpdated {
+		// Persist the corrected identity on the same row, so the earlier masked
+		// values shown to the user and admin match what is actually verified.
+		nameEnc, err := realnamepkg.Encrypt(secret, name)
+		if err != nil {
+			return nil, ErrInternal.WithError(err)
+		}
+		idCardEnc, err := realnamepkg.Encrypt(secret, idCard)
+		if err != nil {
+			return nil, ErrInternal.WithError(err)
+		}
+		v.RealNameEnc = nameEnc
+		v.RealNameMask = realnamepkg.MaskName(name)
+		v.IDCardEnc = idCardEnc
+		v.IDCardMask = realnamepkg.MaskIDCard(idCard)
+	}
 	if err := client.UpdateVerification(ctx, v); err != nil {
 		return nil, err
 	}

@@ -73,6 +73,19 @@ type GetUserResponse struct {
 	GroupExpires  *time.Time      `json:"group_expires,omitempty"`
 	PreviousGroup *int            `json:"previous_group,omitempty"`
 	Edges         *AdminUserEdges `json:"edges,omitempty"`
+	// Realname is the real-name state shown on the admin user dialog. It is only
+	// filled by the single-user endpoint.
+	Realname *UserRealnameSummary `json:"realname,omitempty"`
+}
+
+// UserRealnameSummary is the real-name state surfaced on the admin user dialog.
+type UserRealnameSummary struct {
+	Status       string     `json:"status"`
+	VerifiedAt   *time.Time `json:"verified_at,omitempty"`
+	ExpiresAt    *time.Time `json:"expires_at,omitempty"`
+	RealNameMask string     `json:"real_name_mask,omitempty"`
+	IDCardMask   string     `json:"id_card_mask,omitempty"`
+	FailReason   string     `json:"fail_reason,omitempty"`
 }
 
 // MarshalJSON merges the ent user edges with the Pro-only identity edges.
@@ -85,12 +98,13 @@ func (r GetUserResponse) MarshalJSON() ([]byte, error) {
 
 	base, err := json.Marshal(struct {
 		*ent.User
-		HashID        string       `json:"hash_id,omitempty"`
-		TwoFAEnabled  bool         `json:"two_fa_enabled,omitempty"`
-		Capacity      *fs.Capacity `json:"capacity,omitempty"`
-		Credit        int64        `json:"credit"`
-		GroupExpires  *time.Time   `json:"group_expires,omitempty"`
-		PreviousGroup *int         `json:"previous_group,omitempty"`
+		HashID        string               `json:"hash_id,omitempty"`
+		TwoFAEnabled  bool                 `json:"two_fa_enabled,omitempty"`
+		Capacity      *fs.Capacity         `json:"capacity,omitempty"`
+		Credit        int64                `json:"credit"`
+		GroupExpires  *time.Time           `json:"group_expires,omitempty"`
+		PreviousGroup *int                 `json:"previous_group,omitempty"`
+		Realname      *UserRealnameSummary `json:"realname,omitempty"`
 	}{
 		User:          r.User,
 		HashID:        r.HashID,
@@ -99,6 +113,7 @@ func (r GetUserResponse) MarshalJSON() ([]byte, error) {
 		Credit:        r.Credit,
 		GroupExpires:  r.GroupExpires,
 		PreviousGroup: r.PreviousGroup,
+		Realname:      r.Realname,
 	})
 	if err != nil {
 		return nil, err

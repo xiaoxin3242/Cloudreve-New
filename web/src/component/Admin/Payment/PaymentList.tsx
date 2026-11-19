@@ -448,7 +448,10 @@ const PaymentRow = ({
       </TableCell>
       <TableCell>
         <Stack direction="row" alignItems="center" gap={1}>
-          {payment?.status === PaymentStatus.created && payment.provider_id && (
+          {(payment?.status === PaymentStatus.created ||
+            payment?.status === PaymentStatus.paid ||
+            payment?.status === PaymentStatus.fulfill_failed) &&
+            payment.provider_id && (
             <Tooltip title={t("vas.manualFulfill")}>
               <span>
                 <IconButton

@@ -2,7 +2,9 @@ package realname
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/cloudreve/Cloudreve/v4/application/dependency"
@@ -16,8 +18,25 @@ import (
 // practice forever.
 const upgradeMarkerTTL = 10 * 365 * 24 * 3600
 
+// realnameMaxUpgradeChain bounds how many chained upgrades (A->B->C...) a single
+// expiry reconciliation walks, so a misconfigured chain can never loop forever.
+const realnameMaxUpgradeChain = 8
+
 func upgradeMarker(verificationID int) string {
 	return fmt.Sprintf("realname_group_upgraded:%d", verificationID)
+}
+
+// clearUpgradeMarker lets a reset record trigger the upgrade again once the user
+// re-verifies. The marker lives for ten years and the record row is reused by
+// "require re-verification", so without this the second verification would never
+// upgrade the user (and they would stay in the downgraded group forever).
+func clearUpgradeMarker(dep dependency.Dep, verificationID int) {
+	if verificationID <= 0 {
+		return
+	}
+	if err := dep.KV().Delete("", upgradeMarker(verificationID)); err != nil {
+		dep.Logger().Warning("Failed to clear upgrade marker for verification %d: %s", verificationID, err)
+	}
 }
 
 // ApplyGroupUpgrade moves a user into the group configured on their current
@@ -106,15 +125,184 @@ func ApplyGroupUpgrade(ctx context.Context, dep dependency.Dep, v *inventory.Rea
 		return
 	}
 
+	client := inventory.NewRealnameClient(dep.DBClient())
+	// The caller's copy may be stale: the status poll and admin actions run
+	// concurrently. Re-read right before mutating so a revoke/reset that landed
+	// meanwhile is neither undone nor applied to a record that no longer grants
+	// verification, and so the extra field is merged onto the latest row.
+	fresh, err := client.GetVerification(ctx, v.ID)
+	if err != nil || fresh.Status != inventory.RealnameStatusVerified || fresh.VerifiedAt == nil ||
+		(fresh.ExpiresAt != nil && fresh.ExpiresAt.Before(time.Now())) {
+		return
+	}
+	*v = *fresh
 	if _, err := dep.UserClient().SetGroup(ctx, v.UserID, target); err != nil {
 		// Leave the marker unwritten so the next status poll retries.
 		dep.Logger().Warning("Failed to upgrade user %d to group %d after realname verification: %s",
 			v.UserID, target, err)
 		return
 	}
+	// Remember where the user came from so an admin revoke can put them back.
+	// The record's Extra column is free-form JSON and not exposed to clients.
+	extra := map[string]any{}
+	if strings.TrimSpace(v.Extra) != "" {
+		_ = json.Unmarshal([]byte(v.Extra), &extra)
+	}
+	extra["upgrade_from_group"] = current.ID
+	extra["upgrade_to_group"] = target
+	if raw, err := json.Marshal(extra); err == nil {
+		v.Extra = string(raw)
+		// Narrow write: only the bookkeeping field. Writing the whole row here
+		// could resurrect a status an admin changed between the re-read and now.
+		if err := client.UpdateVerificationExtra(ctx, v.ID, v.Extra); err != nil {
+			dep.Logger().Warning("Failed to record realname upgrade source for verification %d: %s", v.ID, err)
+		}
+	}
 	// Audit trail: without it there is no way to explain later why a user ended
 	// up in another group.
-	_ = inventory.NewRealnameClient(dep.DBClient()).AddLog(ctx, v.ID, v.UserID, 0, "group_upgraded",
+	_ = client.AddLog(ctx, v.ID, v.UserID, 0, "group_upgraded",
 		fmt.Sprintf("group %d -> %d", current.ID, target))
 	markDone()
+}
+
+// revertGroupUpgrade moves a user back to the group they belonged to before the
+// real-name upgrade, once no valid verification is left. The source and target
+// groups are read from the newest record that actually performed an upgrade, so
+// the caller only has to pass the user: in a batch the row that carries that
+// information may be retired before the record that triggered the call.
+// It only acts when the user still sits in the group the upgrade put them in, so
+// a later manual change or a paid upgrade is never undone. Calling it twice is a
+// no-op.
+//
+// The two bools report whether a group change happened (reverted) and whether the
+// outcome is final (settled). settled is false only on a transient failure, so a
+// caller that retires the record afterwards can keep it around for a retry.
+func revertGroupUpgrade(ctx context.Context, dep dependency.Dep, userID, operator int) (reverted, settled bool) {
+	if userID <= 0 {
+		return false, true
+	}
+	client := inventory.NewRealnameClient(dep.DBClient())
+
+	// A user may hold several valid records (a re-verification leaves the older
+	// one valid). As long as one of them is valid the group is still earned, and
+	// that record has already consumed its upgrade marker, so moving the user
+	// back would leave a verified user in the downgraded group forever.
+	active, err := client.GetActiveVerifiedVerification(ctx, userID)
+	if err != nil {
+		// Cannot tell whether a valid record remains; do not risk downgrading.
+		return false, false
+	}
+	if active != nil {
+		return false, true
+	}
+
+	// Read the user's current group first: the anchor is matched against it below.
+	user, err := dep.UserClient().GetByIDWithGroup(ctx, userID)
+	if err != nil || user == nil {
+		return false, false
+	}
+	if user.Edges.Group == nil {
+		return false, true
+	}
+	current := user.Edges.Group.ID
+
+	records, err := client.ListVerificationsByUser(ctx, userID, 200)
+	if err != nil {
+		return false, false
+	}
+	var (
+		anchor *inventory.RealnameVerification
+		from   int
+		to     int
+	)
+	// Match the anchor to the group the user sits in *now*, newest first. Picking
+	// the newest anchor unconditionally left a chained upgrade (A->B, then B->C)
+	// half reverted: after C->B the newest anchor still pointed at C and no longer
+	// matched, so the user stayed in B forever. A manual move to an unrelated
+	// group still matches nothing and is left untouched.
+	for _, r := range records {
+		if strings.TrimSpace(r.Extra) == "" {
+			continue
+		}
+		extra := map[string]any{}
+		if json.Unmarshal([]byte(r.Extra), &extra) != nil {
+			continue
+		}
+		fromID, _ := extra["upgrade_from_group"].(float64)
+		toID, _ := extra["upgrade_to_group"].(float64)
+		candidateFrom, candidateTo := int(fromID), int(toID)
+		if candidateFrom > 0 && candidateTo == current && candidateFrom != candidateTo {
+			anchor, from, to = r, candidateFrom, candidateTo
+			break
+		}
+	}
+	if anchor == nil {
+		return false, true
+	}
+
+	if _, err := dep.UserClient().SetGroup(ctx, userID, from); err != nil {
+		dep.Logger().Warning("Failed to revert group for user %d after realname revoke: %s", userID, err)
+		return false, false
+	}
+	_ = client.AddLog(ctx, anchor.ID, userID, operator, "group_reverted", fmt.Sprintf("group %d -> %d", to, from))
+	return true, true
+}
+
+// reconcileGroupUpgrades undoes every chained upgrade that led to the user's
+// current group (A->B then B->C), one step per call, and reports whether the
+// result is final. Running only a single step would strand the user in B once the
+// C->B step has been taken.
+func reconcileGroupUpgrades(ctx context.Context, dep dependency.Dep, userID, operator int) bool {
+	for step := 0; step < realnameMaxUpgradeChain; step++ {
+		reverted, settled := revertGroupUpgrade(ctx, dep, userID, operator)
+		if !settled {
+			return false
+		}
+		if !reverted {
+			return true
+		}
+	}
+	return true
+}
+
+// ReconcileExpiredUpgrades reverts the group upgrade granted by a real-name
+// verification whose validity window has ended, then retires those records so
+// the daily job does not keep returning them. Without this an expired user keeps
+// sitting in the upgraded group: the per-operation guard only blocks operations
+// that group does not already grant, so expiry would otherwise grant nothing back.
+//
+// revertGroupUpgrade already refuses to act when the user still holds another
+// valid record, has been moved to an unrelated group, or never carried an upgrade
+// marker, so this only needs to enumerate candidates and drive it.
+func ReconcileExpiredUpgrades(ctx context.Context) {
+	dep := dependency.FromContext(ctx)
+	if !LoadConfig(ctx, dep).Enabled {
+		return
+	}
+
+	client := inventory.NewRealnameClient(dep.DBClient())
+	now := time.Now()
+	userIDs, err := client.ListExpiredVerifiedUsers(ctx, now, 500)
+	if err != nil {
+		dep.Logger().Warning("Failed to list expired real-name verifications: %s", err)
+		return
+	}
+
+	processed := 0
+	for _, userID := range userIDs {
+		if !reconcileGroupUpgrades(ctx, dep, userID, 0) {
+			// A transient failure: keep the record verified so the next daily run
+			// retries the revert. Retiring it now would make the user unreachable
+			// by this scan and leave them in the upgraded group forever.
+			continue
+		}
+		if err := client.ExpireVerifiedBefore(ctx, userID, now); err != nil {
+			dep.Logger().Warning("Failed to expire real-name records for user %d: %s", userID, err)
+			continue
+		}
+		processed++
+	}
+	if processed > 0 {
+		dep.Logger().Info("Reconciled %d expired real-name verification(s)", processed)
+	}
 }

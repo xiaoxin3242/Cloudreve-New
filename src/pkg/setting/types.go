@@ -175,8 +175,11 @@ var (
 	CronTypeTrashBinCollect  = CronType("trash_bin_collect")
 	CronTypeOauthCredRefresh = CronType("oauth_cred_refresh")
 	CronTypeRealnameExpiry   = CronType("realname_expiry")
-	CronTypeNotifyUser       = CronType("notify_user")
-	CronTypeBanUser          = CronType("ban_user")
+	// CronTypeRealnamePaymentSync re-checks open real-name orders with the gateway
+	// so a payment completed while the buyer's page was closed still gets fulfilled.
+	CronTypeRealnamePaymentSync = CronType("realname_payment_sync")
+	CronTypeNotifyUser          = CronType("notify_user")
+	CronTypeBanUser             = CronType("ban_user")
 )
 
 type Theme struct {
