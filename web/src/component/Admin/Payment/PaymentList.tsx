@@ -400,8 +400,12 @@ const PaymentRow = ({
       </TableCell>
       <TableCell>
         <Typography variant="inherit">
-          {payment?.price_mark && payment.price_one_unit
-            ? formatPrice(payment.price_mark, payment.price_one_unit, currencyUnit)
+          {payment?.price_mark && payment.price_unit
+            ? formatPrice(
+                payment.price_mark,
+                payment.price_unit / (payment.qyt && payment.qyt > 0 ? payment.qyt : 1),
+                currencyUnit,
+              )
             : t("application:vas.creditsTotalNum", { num: payment?.price_unit ?? 0 })}
           {` x ${payment?.qyt}`}
         </Typography>
