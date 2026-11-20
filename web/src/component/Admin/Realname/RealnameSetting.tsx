@@ -24,6 +24,7 @@ import {
   TableHead,
   TableRow,
   TextField,
+  Tooltip,
   Typography,
 } from "@mui/material";
 import type { ReactNode } from "react";
@@ -88,6 +89,8 @@ const booleanFields = [
 const textFields = [
   ["realname_ojwyun_endpoint", "realname.endpoint"],
   ["realname_notice", "realname.notice"],
+  ["realname_notify_email", "realname.notifyEmail"],
+  ["realname_notify_login", "realname.notifyLogin"],
   ["realname_expiry_notify_days", "realname.expiryDays"],
   ["realname_legacy_file_grace_days", "realname.graceDays"],
   ["realname_default_free_count", "realname.defaultFree"],
@@ -95,6 +98,8 @@ const textFields = [
   ["realname_max_inflight", "realname.maxInflight"],
   ["realname_log_retention_days", "realname.logRetentionDays"],
   ["realname_new_user_prompt_text", "realname.newUserText"],
+  ["realname_session_ttl_minutes", "realname.sessionTtl"],
+  ["realname_in_progress_html", "realname.inProgressHtml"],
 ] as const;
 
 const SettingTab = () => {
@@ -208,12 +213,22 @@ const SettingTab = () => {
           label={t(label)}
           value={values[key] ?? ""}
           onChange={(e) => setValue(key, e.target.value)}
-          multiline={key === "realname_notice" || key === "realname_new_user_prompt_text"}
-          minRows={key === "realname_notice" || key === "realname_new_user_prompt_text" ? 3 : undefined}
-          helperText={
-            key === "realname_notice" || key === "realname_new_user_prompt_text"
-              ? t("realname.htmlSupported")
+          multiline={
+            key === "realname_notice" ||
+            key === "realname_new_user_prompt_text" ||
+            key === "realname_in_progress_html"
+          }
+          minRows={
+            key === "realname_notice" || key === "realname_new_user_prompt_text" || key === "realname_in_progress_html"
+              ? 3
               : undefined
+          }
+          helperText={
+            key === "realname_in_progress_html"
+              ? t("realname.inProgressHtmlHint")
+              : key === "realname_notice" || key === "realname_new_user_prompt_text"
+                ? t("realname.htmlSupported")
+                : undefined
           }
         />
       ))}
@@ -1227,6 +1242,7 @@ const RecordTab = () => {
               <TableCell width={200}>{t("realname.colUser")}</TableCell>
               <TableCell width={220}>{t("realname.colTemplate")}</TableCell>
               <TableCell width={110}>{t("realname.colStatus")}</TableCell>
+              <TableCell width={140}>{t("realname.colPaid")}</TableCell>
               <TableCell width={110}>{t("realname.colMethods")}</TableCell>
               <TableCell width={160}>{t("realname.colRealname")}</TableCell>
               <TableCell width={180}>{t("realname.colVerifiedAt")}</TableCell>
@@ -1282,6 +1298,28 @@ const RecordTab = () => {
                       />
                     )}
                   </Stack>
+                </TableCell>
+                <TableCell>
+                  {item.renewal ? (
+                    <Tooltip
+                      title={t("realname.renewalHint", {
+                        fee: item.paid_fee ?? 0,
+                        order: item.paid_order_id ?? 0,
+                      })}
+                    >
+                      <Chip size="small" color="info" label={t("realname.renewalState")} />
+                    </Tooltip>
+                  ) : item.paid ? (
+                    <Chip size="small" label={t("realname.paidState")} />
+                  ) : item.status === "pending_payment" ? (
+                    <Typography variant="body2" color="text.secondary">
+                      {t("realname.pendingPaymentState")}
+                    </Typography>
+                  ) : (
+                    <Typography variant="body2" color="text.secondary">
+                      {t("realname.freeState")}
+                    </Typography>
+                  )}
                 </TableCell>
                 <TableCell>
                   <Typography variant="inherit" noWrap>

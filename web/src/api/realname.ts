@@ -31,6 +31,10 @@ export interface RealnameVerification {
   expiring_soon?: boolean;
   fail_reason?: string;
   created_at?: string;
+  /** 进行中的会话到期时间；前端据此显示倒计时 */
+  session_expires_at?: string;
+  /** 该记录是否已经付过费（续办不会再次收费） */
+  paid?: boolean;
 }
 
 export interface RealnameMethodInfo {
@@ -51,6 +55,10 @@ export interface RealnameConfig {
   price: number;
   price_unit: string;
   providers: RealnameMethodInfo[];
+  /** 进行中认证的提示文案（可含 HTML） */
+  in_progress_html?: string;
+  /** 进行中会话的有效期（秒） */
+  session_ttl_seconds?: number;
 }
 
 export interface SubmitRealnameRequest {
@@ -59,6 +67,8 @@ export interface SubmitRealnameRequest {
   idcard: string;
   h5_type?: string;
   verification_id?: number;
+  /** 用户主动「重新填写身份」时丢弃仍在有效期内的旧会话 */
+  force_new?: boolean;
 }
 
 export interface SubmitRealnameResponse {
@@ -102,6 +112,11 @@ export type AdminRealnameVerificationItem = RealnameVerification & {
   user_email?: string;
   /** 仅按用户聚合时返回：该用户当前是否仍持有有效实名 */
   has_valid_verification?: boolean;
+  /** 付费状态：已支付 / 续办（沿用原订单） */
+  paid?: boolean;
+  paid_fee?: number;
+  paid_order_id?: number;
+  renewal?: boolean;
 };
 
 export interface AdminUserRealnameRecord {

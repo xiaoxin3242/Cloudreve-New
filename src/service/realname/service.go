@@ -45,17 +45,25 @@ const (
 	SettingProviders        = "realname_providers"
 	SettingSubmitInterval   = "realname_submit_interval_seconds"
 	SettingMaxInflight      = "realname_max_inflight"
+	SettingSessionTTL       = "realname_session_ttl_minutes"
+	SettingInProgressHTML   = "realname_in_progress_html"
 	// SettingLogRetention is the number of days to keep operation logs. Zero
 	// keeps them forever; a positive value lets the retention job delete older
 	// entries so the log table cannot grow without bound.
 	SettingLogRetention = "realname_log_retention_days"
 )
 
+// DefaultInProgressHTML is shown on the user page while a verification session
+// is still in flight. {倒计时} (or its ASCII alias {countdown}) is replaced with
+// the remaining validity.
+const DefaultInProgressHTML = "认证正在进行中，请在新窗口中完成；若页面已关闭，请等{倒计时}再尝试"
+
 var realnameSettingKeys = []string{
 	SettingEnabled, SettingEnabledAt, SettingEntryVisible, SettingProvider, SettingEndpoint, SettingKey, SettingKeyCode,
 	SettingNotice, SettingExpiryDays, SettingNotifyEmail, SettingNotifyLogin, SettingLegacyPolicy,
 	SettingLegacyGrace, SettingDefaultFreeCount, SettingDefaultPriceUnit, SettingNewUserPrompt,
 	SettingNewUserText, SettingProviders, SettingSubmitInterval, SettingMaxInflight, SettingLogRetention,
+	SettingSessionTTL, SettingInProgressHTML,
 }
 
 // Errors surfaced to the API.
@@ -84,6 +92,8 @@ var (
 	ErrPaymentProcessing = serializer.NewError(41019, "实名认证费用已支付，认证正在准备中，请稍后重试", nil)
 	// 只有待支付的记录可以被用户主动取消。
 	ErrCancelNotAllowed = serializer.NewError(41020, "当前记录不处于待支付状态，无法取消", nil)
+	// 未支付的认证会话超过有效期：需要重新填写身份信息，而不是复用旧会话。
+	ErrSessionExpired = serializer.NewError(41021, "本次认证已超时，请重新填写身份信息后提交", nil)
 )
 
 // 支付订单状态，与 service/vas 中的 PaymentStatus* 常量保持一致。
@@ -126,6 +136,11 @@ type Config struct {
 	// LogRetentionDays controls how long operation logs are kept. Zero keeps
 	// them forever; positive values are enforced by the retention job.
 	LogRetentionDays int
+	// SessionTTLMinutes is how long an in-flight session stays valid in the
+	// user's browser; InProgressHTML is the customizable notice shown during
+	// that window, with {倒计时} replaced by the remaining time.
+	SessionTTLMinutes int
+	InProgressHTML    string
 }
 
 // VerificationView is the safe, masked representation exposed to users.
@@ -142,6 +157,13 @@ type VerificationView struct {
 	ExpiringSoon bool       `json:"expiring_soon,omitempty"`
 	FailReason   string     `json:"fail_reason,omitempty"`
 	CreatedAt    time.Time  `json:"created_at"`
+	// SessionExpiresAt is the moment the in-flight session stops being valid.
+	// It is only set for pending/processing records and drives the countdown
+	// shown on the user page.
+	SessionExpiresAt *time.Time `json:"session_expires_at,omitempty"`
+	// Paid reports whether the record is backed by a paid order, so the client
+	// knows a timed-out session can be resumed without charging again.
+	Paid bool `json:"paid,omitempty"`
 }
 
 // UserConfig is the payload rendered by the user-facing real-name page.
@@ -158,6 +180,10 @@ type UserConfig struct {
 	Price             int64                       `json:"price"`
 	PriceUnit         string                      `json:"price_unit"`
 	Providers         []realnamepkg.MethodInfo    `json:"providers"`
+	// InProgressHTML is the admin-customizable notice shown while a session is
+	// in flight; {倒计时} is replaced client-side.
+	InProgressHTML    string `json:"in_progress_html,omitempty"`
+	SessionTTLSeconds int    `json:"session_ttl_seconds,omitempty"`
 }
 
 // LoadConfig reads every real-name setting with built-in defaults.
@@ -171,6 +197,8 @@ func LoadConfig(ctx context.Context, dep dependency.Dep) *Config {
 		DefaultPriceUnit:      inventory.RealnamePriceUnitCredit,
 		SubmitIntervalSeconds: 10,
 		MaxInflight:           3,
+		SessionTTLMinutes:     30,
+		InProgressHTML:        DefaultInProgressHTML,
 	}
 	values, err := dep.SettingClient().Gets(ctx, realnameSettingKeys)
 	if err != nil {
@@ -201,6 +229,11 @@ func LoadConfig(ctx context.Context, dep dependency.Dep) *Config {
 	cfg.SubmitIntervalSeconds = atoi(values[SettingSubmitInterval], cfg.SubmitIntervalSeconds)
 	cfg.MaxInflight = atoi(values[SettingMaxInflight], cfg.MaxInflight)
 	cfg.LogRetentionDays = atoi(values[SettingLogRetention], 0)
+	cfg.SessionTTLMinutes = atoi(values[SettingSessionTTL], cfg.SessionTTLMinutes)
+	if cfg.SessionTTLMinutes <= 0 {
+		cfg.SessionTTLMinutes = 30
+	}
+	cfg.InProgressHTML = firstNonEmpty(values[SettingInProgressHTML], cfg.InProgressHTML)
 	return cfg
 }
 
@@ -331,6 +364,8 @@ func GetUserConfig(c *gin.Context) (*UserConfig, error) {
 		NewUserPrompt:     cfg.NewUserPrompt,
 		NewUserPromptText: cfg.NewUserPromptText,
 		Providers:         realnamepkg.Describe(),
+		InProgressHTML:    cfg.InProgressHTML,
+		SessionTTLSeconds: cfg.SessionTTLMinutes * 60,
 	}
 
 	if !cfg.Enabled {
@@ -373,7 +408,7 @@ func GetUserConfig(c *gin.Context) (*UserConfig, error) {
 		// the callback, but a failure there would otherwise leave the user
 		// verified yet still in the restricted group.
 		ApplyGroupUpgrade(ctx, dep, v)
-		resp.Verification = viewVerification(v, cfg.ExpiryNotifyDays)
+		resp.Verification = viewVerification(v, cfg.ExpiryNotifyDays, time.Duration(cfg.SessionTTLMinutes)*time.Minute)
 	}
 
 	return resp, nil
@@ -415,7 +450,7 @@ func GetStatus(c *gin.Context) (*VerificationView, error) {
 	if v == nil {
 		return nil, nil
 	}
-	return viewVerification(v, cfg.ExpiryNotifyDays), nil
+	return viewVerification(v, cfg.ExpiryNotifyDays, time.Duration(cfg.SessionTTLMinutes)*time.Minute), nil
 }
 
 // SubmitRequest is the user payload to start a verification.
@@ -425,6 +460,7 @@ type SubmitRequest struct {
 	IDCard         string `json:"idcard"`
 	H5Type         string `json:"h5_type"`
 	VerificationID int    `json:"verification_id,omitempty"`
+	ForceNew       bool   `json:"force_new,omitempty"`
 }
 
 // SubmitResponse is returned after a provider session was created.
@@ -497,11 +533,29 @@ func Submit(c *gin.Context, req *SubmitRequest) (*SubmitResponse, error) {
 		return nil, ErrInvalidMethod
 	}
 
+	// prepaidSession carries the "already paid" state from an earlier record into
+	// the new one, so a timeout, a rejection or an admin revoke never charges the
+	// user a second time.
+	prepaidSession := false
+	var prepaidFee int64
+	var prepaidOrderID int
+
 	// Reuse a record that is still in flight so that a cancelled payment or a
 	// failed resume never spawns a duplicate record or charges the user twice.
 	if latest, err := client.GetLatestVerification(ctx, u.ID); err == nil && latest != nil &&
-		latest.TemplateID == tpl.ID &&
-		(latest.Status == inventory.RealnameStatusPendingPayment || latest.Status == inventory.RealnameStatusPending) {
+		latest.TemplateID == tpl.ID {
+		prepaid, metaFee, metaOrder := prepaidMetaOf(latest.Extra)
+		if latest.OrderID > 0 || prepaid ||
+			(latest.Status != inventory.RealnameStatusPendingPayment && latest.Fee > 0) {
+			prepaidSession = true
+			prepaidFee, prepaidOrderID = latest.Fee, latest.OrderID
+			if metaFee > 0 {
+				prepaidFee = metaFee
+			}
+			if metaOrder > 0 {
+				prepaidOrderID = metaOrder
+			}
+		}
 		if latest.Status == inventory.RealnameStatusPendingPayment {
 			// 认证记录与支付订单可能不同步：订单已完成就自愈后继续认证，
 			// 订单仍在履约中则让前端等待，避免用户重复下单造成重复付款。
@@ -544,30 +598,37 @@ func Submit(c *gin.Context, req *SubmitRequest) (*SubmitResponse, error) {
 			}, nil
 		}
 
-		// A session that is still fresh may be open in another window; keep it
-		// instead of rewriting its provider token. Records that never obtained a
-		// provider session, or that are clearly abandoned, are restarted on the
-		// same row so attempts never pile up.
-		//
-		// A record that was verified for free keeps fee 0 on purpose. Once the free
-		// quota is spent (an admin "require re-verification" keeps verified_at, and
-		// that is what burns the quota), resuming such a row would let the user be
-		// verified again without paying, so it falls through to the paid flow below.
-		resumable := latest.Fee > 0 || tpl.Price <= 0 || remainingFree(ctx, client, u.ID, tpl) > 0
-		if resumable {
-			if latest.OrderID > 0 || latest.Token == "" || time.Since(latest.CreatedAt) > 30*time.Minute {
+		if latest.Status == inventory.RealnameStatusPending || latest.Status == inventory.RealnameStatusProcessing {
+			// The user may have closed the provider page. Within the session TTL
+			// the same row is reused and the provider issues a fresh QR code, so a
+			// closed window is never a reason to reject the user. Records that
+			// never obtained a provider session are restarted on the same row so
+			// attempts never pile up. A paid record is always resumable.
+			sessionTTL := time.Duration(cfg.SessionTTLMinutes) * time.Minute
+			expired := time.Since(latest.UpdatedAt) > sessionTTL
+			// A record that was verified for free keeps fee 0 on purpose. Once the
+			// free quota is spent (an admin "require re-verification" keeps
+			// verified_at, and that is what burns the quota), resuming such a row
+			// would let the user be verified again without paying, so it falls
+			// through to the paid flow below.
+			resumable := prepaidSession || latest.Fee > 0 || tpl.Price <= 0 || remainingFree(ctx, client, u.ID, tpl) > 0
+			if resumable && !expired && !req.ForceNew {
 				req.VerificationID = latest.ID
 				return resumePaidVerification(c, dep, client, cfg, u, req)
 			}
-			return nil, ErrInProgress
-		}
-		// The new attempt below creates its own record, so retire this one first:
-		// otherwise it keeps counting against the in-flight cap and a site with
-		// max_inflight = 1 would leave the user unable to submit at all.
-		latest.Status = inventory.RealnameStatusExpired
-		latest.FailReason = "免费认证次数已用完，需重新支付认证费用"
-		if err := client.UpdateVerification(ctx, latest); err != nil {
-			dep.Logger().Warning("Failed to retire exhausted realname record %d: %s", latest.ID, err)
+
+			// The new attempt below creates its own record, so retire this one
+			// first: otherwise it keeps counting against the in-flight cap and a
+			// site with max_inflight = 1 would leave the user unable to submit.
+			latest.Status = inventory.RealnameStatusExpired
+			if resumable {
+				latest.FailReason = "认证会话已超时"
+			} else {
+				latest.FailReason = "免费认证次数已用完，需重新支付认证费用"
+			}
+			if err := client.UpdateVerification(ctx, latest); err != nil {
+				dep.Logger().Warning("Failed to retire realname record %d: %s", latest.ID, err)
+			}
 		}
 	}
 
@@ -581,7 +642,7 @@ func Submit(c *gin.Context, req *SubmitRequest) (*SubmitResponse, error) {
 		return nil, ErrInvalidParam
 	}
 
-	free := remainingFree(ctx, client, u.ID, tpl) > 0
+	free := prepaidSession || remainingFree(ctx, client, u.ID, tpl) > 0
 	// charged records how much credit was taken up-front so that it can be
 	// refunded if the provider or the database fails afterwards.
 	var charged int64
@@ -691,6 +752,12 @@ func Submit(c *gin.Context, req *SubmitRequest) (*SubmitResponse, error) {
 	if !free {
 		verification.Fee = tpl.Price
 	}
+	if prepaidSession {
+		// Carry the "already paid" marker (with the original fee/order) into the
+		// new record so later attempts stay free and the admin list can show
+		// where the payment came from.
+		verification.Extra = prepaidExtraJSON(prepaidFee, prepaidOrderID)
+	}
 	if _, err := client.CreateVerification(ctx, verification); err != nil {
 		dep.Logger().Warning("Failed to create realname verification: %s", err)
 		refundCredit(ctx, dep, u.ID, charged, tpl.Name)
@@ -748,7 +815,7 @@ func Query(c *gin.Context, token string) (*VerificationView, error) {
 		ApplyGroupUpgrade(ctx, dep, v)
 	}
 
-	view := viewVerification(v, cfg.ExpiryNotifyDays)
+	view := viewVerification(v, cfg.ExpiryNotifyDays, time.Duration(cfg.SessionTTLMinutes)*time.Minute)
 	return view, nil
 }
 
@@ -986,12 +1053,17 @@ func collectParams(c *gin.Context) map[string]string {
 	return res
 }
 
-func viewVerification(v *inventory.RealnameVerification, notifyDays int) *VerificationView {
+func viewVerification(v *inventory.RealnameVerification, notifyDays int, sessionTTL time.Duration) *VerificationView {
 	if v == nil {
 		return nil
 	}
 	status := v.Status
 	expiringSoon := false
+	var sessionExpires *time.Time
+	if status == inventory.RealnameStatusPending || status == inventory.RealnameStatusProcessing {
+		expire := v.UpdatedAt.Add(sessionTTL)
+		sessionExpires = &expire
+	}
 	// A verified record whose validity window has passed is expired, even
 	// though the stored status still reads verified. Every read path goes
 	// through this helper, so the user page, the profile badge and the expiry
@@ -1026,6 +1098,10 @@ func viewVerification(v *inventory.RealnameVerification, notifyDays int) *Verifi
 		ExpiringSoon: expiringSoon,
 		FailReason:   v.FailReason,
 		CreatedAt:    v.CreatedAt,
+
+		SessionExpiresAt: sessionExpires,
+		Paid: v.OrderID > 0 || extraPrepaid(v.Extra) ||
+			(v.Status != inventory.RealnameStatusPendingPayment && v.Fee > 0),
 	}
 }
 
@@ -1208,6 +1284,39 @@ func atoiBool(s string) bool {
 	return strings.TrimSpace(s) == "1" || strings.EqualFold(strings.TrimSpace(s), "true")
 }
 
+// prepaidRecordMeta mirrors the JSON stored in realname_verifications.extra for
+// records that were paid for once and must stay free on every later retry.
+type prepaidRecordMeta struct {
+	Prepaid bool  `json:"prepaid"`
+	Fee     int64 `json:"fee,omitempty"`
+	OrderID int   `json:"order_id,omitempty"`
+}
+
+func prepaidMetaOf(raw string) (bool, int64, int) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return false, 0, 0
+	}
+	var parsed prepaidRecordMeta
+	if err := json.Unmarshal([]byte(raw), &parsed); err != nil {
+		return false, 0, 0
+	}
+	return parsed.Prepaid, parsed.Fee, parsed.OrderID
+}
+
+func extraPrepaid(raw string) bool {
+	prepaid, _, _ := prepaidMetaOf(raw)
+	return prepaid
+}
+
+func prepaidExtraJSON(fee int64, orderID int) string {
+	encoded, err := json.Marshal(prepaidRecordMeta{Prepaid: true, Fee: fee, OrderID: orderID})
+	if err != nil {
+		return `{"prepaid":true}`
+	}
+	return string(encoded)
+}
+
 // h5TypeOf resolves the H5 authority verification type configured on the
 // template. Templates default to 1 (quick verification).
 func h5TypeOf(tpl *inventory.RealnameTemplate, requested string) string {
@@ -1328,11 +1437,16 @@ func resumePaidVerification(c *gin.Context, dep dependency.Dep, client inventory
 			}
 		}
 	}
-	if v.Status != inventory.RealnameStatusPending {
+	if v.Status != inventory.RealnameStatusPending && v.Status != inventory.RealnameStatusProcessing {
 		if v.Status == inventory.RealnameStatusPendingPayment {
 			return nil, ErrPaymentRequired
 		}
 		return nil, ErrNotFound
+	}
+	// An unpaid session that ran out of time must be restarted from the form so
+	// the user can correct their identity; paid sessions always stay resumable.
+	if v.OrderID == 0 && !extraPrepaid(v.Extra) && time.Since(v.UpdatedAt) > time.Duration(cfg.SessionTTLMinutes)*time.Minute {
+		return nil, ErrSessionExpired
 	}
 
 	secret := dep.SettingProvider().SecretKey(ctx)

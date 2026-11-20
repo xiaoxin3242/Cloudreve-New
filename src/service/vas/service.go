@@ -22,6 +22,7 @@ import (
 	"github.com/cloudreve/Cloudreve/v4/inventory/types"
 	"github.com/cloudreve/Cloudreve/v4/pkg/email"
 	"github.com/cloudreve/Cloudreve/v4/pkg/hashid"
+	"github.com/cloudreve/Cloudreve/v4/pkg/logging"
 	"github.com/cloudreve/Cloudreve/v4/pkg/serializer"
 	"github.com/cloudreve/Cloudreve/v4/pkg/setting"
 	"github.com/cloudreve/Cloudreve/v4/service/audit"
@@ -1871,8 +1872,26 @@ func firstNonEmpty(values ...string) string {
 	return ""
 }
 
-func fulfillPayment(c context.Context, payment *inventory.Payment) error {
+func fulfillPayment(c context.Context, payment *inventory.Payment) (retErr error) {
 	dep := dependency.FromContext(c)
+	// Record the raw failure reason on both the audit trail and the server log.
+	// Release builds strip the raw error from API responses, so without this
+	// operators only ever see a generic "database operation failed" message.
+	defer func() {
+		if retErr == nil {
+			return
+		}
+		logging.FromContext(c).Warning(
+			"Failed to fulfill payment %d (product_type=%d, sku=%s): %s",
+			payment.ID, payment.ProductType, payment.PriceID, retErr)
+		audit.Record(c, audit.EventPaymentFulfillFail, &audit.LogEntry{
+			PaymentID: payment.ID,
+			SKU:       payment.PriceID,
+			Name:      payment.Name,
+			Failed:    true,
+			Error:     retErr.Error(),
+		})
+	}()
 
 	switch payment.ProductType {
 	case ProductTypeStorage:
@@ -2129,6 +2148,28 @@ func applyGroupProduct(c context.Context, userID, groupID, days int) error {
 		return serializer.NewError(serializer.CodeDBError, "Database driver is unavailable", nil)
 	}
 
+	// Reject SKUs that point at a group which no longer exists. The existing
+	// users.group_users foreign key would otherwise reject the UPDATE below
+	// with an opaque 1452 and hide the real cause (stale SKU configuration).
+	groupQuery, groupArgs := rebindQuery(drv.Dialect(),
+		`SELECT COUNT(*) FROM groups WHERE id = ? AND deleted_at IS NULL`, groupID)
+	groupRows := new(entsql.Rows)
+	if err := drv.Query(c, groupQuery, groupArgs, groupRows); err != nil {
+		return serializer.NewError(serializer.CodeDBError, "Failed to check target user group", err)
+	}
+	var groupCount int
+	if groupRows.Next() {
+		if err := groupRows.Scan(&groupCount); err != nil {
+			groupRows.Close()
+			return serializer.NewError(serializer.CodeDBError, "Failed to check target user group", err)
+		}
+	}
+	groupRows.Close()
+	if groupCount == 0 {
+		return serializer.NewError(serializer.CodeGroupNotFound,
+			fmt.Sprintf("Target user group %d does not exist or was deleted, please check the VAS group product configuration", groupID), nil)
+	}
+
 	now := time.Now()
 	query, args := rebindQuery(drv.Dialect(),
 		`SELECT group_users, group_expires FROM users WHERE id = ? LIMIT 1`, userID)
@@ -2173,7 +2214,8 @@ func applyGroupProduct(c context.Context, userID, groupID, days int) error {
 
 	var res sql.Result
 	if err := drv.Exec(c, query, args, &res); err != nil {
-		return serializer.NewError(serializer.CodeDBError, "Failed to apply group product", err)
+		return serializer.NewError(serializer.CodeDBError,
+			fmt.Sprintf("Failed to apply group product (user_id=%d, group_id=%d, days=%d)", userID, groupID, days), err)
 	}
 
 	return nil

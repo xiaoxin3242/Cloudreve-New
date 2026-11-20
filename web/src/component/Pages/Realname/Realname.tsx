@@ -70,6 +70,16 @@ const priceUnitKeys: Record<string, string> = {
   payment: "realname.pricePayment",
 };
 
+// formatCountdown renders the remaining session time as mm:ss (or hh:mm:ss).
+const formatCountdown = (ms: number): string => {
+  const total = Math.max(0, Math.ceil(ms / 1000));
+  const hours = Math.floor(total / 3600);
+  const minutes = Math.floor((total % 3600) / 60);
+  const seconds = total % 60;
+  const pad = (value: number) => String(value).padStart(2, "0");
+  return hours > 0 ? `${pad(hours)}:${pad(minutes)}:${pad(seconds)}` : `${pad(minutes)}:${pad(seconds)}`;
+};
+
 const Realname = () => {
   const dispatch = useAppDispatch();
   const { t } = useTranslation();
@@ -182,7 +192,7 @@ const Realname = () => {
     };
   }, [dispatch, token]);
 
-  const onSubmit = async () => {
+  const onSubmit = async (forceNew = false) => {
     setError("");
     if (!name.trim() || !idcard.trim()) {
       setError(t("realname.nameRequired"));
@@ -190,7 +200,14 @@ const Realname = () => {
     }
     setSubmitting(true);
     try {
-      const resp = await dispatch(submitRealname({ method, name: name.trim(), idcard: idcard.trim() }));
+      const resp = await dispatch(
+        submitRealname({
+          method,
+          name: name.trim(),
+          idcard: idcard.trim(),
+          force_new: forceNew || undefined,
+        }),
+      );
       if (resp?.require_payment && resp.verification_id) {
         setPaymentVerificationID(resp.verification_id);
         setPaymentOpen(true);
@@ -203,6 +220,7 @@ const Realname = () => {
       }
       if (resp?.url) {
         setAuthURL(resp.url);
+        refreshVerification();
         return;
       }
       setError(t("realname.noUrl"));
@@ -282,6 +300,89 @@ const Realname = () => {
     }
   };
 
+  const current = verification ?? config?.verification ?? null;
+  const sessionActive = current?.status === "pending" || current?.status === "processing";
+  const [nowTick, setNowTick] = useState(() => Date.now());
+
+  useEffect(() => {
+    if (!sessionActive) {
+      return;
+    }
+    const timer = window.setInterval(() => setNowTick(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [sessionActive]);
+
+  // The remaining validity of the in-flight session. The backend supplies an
+  // absolute deadline; the configured TTL is only a fallback for older records.
+  const sessionRemainingMs = useMemo(() => {
+    if (!sessionActive) {
+      return 0;
+    }
+    const explicit = current?.session_expires_at ? Date.parse(current.session_expires_at) : NaN;
+    const fallback = current?.created_at
+      ? Date.parse(current.created_at) + (config?.session_ttl_seconds ?? 0) * 1000
+      : NaN;
+    const deadline = Number.isFinite(explicit) ? explicit : fallback;
+    return Number.isFinite(deadline) ? Math.max(0, deadline - nowTick) : 0;
+  }, [sessionActive, current?.session_expires_at, current?.created_at, config?.session_ttl_seconds, nowTick]);
+
+  const sessionExpired = sessionActive && sessionRemainingMs <= 0;
+  const inProgress = sessionActive && !sessionExpired;
+  const paidSession = !!current?.paid;
+  const pendingPaymentSession = current?.status === "pending_payment";
+  // A timed-out session always falls back to the identity form so the user can
+  // correct their details; already-paid records are re-created without charging
+  // again. An unpaid application keeps its identity and offers "continue
+  // payment" instead, because retiring it could orphan an open payment order.
+  const showIdentityForm = !inProgress && !pendingPaymentSession;
+
+  // Reuse the in-flight record so the provider issues a fresh QR code without
+  // asking the user to type their name and ID card again.
+  const onResume = async () => {
+    if (!current?.id) {
+      return;
+    }
+    setError("");
+    setSubmitting(true);
+    try {
+      const resp = await dispatch(
+        submitRealname({
+          method: current.method || method,
+          name: "",
+          idcard: "",
+          verification_id: current.id,
+        }),
+      );
+      if (resp?.require_payment && resp.verification_id) {
+        setPaymentVerificationID(resp.verification_id);
+        setPaymentOpen(true);
+        return;
+      }
+      if (resp?.url) {
+        setAuthURL(resp.url);
+        // The provider call refreshed the record, so reload the deadline to
+        // restart the countdown.
+        refreshVerification();
+        return;
+      }
+      setError(t("realname.noUrl"));
+    } catch (e) {
+      setError(e instanceof Error && e.message ? e.message : t("realname.resumeFailed"));
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  // An unpaid application keeps its identity; reopening the payment dialog with
+  // the existing record is enough, no new record or charge is created here.
+  const onPayPending = () => {
+    if (!current?.id) {
+      return;
+    }
+    setPaymentVerificationID(current.id);
+    setPaymentOpen(true);
+  };
+
   if (loading) {
     return (
       <PageContainer>
@@ -326,8 +427,13 @@ const Realname = () => {
     );
   }
 
-  const current = verification ?? config?.verification ?? null;
   const verified = current?.status === "verified";
+  const countdownText = formatCountdown(sessionRemainingMs);
+  const inProgressNotice = (config?.in_progress_html || t("realname.inProgressFallback"))
+    .split("{倒计时}")
+    .join(countdownText)
+    .split("{countdown}")
+    .join(countdownText);
 
   return (
     <PageContainer>
@@ -464,7 +570,9 @@ const Realname = () => {
                 <Typography variant="body1" fontWeight={600}>
                   {config.template.price === 0
                     ? t("realname.free")
-                    : config.template.price_unit === "payment"
+                    : paidSession
+                      ? t("realname.paid")
+                      : config.template.price_unit === "payment"
                       ? formatPrice(
                           paymentSetting?.currency_mark ?? "¥",
                           config.template.price,
@@ -539,52 +647,80 @@ const Realname = () => {
               </Alert>
             )}
 
-            {/* 待支付时复用已有记录直接继续支付，避免重新填表后另开一单 */}
-            {!verified && config.template.enabled && current?.status !== "pending_payment" && (
+            {/* 待支付时复用已有记录直接继续支付，避免重新填表后另开一单；
+                有效期内也可以重新获取二维码，不必重填身份 */}
+            {!verified && config.template.enabled && (
               <>
                 <Divider sx={{ my: 2.5 }} />
                 <Stack spacing={2}>
-                  <Stack direction={{ xs: "column", sm: "row" }} spacing={2}>
-                    <TextField
-                      label={t("realname.name")}
-                      value={name}
-                      onChange={(e) => setName(e.target.value)}
-                      size="small"
-                      fullWidth
-                    />
-                    <TextField
-                      label={t("realname.idcard")}
-                      value={idcard}
-                      onChange={(e) => setIdcard(e.target.value)}
-                      size="small"
-                      fullWidth
-                    />
-                  </Stack>
-                  <TextField
-                    select
-                    label={t("realname.method")}
-                    value={method}
-                    onChange={(e) => setMethod(e.target.value)}
-                    size="small"
-                    fullWidth
-                  >
-                    {availableMethods.map((m) => (
-                      <MenuItem key={m} value={m}>
-                        {t(methodKeys[m] ?? m)}
-                      </MenuItem>
-                    ))}
-                  </TextField>
+                  {inProgress && (
+                    <Alert severity="warning" sx={{ "& a": { color: "inherit" } }}>
+                      <Box
+                        sx={{ overflowWrap: "break-word" }}
+                        dangerouslySetInnerHTML={{ __html: inProgressNotice }}
+                      />
+                    </Alert>
+                  )}
+                  {sessionExpired && (
+                    <Alert severity="warning">
+                      {paidSession ? t("realname.sessionTimeoutPaid") : t("realname.sessionTimeout")}
+                    </Alert>
+                  )}
+                  {showIdentityForm && (
+                    <>
+                      <Stack direction={{ xs: "column", sm: "row" }} spacing={2}>
+                        <TextField
+                          label={t("realname.name")}
+                          value={name}
+                          onChange={(e) => setName(e.target.value)}
+                          size="small"
+                          fullWidth
+                        />
+                        <TextField
+                          label={t("realname.idcard")}
+                          value={idcard}
+                          onChange={(e) => setIdcard(e.target.value)}
+                          size="small"
+                          fullWidth
+                        />
+                      </Stack>
+                      <TextField
+                        select
+                        label={t("realname.method")}
+                        value={method}
+                        onChange={(e) => setMethod(e.target.value)}
+                        size="small"
+                        fullWidth
+                      >
+                        {availableMethods.map((m) => (
+                          <MenuItem key={m} value={m}>
+                            {t(methodKeys[m] ?? m)}
+                          </MenuItem>
+                        ))}
+                      </TextField>
+                    </>
+                  )}
                   {error && <Alert severity="error">{error}</Alert>}
                   <Box>
                     <LoadingButton
                       variant="contained"
                       size="large"
                       loading={submitting}
-                      onClick={onSubmit}
-                      disabled={!method}
+                      onClick={
+                        pendingPaymentSession
+                          ? () => onPayPending()
+                          : showIdentityForm
+                            ? () => onSubmit(sessionActive)
+                            : () => onResume()
+                      }
+                      disabled={pendingPaymentSession ? !current?.id : showIdentityForm ? !method : !current?.id}
                       sx={{ minWidth: 168 }}
                     >
-                      {t("realname.start")}
+                      {pendingPaymentSession
+                        ? t("realname.continuePayment")
+                        : showIdentityForm
+                          ? t("realname.start")
+                          : t("realname.refreshQr")}
                     </LoadingButton>
                   </Box>
                   <Typography variant="caption" color="text.secondary">

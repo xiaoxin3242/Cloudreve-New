@@ -106,6 +106,11 @@ const EventRow = ({
         points: (content?.points_change ?? 0) > 0 ? `+${content?.points_change}` : `${content?.points_change ?? 0}`,
       });
       break;
+    case AuditLogType.payment_fulfill_failed:
+      summary = content?.error
+        ? t("event.fulfillFailed", { reason: content?.error ?? "" })
+        : t(`settings.event.${name}`, name);
+      break;
     case AuditLogType.storage_added:
       summary = t("event.storageAdded", {
         size: sizeToString(content?.storage_size ?? 0),

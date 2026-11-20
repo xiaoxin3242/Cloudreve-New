@@ -59,6 +59,14 @@ func AdminGetSettings(c *gin.Context) (*AdminSettings, error) {
 	if strings.TrimSpace(resp.Values[SettingLogRetention]) == "" {
 		resp.Values[SettingLogRetention] = "0"
 	}
+	// Surface the built-in defaults so the settings form is not blank before the
+	// first save.
+	if strings.TrimSpace(resp.Values[SettingSessionTTL]) == "" {
+		resp.Values[SettingSessionTTL] = "30"
+	}
+	if strings.TrimSpace(resp.Values[SettingInProgressHTML]) == "" {
+		resp.Values[SettingInProgressHTML] = DefaultInProgressHTML
+	}
 	return resp, nil
 }
 
@@ -383,6 +391,12 @@ type AdminVerificationItem struct {
 	// reports whether the user still holds a valid verification, which may be an
 	// older record than the one shown in this row.
 	HasValidVerification bool `json:"has_valid_verification,omitempty"`
+	// Paid/Renewal expose the payment state of the record to the admin list.
+	// A renewal keeps the original fee and order id in its extra marker.
+	Paid        bool  `json:"paid,omitempty"`
+	PaidFee     int64 `json:"paid_fee,omitempty"`
+	PaidOrderID int   `json:"paid_order_id,omitempty"`
+	Renewal     bool  `json:"renewal,omitempty"`
 }
 
 // AdminListVerifications returns filtered verification records.
@@ -424,11 +438,24 @@ func AdminListVerifications(c *gin.Context) (*AdminVerificationList, error) {
 	enriched := make([]*AdminVerificationItem, 0, len(items))
 	userNames, userEmails := lookupVerificationUsers(c, dep, items)
 	for _, item := range items {
+		paid, paidFee, paidOrderID := prepaidMetaOf(item.Extra)
+		renewal := paid
+		if !renewal {
+			if item.OrderID > 0 {
+				paid, paidFee, paidOrderID = true, item.Fee, item.OrderID
+			} else if item.Status != inventory.RealnameStatusPendingPayment && item.Fee > 0 {
+				paid, paidFee = true, item.Fee
+			}
+		}
 		enriched = append(enriched, &AdminVerificationItem{
 			RealnameVerification: item,
 			TemplateName:         tplNames[item.TemplateID],
 			UserName:             userNames[item.UserID],
 			UserEmail:            userEmails[item.UserID],
+			Paid:                 paid,
+			PaidFee:              paidFee,
+			PaidOrderID:          paidOrderID,
+			Renewal:              renewal,
 		})
 	}
 
@@ -713,8 +740,14 @@ func AdminBatch(c *gin.Context, req *AdminBatchRequest) error {
 	if len(req.IDs) == 0 && len(req.UserIDs) == 0 {
 		return ErrInvalidParam
 	}
+	switch req.Action {
+	case "verified", "rejected", "revoked", "reset":
+	default:
+		return ErrInvalidParam
+	}
 
 	operator := inventory.UserIDFromContext(ctx)
+	failed := 0
 
 	// Users whose group may need to be reverted. The revert runs only after every
 	// record of the batch is applied: a user can own several records, and the one
@@ -799,6 +832,13 @@ func AdminBatch(c *gin.Context, req *AdminBatchRequest) error {
 					}
 				}
 			}
+			// A renewal keeps the original payment in its extra marker (or fee)
+			// even though it has no order id of its own. Unpaid applications are
+			// excluded so this fallback cannot approve a pending payment.
+			if !paid && v.OrderID == 0 && v.Status != inventory.RealnameStatusPendingPayment &&
+				(v.Fee > 0 || extraPrepaid(v.Extra)) {
+				paid = true
+			}
 			if !paid {
 				return serializer.NewError(serializer.CodeParamErr,
 					fmt.Sprintf("用户 %d 没有已支付的实名订单，不能按订单通过", v.UserID), nil)
@@ -820,90 +860,46 @@ func AdminBatch(c *gin.Context, req *AdminBatchRequest) error {
 				return serializer.NewError(serializer.CodeParamErr,
 					fmt.Sprintf("用户 %d 的实名认证尚未支付，不能直接标记为已认证", v.UserID), nil)
 			}
-			// Rejecting an unpaid record is meaningless (nothing was ever submitted)
-			// and used to fall through to `continue`, i.e. a silent no-op. Say so
-			// explicitly and point at the action that does void it.
-			if req.Action == "rejected" {
-				return serializer.NewError(serializer.CodeParamErr,
-					fmt.Sprintf("用户 %d 的实名认证尚未支付，无法标记为未通过；如需作废请使用「撤销」", v.UserID), nil)
-			}
-			// Revoking an unpaid record is the natural way to void an abandoned
-			// order. Without this the action fell through to `continue` and silently
-			// did nothing. A record whose order already completed must never be
-			// voided here: the user paid for it and the payment can no longer be
-			// refunded from this screen.
-			if req.Action == "revoked" {
-				if v.OrderID > 0 {
-					p, err := dep.VASClient().GetPaymentByID(ctx, v.OrderID)
-					if err != nil {
-						return ErrInternal.WithError(err)
-					}
-					if p != nil {
-						switch p.Status {
-						case paymentStatusPaid, paymentStatusFulfilling, paymentStatusFulfilled, paymentStatusFulfillFailed:
-							// fulfill_failed means the money was already taken; voiding the
-							// record now would make the later fulfilment retry skip it and
-							// lose the payment. Retry the order from the payment list.
-							return serializer.NewError(serializer.CodeParamErr,
-								fmt.Sprintf("用户 %d 的实名认证费用已支付（或支付后履约失败），不能直接作废，请先在订单列表重试履约", v.UserID), nil)
-						case paymentStatusCreated:
-							// Close the still-open order as well: otherwise a stale page
-							// could still pay it, and fulfilment would find a voided record
-							// and skip it, leaving the user charged for nothing.
-							if err := dep.VASClient().UpdatePaymentStatus(ctx, p.ID, paymentStatusCanceled); err != nil {
-								return ErrInternal.WithError(err)
-							}
+			// An unpaid application has no verification data: every other action
+			// (reset/rejected/revoked) voids it so the user can submit again. A
+			// still-open order must be closed with it: otherwise a stale page
+			// could still pay it and fulfilment would find a voided record and
+			// skip it, leaving the user charged for nothing. A paid order must
+			// never be voided here — money has already changed hands.
+			if v.OrderID > 0 {
+				p, err := dep.VASClient().GetPaymentByID(ctx, v.OrderID)
+				if err != nil {
+					return ErrInternal.WithError(err)
+				}
+				if p != nil {
+					switch p.Status {
+					case paymentStatusPaid, paymentStatusFulfilling, paymentStatusFulfilled, paymentStatusFulfillFailed:
+						// fulfill_failed means the money was already taken; voiding the
+						// record now would make the later fulfilment retry skip it and
+						// lose the payment. Retry the order from the payment list.
+						return serializer.NewError(serializer.CodeParamErr,
+							fmt.Sprintf("用户 %d 的实名认证费用已支付（或支付后履约失败），不能作废；请先在订单列表重试履约", v.UserID), nil)
+					case paymentStatusCreated:
+						if err := dep.VASClient().UpdatePaymentStatus(ctx, p.ID, paymentStatusCanceled); err != nil {
+							return ErrInternal.WithError(err)
 						}
 					}
 				}
-				v.Status = inventory.RealnameStatusRevoked
-				v.FailReason = req.Reason
-				if v.FailReason == "" {
-					v.FailReason = "未支付申请已被管理员作废"
-				}
-				if err := client.UpdateVerification(ctx, v); err == nil {
-					_ = client.AddLog(ctx, v.ID, v.UserID, operator, "admin_revoked", req.Reason)
-					clearUpgradeMarker(dep, v.ID)
-					affectedUsers[v.UserID] = struct{}{}
-				}
-				continue
 			}
-			// Resetting an unpaid record cannot restart it (no identity data has
-			// been collected yet), so it is retired: the user may submit a new one.
-			// The upgrade marker must be cleared as well, otherwise a re-verification
-			// would never upgrade the user (the record row is reused by the next
-			// attempt and the marker lives for ten years).
-			if req.Action == "reset" {
-				// The record is about to be retired, so a still-open order must be
-				// closed with it. Otherwise the buyer's stale QR/cashier link stays
-				// payable and a late payment would be taken without granting anything:
-				// fulfilment only restores a record that is still pending_payment or
-				// expired, and skips this now-revoked one. A paid order must never be
-				// voided here — money has already changed hands.
-				if v.OrderID > 0 {
-					p, err := dep.VASClient().GetPaymentByID(ctx, v.OrderID)
-					if err != nil {
-						return ErrInternal.WithError(err)
-					}
-					if p != nil {
-						switch p.Status {
-						case paymentStatusPaid, paymentStatusFulfilling, paymentStatusFulfilled, paymentStatusFulfillFailed:
-							return serializer.NewError(serializer.CodeParamErr,
-								fmt.Sprintf("用户 %d 的实名认证费用已支付（或支付后履约失败），不能作废；请先在订单列表重试履约", v.UserID), nil)
-						case paymentStatusCreated:
-							if err := dep.VASClient().UpdatePaymentStatus(ctx, p.ID, paymentStatusCanceled); err != nil {
-								return ErrInternal.WithError(err)
-							}
-						}
-					}
-				}
-				v.Status = inventory.RealnameStatusRevoked
-				v.FailReason = "未支付申请已作废"
-				if err := client.UpdateVerification(ctx, v); err == nil {
-					_ = client.AddLog(ctx, v.ID, v.UserID, operator, "admin_reset", req.Reason)
-					clearUpgradeMarker(dep, v.ID)
-					affectedUsers[v.UserID] = struct{}{}
-				}
+			v.Status = inventory.RealnameStatusRevoked
+			v.FailReason = firstNonEmpty(req.Reason, "未支付申请已作废")
+			// Nothing was charged for an unpaid application: clearing the fee
+			// keeps the admin list (and the user view) from reporting the
+			// retired record as paid.
+			v.Fee = 0
+			if err := client.UpdateVerification(ctx, v); err != nil {
+				dep.Logger().Warning(
+					"Failed to retire unpaid realname verification %d: %s", v.ID, err)
+				failed++
+			} else {
+				_ = client.AddLog(ctx, v.ID, v.UserID, operator, "admin_"+req.Action, req.Reason)
+				clearUpgradeMarker(dep, v.ID)
+				affectedUsers[v.UserID] = struct{}{}
 			}
 			continue
 		}
@@ -952,6 +948,9 @@ func AdminBatch(c *gin.Context, req *AdminBatchRequest) error {
 		}
 
 		if err := client.UpdateVerification(ctx, v); err != nil {
+			dep.Logger().Warning(
+				"Failed to update realname verification %d (action %s): %s", v.ID, req.Action, err)
+			failed++
 			continue
 		}
 		_ = client.AddLog(ctx, v.ID, v.UserID, operator, "admin_"+req.Action, req.Reason)
@@ -979,6 +978,10 @@ func AdminBatch(c *gin.Context, req *AdminBatchRequest) error {
 		if !reconcileGroupUpgrades(ctx, dep, userID, operator) {
 			dep.Logger().Warning("Failed to fully revert group upgrades for user %d after a real-name action", userID)
 		}
+	}
+	if failed > 0 {
+		return serializer.NewError(serializer.CodeDBError,
+			fmt.Sprintf("%d 条实名认证记录更新失败，请查看服务端日志", failed), nil)
 	}
 	return nil
 }

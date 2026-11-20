@@ -96,7 +96,10 @@ func ApplyGroupUpgrade(ctx context.Context, dep dependency.Dep, v *inventory.Rea
 		markDone()
 		return
 	}
-	if current.Settings.RealnameUpgradePaidOnly && v.Fee <= 0 {
+	if current.Settings.RealnameUpgradePaidOnly && v.Fee <= 0 && v.OrderID <= 0 && !extraPrepaid(v.Extra) {
+		// A prepaid record created after a timeout, rejection or revoke has fee 0
+		// and no order id, but the user already paid for this verification, so it
+		// must still upgrade the group.
 		markDone()
 		return
 	}

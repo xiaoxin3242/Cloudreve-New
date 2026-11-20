@@ -21,18 +21,17 @@ export interface RealnameAuthDialogProps {
   url?: string;
   onClose: () => void;
   onCompleted?: (verification: RealnameVerification) => void;
+  /** Validity of the current session; the poll budget follows it. */
+  ttlSeconds?: number;
 }
 
 const pollInterval = 3000;
-// ~10 minutes; the provider session is far shorter than that, but leaving the
-// dialog open must not poll forever.
-const maxAttempts = 200;
 
 // RealnameAuthDialog keeps the user on the site: the provider page is offered
 // as a QR code for phones and as an explicit "open in new window" action, while
 // the status endpoint is polled in the background. Closing the dialog is safe —
 // the provider still notifies the server, and the page refreshes on next visit.
-const RealnameAuthDialog = ({ open, url, onClose, onCompleted }: RealnameAuthDialogProps) => {
+const RealnameAuthDialog = ({ open, url, onClose, onCompleted, ttlSeconds }: RealnameAuthDialogProps) => {
   const { t } = useTranslation();
   const dispatch = useAppDispatch();
   const theme = useTheme();
@@ -42,6 +41,10 @@ const RealnameAuthDialog = ({ open, url, onClose, onCompleted }: RealnameAuthDia
   const [waiting, setWaiting] = useState(false);
   const timer = useRef<ReturnType<typeof setInterval>>();
   const attempts = useRef(0);
+  // Keep polling for the configured lifetime of the session (plus a small
+  // margin), so the dialog does not report a timeout while the page countdown
+  // is still running.
+  const maxAttempts = Math.max(20, Math.ceil((ttlSeconds || 1800) / (pollInterval / 1000)) + 5);
   // The parent recreates these callbacks on every render; keeping them in refs
   // avoids restarting the poll (and resetting the attempt budget) each time.
   const completedRef = useRef(onCompleted);
@@ -50,6 +53,12 @@ const RealnameAuthDialog = ({ open, url, onClose, onCompleted }: RealnameAuthDia
     completedRef.current = onCompleted;
     closeRef.current = onClose;
   });
+
+  // A newly issued QR code restarts the session, so its poll budget must reset
+  // even though the dialog stays open.
+  useEffect(() => {
+    attempts.current = 0;
+  }, [url]);
 
   useEffect(() => {
     if (!open) {
@@ -63,6 +72,7 @@ const RealnameAuthDialog = ({ open, url, onClose, onCompleted }: RealnameAuthDia
       return;
     }
 
+    attempts.current = 0;
     setWaiting(true);
     const poll = async () => {
       attempts.current += 1;

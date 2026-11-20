@@ -455,6 +455,17 @@ func nullIfEmpty(s string) any {
 	return s
 }
 
+// jsonOrNull stores empty or malformed JSON as NULL. The extra column is a JSON
+// type on MySQL/Postgres, which rejects an empty string with "Invalid JSON
+// text" and fails the whole insert/update instead of tolerating it.
+func jsonOrNull(s string) any {
+	s = strings.TrimSpace(s)
+	if s == "" || !json.Valid([]byte(s)) {
+		return nil
+	}
+	return s
+}
+
 func (c *realnameClient) CreateVerification(ctx context.Context, v *RealnameVerification) (*RealnameVerification, error) {
 	now := time.Now()
 	id, err := c.insertReturningID(ctx, `INSERT INTO realname_verifications
@@ -463,7 +474,7 @@ id_card_enc, id_card_mask, id_card_valid_to, token, provider_ref, order_id, fee,
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		now, now, v.UserID, v.TemplateID, v.Provider, v.Method, v.Status, v.RealNameEnc, v.RealNameMask,
 		v.IDCardEnc, v.IDCardMask, v.IDCardValidTo, nullIfEmpty(v.Token), v.ProviderRef, v.OrderID, v.Fee,
-		v.VerifiedAt, v.ExpiresAt, v.FailReason, nullIfEmpty(v.Extra))
+		v.VerifiedAt, v.ExpiresAt, v.FailReason, jsonOrNull(v.Extra))
 	if err != nil {
 		return nil, fmt.Errorf("failed to create realname verification: %w", err)
 	}
@@ -481,7 +492,7 @@ token = ?, provider_ref = ?, order_id = ?, fee = ?, verified_at = ?, expires_at 
 WHERE id = ? AND deleted_at IS NULL`,
 		time.Now(), v.Provider, v.Method, v.Status, v.RealNameEnc, v.RealNameMask, v.IDCardEnc, v.IDCardMask,
 		v.IDCardValidTo, nullIfEmpty(v.Token), v.ProviderRef, v.OrderID, v.Fee, v.VerifiedAt, v.ExpiresAt, v.FailReason,
-		nullIfEmpty(v.Extra), v.ID)
+		jsonOrNull(v.Extra), v.ID)
 
 	var res sql.Result
 	if err := c.client.Driver().Exec(ctx, query, args, &res); err != nil {
@@ -495,7 +506,7 @@ func (c *realnameClient) UpdateVerificationExtra(ctx context.Context, id int, ex
 		return nil
 	}
 	query, args := c.rebind(`UPDATE realname_verifications SET updated_at = ?, extra = ?
-WHERE id = ? AND deleted_at IS NULL`, time.Now(), nullIfEmpty(extra), id)
+WHERE id = ? AND deleted_at IS NULL`, time.Now(), jsonOrNull(extra), id)
 
 	var res sql.Result
 	if err := c.client.Driver().Exec(ctx, query, args, &res); err != nil {
