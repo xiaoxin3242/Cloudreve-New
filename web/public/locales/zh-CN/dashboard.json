@@ -82,7 +82,9 @@
     "clearHint": "清理会永久删除记录，无法恢复。",
     "clearAll": "清空全部",
     "clearBefore": "清理 {{days}} 天前",
-    "confirmClear": "确认清理"
+    "confirmClear": "确认清理",
+    "rowsPerPage": "每页条数",
+    "displayedRows": "{{from}}–{{to}} / 共 {{count}} 条"
   },
   "oauth": {
     "oauthClients": "OAuth 应用",

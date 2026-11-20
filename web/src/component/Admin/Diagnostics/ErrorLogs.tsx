@@ -377,6 +377,8 @@ const ErrorLogs = () => {
                   setPage(0);
                   setPageSize(Number(e.target.value));
                 }}
+                labelRowsPerPage={t("diagnostics.rowsPerPage")}
+                labelDisplayedRows={({ from, to, count }) => t("diagnostics.displayedRows", { from, to, count })}
                 sx={{ ".MuiTablePagination-toolbar": { minHeight: 48, pl: 2 } }}
               />
             </Box>

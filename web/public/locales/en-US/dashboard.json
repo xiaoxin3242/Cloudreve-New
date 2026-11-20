@@ -82,7 +82,9 @@
     "clearHint": "Clearing permanently deletes the records and cannot be undone.",
     "clearAll": "Delete everything",
     "clearBefore": "Delete older than {{days}} day(s)",
-    "confirmClear": "Confirm"
+    "confirmClear": "Confirm",
+    "rowsPerPage": "Rows per page",
+    "displayedRows": "{{from}}–{{to}} of {{count}}"
   },
   "oauth": {
     "oauthClients": "OAuth Apps",
