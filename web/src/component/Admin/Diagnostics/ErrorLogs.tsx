@@ -4,6 +4,7 @@ import {
   Button,
   Chip,
   CircularProgress,
+  Container,
   Dialog,
   DialogActions,
   DialogContent,
@@ -144,161 +145,163 @@ const ErrorLogs = () => {
 
   return (
     <PageContainer>
-      <PageHeader title={t("diagnostics.title")} />
-      <Stack spacing={2}>
-        <Alert severity="info">{t("diagnostics.hint")}</Alert>
+      <Container maxWidth="xl">
+        <PageHeader title={t("diagnostics.title")} />
+        <Stack spacing={2}>
+          <Alert severity="info">{t("diagnostics.hint")}</Alert>
 
-        <Stack direction="row" spacing={2} alignItems="center" flexWrap="wrap">
-          <TextField
-            size="small"
-            label={t("diagnostics.code")}
-            value={filters.code}
-            onChange={(e) => setFilters((prev) => ({ ...prev, code: e.target.value }))}
-            sx={{ width: 140 }}
-          />
-          <TextField
-            select
-            size="small"
-            label={t("diagnostics.level")}
-            value={filters.level}
-            onChange={(e) => setFilters((prev) => ({ ...prev, level: e.target.value }))}
-            sx={{ width: 150 }}
-          >
-            <MenuItem value="">{t("diagnostics.allLevels")}</MenuItem>
-            <MenuItem value="error">{t("diagnostics.levelError")}</MenuItem>
-            <MenuItem value="warning">{t("diagnostics.levelWarning")}</MenuItem>
-            <MenuItem value="panic">{t("diagnostics.levelPanic")}</MenuItem>
-          </TextField>
-          <TextField
-            size="small"
-            label={t("diagnostics.keyword")}
-            value={filters.keyword}
-            onChange={(e) => setFilters((prev) => ({ ...prev, keyword: e.target.value }))}
-            sx={{ minWidth: 240 }}
-          />
-          <TextField
-            select
-            size="small"
-            label={t("diagnostics.days")}
-            value={String(filters.days)}
-            onChange={(e) => setFilters((prev) => ({ ...prev, days: Number(e.target.value) }))}
-            sx={{ width: 160 }}
-          >
-            {dayOptions.map((d) => (
-              <MenuItem key={d} value={String(d)}>
-                {d === 0 ? t("diagnostics.allDays") : t("diagnostics.lastDays", { days: d })}
-              </MenuItem>
-            ))}
-          </TextField>
-          <Button variant="contained" onClick={applyFilters}>
-            {t("diagnostics.apply")}
-          </Button>
-          <Button onClick={resetFilters}>{t("diagnostics.reset")}</Button>
-          <Box sx={{ flexGrow: 1 }} />
-          <Tooltip title={t("diagnostics.refresh")}>
-            <IconButton onClick={load}>
-              <Refresh />
-            </IconButton>
-          </Tooltip>
-          <Button color="error" variant="outlined" onClick={() => setClearOpen(true)}>
-            {t("diagnostics.clear")}
-          </Button>
-        </Stack>
+          <Stack direction="row" spacing={2} alignItems="center" flexWrap="wrap">
+            <TextField
+              size="small"
+              label={t("diagnostics.code")}
+              value={filters.code}
+              onChange={(e) => setFilters((prev) => ({ ...prev, code: e.target.value }))}
+              sx={{ width: 140 }}
+            />
+            <TextField
+              select
+              size="small"
+              label={t("diagnostics.level")}
+              value={filters.level}
+              onChange={(e) => setFilters((prev) => ({ ...prev, level: e.target.value }))}
+              sx={{ width: 150 }}
+            >
+              <MenuItem value="">{t("diagnostics.allLevels")}</MenuItem>
+              <MenuItem value="error">{t("diagnostics.levelError")}</MenuItem>
+              <MenuItem value="warning">{t("diagnostics.levelWarning")}</MenuItem>
+              <MenuItem value="panic">{t("diagnostics.levelPanic")}</MenuItem>
+            </TextField>
+            <TextField
+              size="small"
+              label={t("diagnostics.keyword")}
+              value={filters.keyword}
+              onChange={(e) => setFilters((prev) => ({ ...prev, keyword: e.target.value }))}
+              sx={{ minWidth: 240 }}
+            />
+            <TextField
+              select
+              size="small"
+              label={t("diagnostics.days")}
+              value={String(filters.days)}
+              onChange={(e) => setFilters((prev) => ({ ...prev, days: Number(e.target.value) }))}
+              sx={{ width: 160 }}
+            >
+              {dayOptions.map((d) => (
+                <MenuItem key={d} value={String(d)}>
+                  {d === 0 ? t("diagnostics.allDays") : t("diagnostics.lastDays", { days: d })}
+                </MenuItem>
+              ))}
+            </TextField>
+            <Button variant="contained" onClick={applyFilters}>
+              {t("diagnostics.apply")}
+            </Button>
+            <Button onClick={resetFilters}>{t("diagnostics.reset")}</Button>
+            <Box sx={{ flexGrow: 1 }} />
+            <Tooltip title={t("diagnostics.refresh")}>
+              <IconButton onClick={load}>
+                <Refresh />
+              </IconButton>
+            </Tooltip>
+            <Button color="error" variant="outlined" onClick={() => setClearOpen(true)}>
+              {t("diagnostics.clear")}
+            </Button>
+          </Stack>
 
-        {error && <Alert severity="error">{error}</Alert>}
+          {error && <Alert severity="error">{error}</Alert>}
 
-        <TableContainer sx={{ border: 1, borderColor: "divider", borderRadius: 2 }}>
-          <Table size="small">
-            <TableHead>
-              <TableRow>
-                <TableCell width={170}>{t("diagnostics.time")}</TableCell>
-                <TableCell width={90}>{t("diagnostics.level")}</TableCell>
-                <TableCell width={110}>{t("diagnostics.code")}</TableCell>
-                <TableCell>{t("diagnostics.message")}</TableCell>
-                <TableCell width={260}>{t("diagnostics.path")}</TableCell>
-                <TableCell width={90}>{t("diagnostics.user")}</TableCell>
-                <TableCell width={90} align="right">
-                  {t("diagnostics.actions")}
-                </TableCell>
-              </TableRow>
-            </TableHead>
-            <TableBody>
-              {loading ? (
+          <TableContainer sx={{ border: 1, borderColor: "divider", borderRadius: 2 }}>
+            <Table size="small">
+              <TableHead>
                 <TableRow>
-                  <TableCell colSpan={7} align="center" sx={{ py: 6 }}>
-                    <CircularProgress size={24} />
+                  <TableCell width={170}>{t("diagnostics.time")}</TableCell>
+                  <TableCell width={90}>{t("diagnostics.level")}</TableCell>
+                  <TableCell width={110}>{t("diagnostics.code")}</TableCell>
+                  <TableCell>{t("diagnostics.message")}</TableCell>
+                  <TableCell width={260}>{t("diagnostics.path")}</TableCell>
+                  <TableCell width={90}>{t("diagnostics.user")}</TableCell>
+                  <TableCell width={90} align="right">
+                    {t("diagnostics.actions")}
                   </TableCell>
                 </TableRow>
-              ) : items.length === 0 ? (
-                <TableRow>
-                  <TableCell colSpan={7} align="center" sx={{ py: 6 }}>
-                    <Typography variant="body2" color="text.secondary">
-                      {t("diagnostics.empty")}
-                    </Typography>
-                  </TableCell>
-                </TableRow>
-              ) : (
-                items.map((item) => (
-                  <TableRow key={item.id} hover sx={{ cursor: "pointer" }} onClick={() => openDetail(item)}>
-                    <TableCell>
-                      <Typography variant="inherit" noWrap>
-                        {new Date(item.created_at).toLocaleString()}
-                      </Typography>
-                    </TableCell>
-                    <TableCell>
-                      <Chip
-                        size="small"
-                        color={item.level === "warning" ? "warning" : "error"}
-                        label={t(
-                          item.level === "warning"
-                            ? "diagnostics.levelWarning"
-                            : item.level === "panic"
-                              ? "diagnostics.levelPanic"
-                              : "diagnostics.levelError",
-                        )}
-                      />
-                    </TableCell>
-                    <TableCell>
-                      <Chip size="small" variant="outlined" label={item.code} />
-                    </TableCell>
-                    <TableCell>
-                      <Typography variant="inherit" noWrap title={item.message}>
-                        {item.message || "-"}
-                      </Typography>
-                    </TableCell>
-                    <TableCell>
-                      <Typography variant="inherit" noWrap title={`${item.method ?? ""} ${item.path ?? ""}`}>
-                        {`${item.method ?? ""} ${item.path ?? ""}`.trim() || "-"}
-                      </Typography>
-                    </TableCell>
-                    <TableCell>{item.user_id || "-"}</TableCell>
-                    <TableCell align="right" onClick={(e) => e.stopPropagation()}>
-                      <Tooltip title={t("diagnostics.delete")}>
-                        <IconButton size="small" onClick={() => removeOne(item.id)}>
-                          <DeleteOutline fontSize="small" />
-                        </IconButton>
-                      </Tooltip>
+              </TableHead>
+              <TableBody>
+                {loading ? (
+                  <TableRow>
+                    <TableCell colSpan={7} align="center" sx={{ py: 6 }}>
+                      <CircularProgress size={24} />
                     </TableCell>
                   </TableRow>
-                ))
-              )}
-            </TableBody>
-          </Table>
-        </TableContainer>
+                ) : items.length === 0 ? (
+                  <TableRow>
+                    <TableCell colSpan={7} align="center" sx={{ py: 6 }}>
+                      <Typography variant="body2" color="text.secondary">
+                        {t("diagnostics.empty")}
+                      </Typography>
+                    </TableCell>
+                  </TableRow>
+                ) : (
+                  items.map((item) => (
+                    <TableRow key={item.id} hover sx={{ cursor: "pointer" }} onClick={() => openDetail(item)}>
+                      <TableCell>
+                        <Typography variant="inherit" noWrap>
+                          {new Date(item.created_at).toLocaleString()}
+                        </Typography>
+                      </TableCell>
+                      <TableCell>
+                        <Chip
+                          size="small"
+                          color={item.level === "warning" ? "warning" : "error"}
+                          label={t(
+                            item.level === "warning"
+                              ? "diagnostics.levelWarning"
+                              : item.level === "panic"
+                                ? "diagnostics.levelPanic"
+                                : "diagnostics.levelError",
+                          )}
+                        />
+                      </TableCell>
+                      <TableCell>
+                        <Chip size="small" variant="outlined" label={item.code} />
+                      </TableCell>
+                      <TableCell>
+                        <Typography variant="inherit" noWrap title={item.message}>
+                          {item.message || "-"}
+                        </Typography>
+                      </TableCell>
+                      <TableCell>
+                        <Typography variant="inherit" noWrap title={`${item.method ?? ""} ${item.path ?? ""}`}>
+                          {`${item.method ?? ""} ${item.path ?? ""}`.trim() || "-"}
+                        </Typography>
+                      </TableCell>
+                      <TableCell>{item.user_id || "-"}</TableCell>
+                      <TableCell align="right" onClick={(e) => e.stopPropagation()}>
+                        <Tooltip title={t("diagnostics.delete")}>
+                          <IconButton size="small" onClick={() => removeOne(item.id)}>
+                            <DeleteOutline fontSize="small" />
+                          </IconButton>
+                        </Tooltip>
+                      </TableCell>
+                    </TableRow>
+                  ))
+                )}
+              </TableBody>
+            </Table>
+          </TableContainer>
 
-        <TablePagination
-          component="div"
-          count={total}
-          page={page}
-          rowsPerPage={pageSize}
-          rowsPerPageOptions={[20, 50, 100]}
-          onPageChange={(_, value) => setPage(value)}
-          onRowsPerPageChange={(e) => {
-            setPage(0);
-            setPageSize(Number(e.target.value));
-          }}
-        />
-      </Stack>
+          <TablePagination
+            component="div"
+            count={total}
+            page={page}
+            rowsPerPage={pageSize}
+            rowsPerPageOptions={[20, 50, 100]}
+            onPageChange={(_, value) => setPage(value)}
+            onRowsPerPageChange={(e) => {
+              setPage(0);
+              setPageSize(Number(e.target.value));
+            }}
+          />
+        </Stack>
+      </Container>
 
       <Dialog open={!!detail || detailLoading} onClose={() => setDetail(null)} fullWidth maxWidth="md">
         <DialogTitle>{t("diagnostics.detailTitle")}</DialogTitle>
