@@ -172,7 +172,8 @@ func EnsureNotFoundHitsSchema(ctx context.Context, dep dependency.Dep, l logging
 				"`hits` bigint NOT NULL DEFAULT 0," +
 				"`first_seen` datetime NOT NULL," +
 				"`last_seen` datetime NOT NULL," +
-				"PRIMARY KEY (`path`)" +
+				"PRIMARY KEY (`path`)," +
+				"KEY `not_found_hits_last_seen` (`last_seen`)" +
 				") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin ROW_FORMAT=DYNAMIC",
 		}
 	case dialect.Postgres:
@@ -183,6 +184,7 @@ func EnsureNotFoundHitsSchema(ctx context.Context, dep dependency.Dep, l logging
   "first_seen" timestamp NOT NULL,
   "last_seen" timestamp NOT NULL
 )`,
+			`CREATE INDEX IF NOT EXISTS "not_found_hits_last_seen" ON "not_found_hits" ("last_seen")`,
 		}
 	default:
 		stmts = []string{
@@ -192,6 +194,7 @@ func EnsureNotFoundHitsSchema(ctx context.Context, dep dependency.Dep, l logging
   first_seen datetime NOT NULL,
   last_seen datetime NOT NULL
 )`,
+			`CREATE INDEX IF NOT EXISTS not_found_hits_last_seen ON not_found_hits (last_seen)`,
 		}
 	}
 

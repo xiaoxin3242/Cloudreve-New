@@ -183,7 +183,8 @@ const ErrorLogs = () => {
         document.body.appendChild(link);
         link.click();
         document.body.removeChild(link);
-        URL.revokeObjectURL(url);
+        // Revoking synchronously can cancel the download on some browsers.
+        window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 
         setNotice(
           payload.truncated

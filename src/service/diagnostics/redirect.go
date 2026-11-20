@@ -403,6 +403,9 @@ FROM not_found_hits WHERE `+cond+` ORDER BY hits DESC, path ASC LIMIT ? OFFSET ?
 		}
 		items = append(items, item)
 	}
+	// Release the cursor before the rule lookup below: with a single-connection
+	// pool (SQLite, or a saturated pool) the second query would wait forever.
+	rows.Close()
 
 	// Attach the configured rule, if any, so the admin list can show which paths
 	// are already redirected without a second request.
