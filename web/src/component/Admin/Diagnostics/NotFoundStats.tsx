@@ -77,11 +77,18 @@ const NotFoundStats = () => {
       }),
     )
       .then((resp) => {
-        setItems(resp?.items ?? []);
-        setTotal(resp?.total ?? 0);
+        const list = resp?.items ?? [];
+        const count = resp?.total ?? 0;
+        setItems(list);
+        setTotal(count);
+        // Same as the log table: never leave the operator on an empty page while
+        // rows still exist behind it.
+        if (list.length === 0 && count > 0 && page > 0) {
+          setPage(0);
+        }
         // Selection is page scoped: drop paths that are not in the current result so
         // a batch action never touches rows the operator cannot see.
-        const paths = new Set((resp?.items ?? []).map((item) => item.path));
+        const paths = new Set(list.map((item) => item.path));
         setSelected((prev) => (prev.length === 0 ? prev : prev.filter((path) => paths.has(path))));
       })
       .catch((e) => setError(e instanceof Error ? e.message : t("diagnostics.loadFailed")))
@@ -173,7 +180,9 @@ const NotFoundStats = () => {
           value={keyword}
           onChange={(e) => setKeyword(e.target.value)}
           onKeyDown={(e) => {
-            if (e.key === "Enter") {
+            // Enter also confirms an IME candidate; filtering then would surprise
+            // anyone typing a Chinese keyword.
+            if (e.key === "Enter" && !e.nativeEvent.isComposing) {
               applyFilters();
             }
           }}

@@ -93,7 +93,7 @@ const RedirectDialog = ({ open, sources, initialTarget, onClose, onSaved }: Redi
             value={target}
             onChange={(e) => setTarget(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === "Enter" && sources.length > 0) {
+              if (e.key === "Enter" && !e.nativeEvent.isComposing && sources.length > 0) {
                 save();
               }
             }}

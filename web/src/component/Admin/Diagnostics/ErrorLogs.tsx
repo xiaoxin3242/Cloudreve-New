@@ -145,8 +145,15 @@ const ErrorLogs = () => {
       }),
     )
       .then((resp) => {
-        setItems(resp?.items ?? []);
-        setTotal(resp?.total ?? 0);
+        const list = resp?.items ?? [];
+        const count = resp?.total ?? 0;
+        setItems(list);
+        setTotal(count);
+        // Deleting the last rows of the last page leaves the operator on an
+        // empty page; snap back so the table is never blank while data exists.
+        if (list.length === 0 && count > 0 && page > 0) {
+          setPage(0);
+        }
       })
       .catch((e) => setError(e instanceof Error ? e.message : t("diagnostics.loadFailed")))
       .finally(() => setLoading(false));

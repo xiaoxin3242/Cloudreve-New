@@ -170,7 +170,9 @@ func UpsertRedirects(ctx context.Context, dep dependency.Dep, items []*RedirectR
 			continue
 		}
 		if len(path) > maxRedirectPathLen {
-			path = path[:maxRedirectPathLen]
+			// Same reason as the 404 counter: a byte slice can split a multi-byte
+			// character, and the column counts characters.
+			path = truncateNotFoundPath(path)
 		}
 
 		updateQuery, updateArgs := rebind(drv.Dialect(),
