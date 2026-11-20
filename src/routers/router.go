@@ -1124,6 +1124,10 @@ func initMasterRouter(dep dependency.Dep) *gin.Engine {
 						middleware.RequiredScopes(types.ScopeAdminWrite),
 						controllers.AdminDiagnosticRedirectDelete,
 					)
+					diagnostics.POST("redirects/status",
+						middleware.RequiredScopes(types.ScopeAdminWrite),
+						controllers.AdminDiagnosticRedirectStatus,
+					)
 					diagnostics.POST("errors/clear",
 						middleware.RequiredScopes(types.ScopeAdminWrite),
 						controllers.AdminDiagnosticClear,

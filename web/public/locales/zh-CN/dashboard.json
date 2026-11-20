@@ -117,7 +117,16 @@
     "redirectSaveFailed": "保存跳转规则失败",
     "redirectSaved": "已保存 {{count}} 条跳转规则",
     "redirectDeleted": "已删除 {{count}} 条跳转规则",
-    "redirectDeleteFailed": "删除跳转规则失败"
+    "redirectDeleteFailed": "删除跳转规则失败",
+    "status": "状态",
+    "redirectDisabled": "已禁用",
+    "redirectEnabled": "已启用",
+    "enableAll": "一键开启全部",
+    "batchEnable": "批量启用",
+    "batchDisable": "批量禁用",
+    "statusUpdated": "已更新 {{count}} 条规则状态",
+    "statusFailed": "更新规则状态失败",
+    "selectedCount": "已选 {{count}} 项"
   },
   "oauth": {
     "oauthClients": "OAuth 应用",

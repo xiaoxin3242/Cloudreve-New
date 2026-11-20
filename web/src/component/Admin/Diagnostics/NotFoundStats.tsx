@@ -10,6 +10,7 @@ import {
   Link,
   MenuItem,
   Stack,
+  Switch,
   Table,
   TableBody,
   TableCell,
@@ -21,11 +22,16 @@ import {
   Tooltip,
   Typography,
 } from "@mui/material";
-import { DeleteOutline, LinkOff, OpenInNew, Refresh, SettingsEthernet } from "@mui/icons-material";
+import { DeleteOutline, LinkOff, OpenInNew, PlayCircleOutline, Refresh, SettingsEthernet } from "@mui/icons-material";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useAppDispatch } from "../../../redux/hooks.ts";
-import { deleteRedirectRules, listNotFoundPaths, NotFoundPath } from "../../../api/diagnostics.ts";
+import {
+  deleteRedirectRules,
+  listNotFoundPaths,
+  NotFoundPath,
+  setRedirectRulesEnabled,
+} from "../../../api/diagnostics.ts";
 import RedirectDialog from "./RedirectDialog.tsx";
 import { formatDiagnosticTime } from "./format.ts";
 
@@ -57,6 +63,7 @@ const NotFoundStats = () => {
   const [dialogOpen, setDialogOpen] = useState(false);
   const [dialogSources, setDialogSources] = useState<string[]>([]);
   const [dialogTarget, setDialogTarget] = useState("");
+  const [statusBusy, setStatusBusy] = useState(false);
 
   const load = () => {
     setLoading(true);
@@ -132,6 +139,22 @@ const NotFoundStats = () => {
       .catch((e) => setError(e instanceof Error ? e.message : t("diagnostics.redirectDeleteFailed")));
   };
 
+  // Only selected rows that already own a rule can be switched; the rest have
+  // nothing to enable yet.
+  const selectedRuleIds = items
+    .filter((item) => selected.includes(item.path) && item.rule_id)
+    .map((item) => item.rule_id as number);
+
+  // An empty id list targets every rule, which backs the "enable all" action.
+  const setEnabled = (ids: number[], enabled: boolean) => {
+    setStatusBusy(true);
+    setError("");
+    dispatch(setRedirectRulesEnabled(ids, enabled))
+      .then((resp) => setNotice(t("diagnostics.statusUpdated", { count: resp?.updated ?? 0 })))
+      .catch((e) => setError(e instanceof Error ? e.message : t("diagnostics.statusFailed")))
+      .finally(() => setStatusBusy(false));
+  };
+
   return (
     <Stack spacing={2}>
       <Alert severity="info" variant="outlined" sx={{ py: 0.25 }}>
@@ -171,13 +194,12 @@ const NotFoundStats = () => {
         <Button onClick={resetFilters}>{t("diagnostics.reset")}</Button>
         <Box sx={{ flexGrow: 1 }} />
         <Button
-          variant="outlined"
-          startIcon={<SettingsEthernet />}
-          disabled={selected.length === 0}
-          onClick={() => openDialog(selected)}
+          variant="text"
+          startIcon={<PlayCircleOutline />}
+          disabled={statusBusy}
+          onClick={() => setEnabled([], true)}
         >
-          {t("diagnostics.batchRedirect")}
-          {selected.length > 0 ? ` (${selected.length})` : ""}
+          {t("diagnostics.enableAll")}
         </Button>
         <Tooltip title={t("diagnostics.refresh")}>
           <span>
@@ -187,6 +209,38 @@ const NotFoundStats = () => {
           </span>
         </Tooltip>
       </Stack>
+
+      {selected.length > 0 && (
+        <Stack
+          direction="row"
+          spacing={1}
+          alignItems="center"
+          useFlexGap
+          flexWrap="wrap"
+          sx={{ px: 1.5, py: 1, borderRadius: 1, bgcolor: "action.hover" }}
+        >
+          <Typography variant="body2">{t("diagnostics.selectedCount", { count: selected.length })}</Typography>
+          <Box sx={{ flexGrow: 1 }} />
+          <Button size="small" variant="outlined" startIcon={<SettingsEthernet />} onClick={() => openDialog(selected)}>
+            {t("diagnostics.batchRedirect")}
+          </Button>
+          <Button
+            size="small"
+            onClick={() => setEnabled(selectedRuleIds, true)}
+            disabled={selectedRuleIds.length === 0 || statusBusy}
+          >
+            {t("diagnostics.batchEnable")}
+          </Button>
+          <Button
+            size="small"
+            color="inherit"
+            onClick={() => setEnabled(selectedRuleIds, false)}
+            disabled={selectedRuleIds.length === 0 || statusBusy}
+          >
+            {t("diagnostics.batchDisable")}
+          </Button>
+        </Stack>
+      )}
 
       {notice && (
         <Alert severity="success" onClose={() => setNotice("")}>
@@ -219,7 +273,10 @@ const NotFoundStats = () => {
                 </TableCell>
                 <TableCell sx={{ width: 172 }}>{t("diagnostics.lastSeen")}</TableCell>
                 <TableCell sx={{ width: 300 }}>{t("diagnostics.redirectTarget")}</TableCell>
-                <TableCell sx={{ width: 132 }} align="right">
+                <TableCell sx={{ width: 76 }} align="center">
+                  {t("diagnostics.status")}
+                </TableCell>
+                <TableCell sx={{ width: 116 }} align="right">
                   {t("diagnostics.actions")}
                 </TableCell>
               </TableRow>
@@ -227,13 +284,13 @@ const NotFoundStats = () => {
             <TableBody>
               {loading ? (
                 <TableRow>
-                  <TableCell colSpan={6} align="center" sx={{ py: 8 }}>
+                  <TableCell colSpan={7} align="center" sx={{ py: 8 }}>
                     <CircularProgress size={24} />
                   </TableCell>
                 </TableRow>
               ) : items.length === 0 ? (
                 <TableRow>
-                  <TableCell colSpan={6} align="center" sx={{ py: 8 }}>
+                  <TableCell colSpan={7} align="center" sx={{ py: 8 }}>
                     <Typography variant="body2" color="text.secondary">
                       {t("diagnostics.notFoundEmpty")}
                     </Typography>
@@ -264,26 +321,55 @@ const NotFoundStats = () => {
                     </TableCell>
                     <TableCell sx={{ maxWidth: 0 }}>
                       {item.target_url ? (
-                        <Tooltip title={item.target_url}>
-                          <Link
-                            href={item.target_url}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            variant="body2"
-                            fontFamily="monospace"
-                            sx={{ display: "inline-flex", alignItems: "center", gap: 0.5 }}
-                          >
-                            <Typography variant="body2" fontFamily="monospace" noWrap component="span">
-                              {item.target_url}
-                            </Typography>
-                            <OpenInNew sx={{ fontSize: 14 }} />
-                          </Link>
-                        </Tooltip>
+                        <Stack direction="row" spacing={0.75} alignItems="center">
+                          <Tooltip title={item.target_url}>
+                            <Link
+                              href={item.target_url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              variant="body2"
+                              fontFamily="monospace"
+                              sx={{ display: "inline-flex", alignItems: "center", gap: 0.5, minWidth: 0 }}
+                            >
+                              <Typography variant="body2" fontFamily="monospace" noWrap component="span">
+                                {item.target_url}
+                              </Typography>
+                              <OpenInNew sx={{ fontSize: 14 }} />
+                            </Link>
+                          </Tooltip>
+                          {!item.rule_enabled && (
+                            <Chip size="small" label={t("diagnostics.redirectDisabled")} sx={{ flexShrink: 0 }} />
+                          )}
+                        </Stack>
                       ) : (
                         <Typography variant="body2" color="text.disabled">
                           {t("diagnostics.noRedirect")}
                         </Typography>
                       )}
+                    </TableCell>
+                    <TableCell align="center">
+                      <Tooltip
+                        title={
+                          item.rule_id
+                            ? item.rule_enabled
+                              ? t("diagnostics.redirectEnabled")
+                              : t("diagnostics.redirectDisabled")
+                            : t("diagnostics.noRedirect")
+                        }
+                      >
+                        <span>
+                          <Switch
+                            size="small"
+                            checked={!!item.rule_enabled}
+                            disabled={!item.rule_id || statusBusy}
+                            onChange={(e) => {
+                              if (item.rule_id) {
+                                setEnabled([item.rule_id], e.target.checked);
+                              }
+                            }}
+                          />
+                        </span>
+                      </Tooltip>
                     </TableCell>
                     <TableCell align="right">
                       <Tooltip title={t("diagnostics.setRedirect")}>

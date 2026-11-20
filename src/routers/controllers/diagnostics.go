@@ -250,6 +250,27 @@ func AdminDiagnosticRedirectUpsert(c *gin.Context) {
 	diagnosticRespond(c, gin.H{"saved": saved}, nil)
 }
 
+// AdminDiagnosticRedirectStatus enables or disables the given rules. An empty id
+// list applies to every rule, which backs the one-click "enable all" action.
+func AdminDiagnosticRedirectStatus(c *gin.Context) {
+	dep := dependency.FromContext(c)
+	var req struct {
+		IDs     []int `json:"ids"`
+		Enabled bool  `json:"enabled"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		diagnosticRespond(c, nil, serializer.NewError(serializer.CodeParamErr, "无效的请求参数", err))
+		return
+	}
+
+	affected, err := diag.SetRedirectEnabled(c.Request.Context(), dep, req.IDs, req.Enabled)
+	if err != nil {
+		diagnosticRespond(c, nil, serializer.NewError(serializer.CodeDBError, "更新跳转规则状态失败", err))
+		return
+	}
+	diagnosticRespond(c, gin.H{"updated": affected}, nil)
+}
+
 // AdminDiagnosticRedirectDelete removes rules by id.
 func AdminDiagnosticRedirectDelete(c *gin.Context) {
 	dep := dependency.FromContext(c)

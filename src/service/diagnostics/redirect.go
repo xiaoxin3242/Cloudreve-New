@@ -21,6 +21,7 @@ type RedirectRule struct {
 	ID         int       `json:"id"`
 	SourcePath string    `json:"source_path"`
 	TargetURL  string    `json:"target_url"`
+	Enabled    bool      `json:"enabled"`
 	CreatedAt  time.Time `json:"created_at"`
 	UpdatedAt  time.Time `json:"updated_at"`
 }
@@ -33,6 +34,8 @@ type NotFoundItem struct {
 	LastSeen  time.Time `json:"last_seen"`
 	RuleID    int       `json:"rule_id,omitempty"`
 	TargetURL string    `json:"target_url,omitempty"`
+	/** 规则存在但被禁用时仍显示目标，由前端标明状态 */
+	RuleEnabled bool `json:"rule_enabled,omitempty"`
 }
 
 // NotFoundFilter narrows the 404 statistics.
@@ -73,9 +76,12 @@ func EnsureRedirectSchema(ctx context.Context, dep dependency.Dep, l logging.Log
 				"`updated_at` datetime NOT NULL," +
 				"`source_path` varchar(512) NOT NULL," +
 				"`target_url` varchar(1024) NOT NULL," +
+				"`enabled` tinyint NOT NULL DEFAULT 1," +
 				"PRIMARY KEY (`id`)," +
 				"UNIQUE KEY `uk_redirect_source` (`source_path`)" +
 				") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
+			// Best-effort patch for tables created before the switch existed.
+			"ALTER TABLE `redirect_rules` ADD COLUMN `enabled` tinyint NOT NULL DEFAULT 1",
 		}
 	case dialect.Postgres:
 		stmts = []string{
@@ -84,9 +90,11 @@ func EnsureRedirectSchema(ctx context.Context, dep dependency.Dep, l logging.Log
   "created_at" timestamp NOT NULL,
   "updated_at" timestamp NOT NULL,
   "source_path" varchar(512) NOT NULL,
-  "target_url" varchar(1024) NOT NULL
+  "target_url" varchar(1024) NOT NULL,
+  "enabled" boolean NOT NULL DEFAULT true
 )`,
 			`CREATE UNIQUE INDEX IF NOT EXISTS "uk_redirect_source" ON "redirect_rules" ("source_path")`,
+			`ALTER TABLE "redirect_rules" ADD COLUMN IF NOT EXISTS "enabled" boolean NOT NULL DEFAULT true`,
 		}
 	default:
 		stmts = []string{
@@ -95,9 +103,11 @@ func EnsureRedirectSchema(ctx context.Context, dep dependency.Dep, l logging.Log
   created_at datetime NOT NULL,
   updated_at datetime NOT NULL,
   source_path varchar(512) NOT NULL,
-  target_url varchar(1024) NOT NULL
+  target_url varchar(1024) NOT NULL,
+  enabled integer NOT NULL DEFAULT 1
 )`,
 			`CREATE UNIQUE INDEX IF NOT EXISTS uk_redirect_source ON redirect_rules (source_path)`,
+			`ALTER TABLE redirect_rules ADD COLUMN enabled integer NOT NULL DEFAULT 1`,
 		}
 	}
 
@@ -122,7 +132,7 @@ func ListRedirects(ctx context.Context, dep dependency.Dep) ([]*RedirectRule, er
 		return nil, fmt.Errorf("database driver is unavailable")
 	}
 
-	query := rebind(drv.Dialect(), `SELECT id, created_at, updated_at, source_path, target_url
+	query := rebind(drv.Dialect(), `SELECT id, created_at, updated_at, source_path, target_url, enabled
 FROM redirect_rules ORDER BY id ASC`)
 
 	rows := new(entsql.Rows)
@@ -134,7 +144,7 @@ FROM redirect_rules ORDER BY id ASC`)
 	rules := make([]*RedirectRule, 0, 16)
 	for rows.Next() {
 		r := &RedirectRule{}
-		if err := rows.Scan(&r.ID, &r.CreatedAt, &r.UpdatedAt, &r.SourcePath, &r.TargetURL); err != nil {
+		if err := rows.Scan(&r.ID, &r.CreatedAt, &r.UpdatedAt, &r.SourcePath, &r.TargetURL, &r.Enabled); err != nil {
 			return nil, fmt.Errorf("failed to scan redirect rule: %w", err)
 		}
 		rules = append(rules, r)
@@ -177,8 +187,8 @@ func UpsertRedirects(ctx context.Context, dep dependency.Dep, items []*RedirectR
 		}
 
 		insertQuery, insertArgs := rebind(drv.Dialect(),
-			`INSERT INTO redirect_rules (created_at, updated_at, source_path, target_url) VALUES (?, ?, ?, ?)`),
-			[]any{now, now, path, target}
+			`INSERT INTO redirect_rules (created_at, updated_at, source_path, target_url, enabled) VALUES (?, ?, ?, ?, ?)`),
+			[]any{now, now, path, target, true}
 		if err := drv.Exec(ctx, insertQuery, insertArgs, &res); err != nil {
 			return saved, fmt.Errorf("failed to create redirect rule: %w", err)
 		}
@@ -211,6 +221,41 @@ func DeleteRedirects(ctx context.Context, dep dependency.Dep, ids []int) (int64,
 	var res sql.Result
 	if err := drv.Exec(ctx, query, qargs, &res); err != nil {
 		return 0, fmt.Errorf("failed to delete redirect rules: %w", err)
+	}
+	affected, _ := res.RowsAffected()
+	invalidateRedirectCache()
+	return affected, nil
+}
+
+// SetRedirectEnabled flips the switch on the given rules, or on every rule when
+// ids is empty, which backs the one-click "enable all" action.
+func SetRedirectEnabled(ctx context.Context, dep dependency.Dep, ids []int, enabled bool) (int64, error) {
+	drv := dep.DBClient().Driver()
+	if drv == nil {
+		return 0, fmt.Errorf("database driver is unavailable")
+	}
+
+	now := time.Now()
+	var query string
+	var args []any
+	if len(ids) == 0 {
+		query = rebind(drv.Dialect(), `UPDATE redirect_rules SET enabled = ?, updated_at = ?`)
+		args = []any{enabled, now}
+	} else {
+		placeholders := make([]string, len(ids))
+		args = make([]any, 0, len(ids)+2)
+		args = append(args, enabled, now)
+		for i, id := range ids {
+			placeholders[i] = "?"
+			args = append(args, id)
+		}
+		query = rebind(drv.Dialect(), `UPDATE redirect_rules SET enabled = ?, updated_at = ? WHERE id IN (`+
+			strings.Join(placeholders, ",")+`)`)
+	}
+
+	var res sql.Result
+	if err := drv.Exec(ctx, query, args, &res); err != nil {
+		return 0, fmt.Errorf("failed to update redirect rule status: %w", err)
 	}
 	affected, _ := res.RowsAffected()
 	invalidateRedirectCache()
@@ -254,7 +299,11 @@ func LookupRedirect(ctx context.Context, dep dependency.Dep, path string) (strin
 		}
 		cache = make(map[string]string, len(rules))
 		for _, rule := range rules {
-			cache[rule.SourcePath] = rule.TargetURL
+			// Disabled rules stay in the table (so the admin can switch them back
+			// on without retyping the target) but must not serve traffic.
+			if rule.Enabled {
+				cache[rule.SourcePath] = rule.TargetURL
+			}
 		}
 
 		redirectCacheMu.Lock()
@@ -343,6 +392,7 @@ FROM error_logs WHERE `+cond+` GROUP BY path ORDER BY hits DESC, path ASC LIMIT 
 			if rule, ok := byPath[item.Path]; ok {
 				item.RuleID = rule.ID
 				item.TargetURL = rule.TargetURL
+				item.RuleEnabled = rule.Enabled
 			}
 		}
 	}

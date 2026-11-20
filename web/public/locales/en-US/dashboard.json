@@ -117,7 +117,16 @@
     "redirectSaveFailed": "Failed to save the redirect rule",
     "redirectSaved": "Saved {{count}} redirect rule(s)",
     "redirectDeleted": "Deleted {{count}} redirect rule(s)",
-    "redirectDeleteFailed": "Failed to delete the redirect rule"
+    "redirectDeleteFailed": "Failed to delete the redirect rule",
+    "status": "Status",
+    "redirectDisabled": "Disabled",
+    "redirectEnabled": "Enabled",
+    "enableAll": "Enable all",
+    "batchEnable": "Enable selected",
+    "batchDisable": "Disable selected",
+    "statusUpdated": "Updated {{count}} rule(s)",
+    "statusFailed": "Failed to update the rule status",
+    "selectedCount": "{{count}} selected"
   },
   "oauth": {
     "oauthClients": "OAuth Apps",

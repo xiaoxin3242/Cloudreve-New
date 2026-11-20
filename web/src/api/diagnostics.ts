@@ -62,6 +62,8 @@ export interface NotFoundPath {
   last_seen: string;
   rule_id?: number;
   target_url?: string;
+  /** False when the rule exists but is switched off. */
+  rule_enabled?: boolean;
 }
 
 export interface NotFoundList {
@@ -244,6 +246,27 @@ export function deleteRedirectRules(ids: number[]): ThunkResponse<{ deleted: num
         {
           method: "POST",
           data: { ids },
+        },
+        {
+          ...defaultOpts,
+        },
+      ),
+    );
+  };
+}
+
+/**
+ * Enables or disables rules. An empty id list applies to every rule, which is
+ * what the one-click "enable all" button sends.
+ */
+export function setRedirectRulesEnabled(ids: number[], enabled: boolean): ThunkResponse<{ updated: number }> {
+  return async (dispatch, _getState) => {
+    return await dispatch(
+      send(
+        "/admin/diagnostics/redirects/status",
+        {
+          method: "POST",
+          data: { ids, enabled },
         },
         {
           ...defaultOpts,
