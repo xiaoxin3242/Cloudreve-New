@@ -201,6 +201,13 @@ export const router = createBrowserRouter([
                 },
               },
               {
+                path: "diagnostics",
+                async lazy() {
+                  let { ErrorLogs } = await import("../component/Admin/AdminBundle.tsx");
+                  return { Component: ErrorLogs };
+                },
+              },
+              {
                 path: "file",
                 async lazy() {
                   let { FileSetting } = await import("../component/Admin/AdminBundle.tsx");

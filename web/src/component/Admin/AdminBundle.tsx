@@ -19,6 +19,7 @@ import StoragePolicySetting from "./StoragePolicy/StoragePolicySetting";
 import TaskList from "./Task/TaskList";
 import UserSetting from "./User/UserSetting";
 import RealnameSetting from "./Realname/RealnameSetting";
+import ErrorLogs from "./Diagnostics/ErrorLogs";
 
 export {
   AbuseReportList,
@@ -42,4 +43,5 @@ export {
   TaskList,
   UserSetting,
   RealnameSetting,
+  ErrorLogs,
 };

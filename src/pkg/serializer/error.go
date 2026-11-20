@@ -337,6 +337,19 @@ func ErrDeprecated(errCode int, msg string, err error) Response {
 	return res
 }
 
+// ErrorReporter receives every server-side application error together with the
+// raw cause. Release builds deliberately hide the cause from clients, so this is
+// the only place where it can be handed to an operator-facing store. The hook
+// must be fast, must not block the request and must not panic.
+type ErrorReporter func(c context.Context, res Response, raw error)
+
+var errorReporter ErrorReporter
+
+// SetErrorReporter installs the global error reporter; nil disables reporting.
+func SetErrorReporter(r ErrorReporter) {
+	errorReporter = r
+}
+
 // ErrWithDetails 通用错误处理
 func ErrWithDetails(c context.Context, errCode int, msg string, err error) Response {
 	res := Response{
@@ -370,6 +383,16 @@ func ErrWithDetails(c context.Context, errCode int, msg string, err error) Respo
 	// 生产环境隐藏底层报错
 	if err != nil && gin.Mode() != gin.ReleaseMode {
 		res.Error = err.Error()
+	}
+
+	// Server-side failures are reported before the cause is dropped from the
+	// response, so the admin diagnostics page can still show what went wrong.
+	// Errors without a raw cause (ErrInternal raised directly) are reported too:
+	// their message alone is usually enough to locate the call site.
+	if res.Code >= 50000 || res.Code == CodeNotSet {
+		if errorReporter != nil && (err != nil || res.Msg != "") {
+			errorReporter(c, res, err)
+		}
 	}
 
 	return res

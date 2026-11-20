@@ -1,0 +1,464 @@
+package diagnostics
+
+import (
+	"context"
+	"database/sql"
+	"fmt"
+	"regexp"
+	"strings"
+	"sync"
+	"time"
+
+	"entgo.io/ent/dialect"
+	entsql "entgo.io/ent/dialect/sql"
+	"github.com/cloudreve/Cloudreve/v4/application/dependency"
+	"github.com/cloudreve/Cloudreve/v4/ent"
+	"github.com/cloudreve/Cloudreve/v4/inventory"
+	"github.com/cloudreve/Cloudreve/v4/pkg/logging"
+	"github.com/cloudreve/Cloudreve/v4/pkg/serializer"
+	"github.com/gin-gonic/gin"
+)
+
+// Bounds for the asynchronous writer: a busy site can produce many errors, and
+// the request path must never wait for the database because of a diagnostics
+// write. When the queue is full entries are dropped instead of blocking.
+const (
+	queueSize     = 1024
+	flushInterval = 3 * time.Second
+	flushBatch    = 50
+	maxMessageLen = 500
+	maxDetailLen  = 6000
+	maxFieldLen   = 500
+)
+
+// Entry is one recorded server-side error.
+type Entry struct {
+	ID            int       `json:"id"`
+	CreatedAt     time.Time `json:"created_at"`
+	Code          int       `json:"code"`
+	Message       string    `json:"message"`
+	Detail        string    `json:"detail,omitempty"`
+	Path          string    `json:"path,omitempty"`
+	Method        string    `json:"method,omitempty"`
+	UserID        int       `json:"user_id,omitempty"`
+	CorrelationID string    `json:"correlation_id,omitempty"`
+	IP            string    `json:"ip,omitempty"`
+	UserAgent     string    `json:"user_agent,omitempty"`
+}
+
+// Filter narrows the admin list.
+type Filter struct {
+	Code     int
+	Keyword  string
+	Since    *time.Time
+	Page     int
+	PageSize int
+}
+
+// ListResult is the paginated payload.
+type ListResult struct {
+	Items    []*Entry `json:"items"`
+	Total    int      `json:"total"`
+	Page     int      `json:"page"`
+	PageSize int      `json:"page_size"`
+}
+
+var (
+	globalCollector *collector
+	initOnce        sync.Once
+
+	idCardRe = regexp.MustCompile(`\b\d{17}[\dXx]\b`)
+	emailRe  = regexp.MustCompile(`[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}`)
+	secretRe = regexp.MustCompile(`(?i)\b(password|passwd|secret|token|api[_\-]?key|sign)\b\s*[=:]\s*[^\s,;&]+`)
+)
+
+// Init creates the table, starts the background writer and installs the
+// serializer hook. It is safe to call more than once.
+func Init(ctx context.Context, dep dependency.Dep) {
+	initOnce.Do(func() {
+		if err := EnsureSchema(ctx, dep.DBClient(), dep.Logger()); err != nil {
+			dep.Logger().Warning("Failed to initialize error log schema: %s", err)
+			return
+		}
+		globalCollector = newCollector(dep)
+		go globalCollector.run()
+		serializer.SetErrorReporter(Capture)
+		dep.Logger().Info("Error diagnostics collector is ready.")
+	})
+}
+
+// Capture is the serializer error reporter: it snapshots the request context and
+// enqueues the entry without blocking the response.
+func Capture(c context.Context, res serializer.Response, raw error) {
+	if globalCollector == nil {
+		return
+	}
+
+	entry := Entry{
+		CreatedAt:     time.Now(),
+		Code:          res.Code,
+		Message:       truncate(res.Msg, maxMessageLen),
+		CorrelationID: truncate(res.CorrelationID, maxFieldLen),
+	}
+	if raw != nil {
+		entry.Detail = truncate(scrub(raw.Error()), maxDetailLen)
+	}
+	if g, ok := c.(*gin.Context); ok && g != nil && g.Request != nil {
+		entry.Path = truncate(g.Request.URL.Path, maxFieldLen)
+		entry.Method = truncate(g.Request.Method, 16)
+		entry.IP = truncate(g.ClientIP(), 64)
+		entry.UserAgent = truncate(g.Request.UserAgent(), maxFieldLen)
+	}
+	if uid := inventory.UserIDFromContext(c); uid > 0 {
+		entry.UserID = uid
+	}
+
+	globalCollector.push(entry)
+}
+
+type collector struct {
+	dep  dependency.Dep
+	ch   chan Entry
+	stop chan struct{}
+}
+
+func newCollector(dep dependency.Dep) *collector {
+	return &collector{
+		dep:  dep,
+		ch:   make(chan Entry, queueSize),
+		stop: make(chan struct{}),
+	}
+}
+
+func (c *collector) push(e Entry) {
+	select {
+	case c.ch <- e:
+	default:
+		// The queue is full: dropping is preferable to slowing down requests.
+		c.dep.Logger().Debug("Error diagnostics queue is full, dropping entry (%d).", e.Code)
+	}
+}
+
+func (c *collector) run() {
+	ticker := time.NewTicker(flushInterval)
+	defer ticker.Stop()
+
+	buf := make([]Entry, 0, flushBatch)
+	flush := func() {
+		if len(buf) == 0 {
+			return
+		}
+		if err := insertEntries(context.Background(), c.dep, buf); err != nil {
+			c.dep.Logger().Warning("Failed to persist %d error log(s): %s", len(buf), err)
+		}
+		buf = buf[:0]
+	}
+
+	for {
+		select {
+		case e := <-c.ch:
+			buf = append(buf, e)
+			if len(buf) >= flushBatch {
+				flush()
+			}
+		case <-ticker.C:
+			flush()
+		case <-c.stop:
+			flush()
+			return
+		}
+	}
+}
+
+// EnsureSchema creates the error log table. Additive and idempotent, following
+// the same pattern as the real-name schema so an existing installation upgrades
+// on boot without a migration tool.
+func EnsureSchema(ctx context.Context, client *ent.Client, l logging.Logger) error {
+	drv := client.Driver()
+	if drv == nil {
+		return nil
+	}
+
+	var stmts []string
+	switch drv.Dialect() {
+	case dialect.MySQL:
+		stmts = []string{
+			`CREATE TABLE IF NOT EXISTS ` + "`error_logs`" + ` (
+  ` + "`id`" + ` bigint NOT NULL AUTO_INCREMENT,
+  ` + "`created_at`" + ` datetime NOT NULL,
+  ` + "`code`" + ` int NOT NULL DEFAULT 0,
+  ` + "`message`" + ` varchar(512) NOT NULL DEFAULT '',
+  ` + "`detail`" + ` text NULL,
+  ` + "`path`" + ` varchar(512) NOT NULL DEFAULT '',
+  ` + "`method`" + ` varchar(16) NOT NULL DEFAULT '',
+  ` + "`user_id`" + ` bigint NOT NULL DEFAULT 0,
+  ` + "`correlation_id`" + ` varchar(64) NOT NULL DEFAULT '',
+  ` + "`ip`" + ` varchar(64) NOT NULL DEFAULT '',
+  ` + "`user_agent`" + ` varchar(512) NOT NULL DEFAULT '',
+  PRIMARY KEY (` + "`id`" + `),
+  KEY ` + "`error_logs_created`" + ` (` + "`created_at`" + `),
+  KEY ` + "`error_logs_code`" + ` (` + "`code`" + `, ` + "`created_at`" + `)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+		}
+	case dialect.Postgres:
+		stmts = []string{
+			`CREATE TABLE IF NOT EXISTS "error_logs" (
+  "id" bigserial PRIMARY KEY,
+  "created_at" timestamp NOT NULL,
+  "code" integer NOT NULL DEFAULT 0,
+  "message" varchar(512) NOT NULL DEFAULT '',
+  "detail" text NULL,
+  "path" varchar(512) NOT NULL DEFAULT '',
+  "method" varchar(16) NOT NULL DEFAULT '',
+  "user_id" bigint NOT NULL DEFAULT 0,
+  "correlation_id" varchar(64) NOT NULL DEFAULT '',
+  "ip" varchar(64) NOT NULL DEFAULT '',
+  "user_agent" varchar(512) NOT NULL DEFAULT ''
+)`,
+			`CREATE INDEX IF NOT EXISTS "error_logs_created" ON "error_logs" ("created_at")`,
+			`CREATE INDEX IF NOT EXISTS "error_logs_code" ON "error_logs" ("code", "created_at")`,
+		}
+	default:
+		stmts = []string{
+			`CREATE TABLE IF NOT EXISTS error_logs (
+  id integer PRIMARY KEY AUTOINCREMENT,
+  created_at datetime NOT NULL,
+  code integer NOT NULL DEFAULT 0,
+  message varchar(512) NOT NULL DEFAULT '',
+  detail text NULL,
+  path varchar(512) NOT NULL DEFAULT '',
+  method varchar(16) NOT NULL DEFAULT '',
+  user_id integer NOT NULL DEFAULT 0,
+  correlation_id varchar(64) NOT NULL DEFAULT '',
+  ip varchar(64) NOT NULL DEFAULT '',
+  user_agent varchar(512) NOT NULL DEFAULT ''
+)`,
+			`CREATE INDEX IF NOT EXISTS error_logs_created ON error_logs (created_at)`,
+			`CREATE INDEX IF NOT EXISTS error_logs_code ON error_logs (code, created_at)`,
+		}
+	}
+
+	for _, stmt := range stmts {
+		var res sql.Result
+		if err := drv.Exec(ctx, stmt, []any{}, &res); err != nil {
+			// Index creation on an existing table may legitimately fail on MySQL.
+			if l != nil {
+				l.Debug("Error log schema statement skipped: %s", err)
+			}
+		}
+	}
+	return nil
+}
+
+func insertEntries(ctx context.Context, dep dependency.Dep, entries []Entry) error {
+	drv := dep.DBClient().Driver()
+	if drv == nil {
+		return fmt.Errorf("database driver is unavailable")
+	}
+
+	for _, e := range entries {
+		query, args := rebind(drv.Dialect(), `INSERT INTO error_logs
+(created_at, code, message, detail, path, method, user_id, correlation_id, ip, user_agent)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`),
+			[]any{e.CreatedAt, e.Code, e.Message, nullIfEmpty(e.Detail), e.Path, e.Method,
+				e.UserID, e.CorrelationID, e.IP, e.UserAgent}
+
+		var res sql.Result
+		if err := drv.Exec(ctx, query, args, &res); err != nil {
+			return fmt.Errorf("failed to insert error log: %w", err)
+		}
+	}
+	return nil
+}
+
+// List returns a page of error logs, newest first.
+func List(ctx context.Context, dep dependency.Dep, f Filter) (*ListResult, error) {
+	drv := dep.DBClient().Driver()
+	if drv == nil {
+		return nil, fmt.Errorf("database driver is unavailable")
+	}
+
+	where := []string{"1 = 1"}
+	var args []any
+	if f.Code > 0 {
+		where = append(where, "code = ?")
+		args = append(args, f.Code)
+	}
+	if kw := strings.TrimSpace(f.Keyword); kw != "" {
+		where = append(where, "(message LIKE ? OR detail LIKE ? OR path LIKE ?)")
+		like := "%" + kw + "%"
+		args = append(args, like, like, like)
+	}
+	if f.Since != nil {
+		where = append(where, "created_at >= ?")
+		args = append(args, *f.Since)
+	}
+	cond := strings.Join(where, " AND ")
+
+	page, size := f.Page, f.PageSize
+	if page <= 0 {
+		page = 1
+	}
+	if size <= 0 || size > 200 {
+		size = 50
+	}
+
+	countQuery, countArgs := rebind(drv.Dialect(), `SELECT COUNT(*) FROM error_logs WHERE `+cond), args
+	rows := new(entsql.Rows)
+	if err := drv.Query(ctx, countQuery, countArgs, rows); err != nil {
+		return nil, fmt.Errorf("failed to count error logs: %w", err)
+	}
+	var total int
+	if rows.Next() {
+		if err := rows.Scan(&total); err != nil {
+			rows.Close()
+			return nil, fmt.Errorf("failed to scan error log count: %w", err)
+		}
+	}
+	rows.Close()
+
+	listQuery, listArgs := rebind(drv.Dialect(), `SELECT id, created_at, code, message,
+COALESCE(detail, ''), COALESCE(path, ''), COALESCE(method, ''), COALESCE(user_id, 0),
+COALESCE(correlation_id, ''), COALESCE(ip, ''), COALESCE(user_agent, '')
+FROM error_logs WHERE `+cond+` ORDER BY id DESC LIMIT ? OFFSET ?`),
+		append(append([]any{}, args...), size, (page-1)*size)
+
+	rows = new(entsql.Rows)
+	if err := drv.Query(ctx, listQuery, listArgs, rows); err != nil {
+		return nil, fmt.Errorf("failed to list error logs: %w", err)
+	}
+	defer rows.Close()
+
+	items := make([]*Entry, 0, size)
+	for rows.Next() {
+		e := &Entry{}
+		if err := rows.Scan(&e.ID, &e.CreatedAt, &e.Code, &e.Message, &e.Detail, &e.Path,
+			&e.Method, &e.UserID, &e.CorrelationID, &e.IP, &e.UserAgent); err != nil {
+			return nil, fmt.Errorf("failed to scan error log: %w", err)
+		}
+		items = append(items, e)
+	}
+	return &ListResult{Items: items, Total: total, Page: page, PageSize: size}, nil
+}
+
+// Get returns one entry by id.
+func Get(ctx context.Context, dep dependency.Dep, id int) (*Entry, error) {
+	drv := dep.DBClient().Driver()
+	if drv == nil {
+		return nil, fmt.Errorf("database driver is unavailable")
+	}
+
+	query, args := rebind(drv.Dialect(), `SELECT id, created_at, code, message,
+COALESCE(detail, ''), COALESCE(path, ''), COALESCE(method, ''), COALESCE(user_id, 0),
+COALESCE(correlation_id, ''), COALESCE(ip, ''), COALESCE(user_agent, '')
+FROM error_logs WHERE id = ?`), []any{id}
+
+	rows := new(entsql.Rows)
+	if err := drv.Query(ctx, query, args, rows); err != nil {
+		return nil, fmt.Errorf("failed to get error log: %w", err)
+	}
+	defer rows.Close()
+	if !rows.Next() {
+		return nil, nil
+	}
+	e := &Entry{}
+	if err := rows.Scan(&e.ID, &e.CreatedAt, &e.Code, &e.Message, &e.Detail, &e.Path,
+		&e.Method, &e.UserID, &e.CorrelationID, &e.IP, &e.UserAgent); err != nil {
+		return nil, fmt.Errorf("failed to scan error log: %w", err)
+	}
+	return e, nil
+}
+
+// DeleteBefore removes entries older than the given moment, or everything when
+// olderThan is zero.
+func DeleteBefore(ctx context.Context, dep dependency.Dep, olderThan time.Duration) (int64, error) {
+	drv := dep.DBClient().Driver()
+	if drv == nil {
+		return 0, fmt.Errorf("database driver is unavailable")
+	}
+
+	var query string
+	var args []any
+	if olderThan <= 0 {
+		query = `DELETE FROM error_logs`
+	} else {
+		query, args = rebind(drv.Dialect(), `DELETE FROM error_logs WHERE created_at < ?`),
+			[]any{time.Now().Add(-olderThan)}
+	}
+
+	var res sql.Result
+	if err := drv.Exec(ctx, query, args, &res); err != nil {
+		return 0, fmt.Errorf("failed to delete error logs: %w", err)
+	}
+	affected, _ := res.RowsAffected()
+	return affected, nil
+}
+
+// DeleteIDs removes the selected entries.
+func DeleteIDs(ctx context.Context, dep dependency.Dep, ids []int) (int64, error) {
+	if len(ids) == 0 {
+		return 0, nil
+	}
+	drv := dep.DBClient().Driver()
+	if drv == nil {
+		return 0, fmt.Errorf("database driver is unavailable")
+	}
+
+	placeholders := make([]string, len(ids))
+	args := make([]any, 0, len(ids))
+	for i, id := range ids {
+		placeholders[i] = "?"
+		args = append(args, id)
+	}
+	query, qargs := rebind(drv.Dialect(),
+		`DELETE FROM error_logs WHERE id IN (`+strings.Join(placeholders, ",")+`)`), args
+
+	var res sql.Result
+	if err := drv.Exec(ctx, query, qargs, &res); err != nil {
+		return 0, fmt.Errorf("failed to delete error logs: %w", err)
+	}
+	affected, _ := res.RowsAffected()
+	return affected, nil
+}
+
+func rebind(d string, query string) string {
+	if d != dialect.Postgres {
+		return query
+	}
+	var b strings.Builder
+	b.Grow(len(query) + 8)
+	n := 0
+	for _, r := range query {
+		if r == '?' {
+			n++
+			b.WriteString(fmt.Sprintf("$%d", n))
+			continue
+		}
+		b.WriteRune(r)
+	}
+	return b.String()
+}
+
+func nullIfEmpty(s string) any {
+	if strings.TrimSpace(s) == "" {
+		return nil
+	}
+	return s
+}
+
+func truncate(s string, limit int) string {
+	if limit <= 0 || len(s) <= limit {
+		return s
+	}
+	return s[:limit] + "…"
+}
+
+// scrub removes the obvious personal data and credentials from an error string
+// before it is stored: error chains can embed DSNs, request payloads or identity
+// numbers, and the diagnostics page is meant to be safe to share.
+func scrub(s string) string {
+	s = idCardRe.ReplaceAllString(s, "[id-card]")
+	s = emailRe.ReplaceAllString(s, "[email]")
+	s = secretRe.ReplaceAllString(s, "$1=[redacted]")
+	return s
+}

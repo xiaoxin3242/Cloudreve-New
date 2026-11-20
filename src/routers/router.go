@@ -1,6 +1,7 @@
 package routers
 
 import (
+	"context"
 	"net/http"
 
 	"github.com/cloudreve/Cloudreve/v4/application/constants"
@@ -17,6 +18,7 @@ import (
 	"github.com/cloudreve/Cloudreve/v4/routers/controllers"
 	adminsvc "github.com/cloudreve/Cloudreve/v4/service/admin"
 	"github.com/cloudreve/Cloudreve/v4/service/basic"
+	diag "github.com/cloudreve/Cloudreve/v4/service/diagnostics"
 	"github.com/cloudreve/Cloudreve/v4/service/explorer"
 	"github.com/cloudreve/Cloudreve/v4/service/node"
 	"github.com/cloudreve/Cloudreve/v4/service/oauth"
@@ -201,6 +203,8 @@ func initCORS(l logging.Logger, config conf.ConfigProvider, router *gin.Engine) 
 
 // initMasterRouter 初始化主机模式路由
 func initMasterRouter(dep dependency.Dep) *gin.Engine {
+	// Start the error diagnostics collector once the database client is ready.
+	diag.Init(context.Background(), dep)
 	r := newGinEngine(dep)
 	// 跨域相关
 	initCORS(dep.Logger(), dep.ConfigProvider(), r) // Done
@@ -1097,6 +1101,21 @@ func initMasterRouter(dep dependency.Dep) *gin.Engine {
 					controllers.FromQuery[adminsvc.SummaryService](adminsvc.SummaryParamCtx{}),
 					controllers.AdminSummary,
 				)
+
+				// 系统错误日志：记录 5xx 类错误的底层原因，供管理员排查
+				diagnostics := admin.Group("diagnostics")
+				{
+					diagnostics.GET("errors", controllers.AdminDiagnosticErrors)
+					diagnostics.GET("errors/:id", controllers.AdminDiagnosticError)
+					diagnostics.POST("errors/clear",
+						middleware.RequiredScopes(types.ScopeAdminWrite),
+						controllers.AdminDiagnosticClear,
+					)
+					diagnostics.POST("errors/delete",
+						middleware.RequiredScopes(types.ScopeAdminWrite),
+						controllers.AdminDiagnosticDelete,
+					)
+				}
 
 				license := admin.Group("license")
 				{

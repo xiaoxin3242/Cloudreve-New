@@ -185,6 +185,11 @@ AdminNavigationItems = [
     path: "/admin/realname",
   },
   {
+    label: "dashboard:nav.diagnostics",
+    icon: [DataHistogramFilled, DataHistogram],
+    path: "/admin/diagnostics",
+  },
+  {
     label: "dashboard:nav.files",
     icon: [Folder, FolderOutlined],
     path: "/admin/file",
