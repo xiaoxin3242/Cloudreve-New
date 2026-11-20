@@ -47,6 +47,7 @@ import {
 } from "../../../api/realname.ts";
 import { useTranslation } from "react-i18next";
 import { useAppDispatch, useAppSelector } from "../../../redux/hooks.ts";
+import { loadSiteConfig } from "../../../redux/thunks/site";
 import { copyToClipboard, formatPrice } from "../../../util/index.ts";
 import PageContainer from "../../Pages/PageContainer.tsx";
 import PageHeader from "../../Pages/PageHeader.tsx";
@@ -214,9 +215,7 @@ const SettingTab = () => {
           value={values[key] ?? ""}
           onChange={(e) => setValue(key, e.target.value)}
           multiline={
-            key === "realname_notice" ||
-            key === "realname_new_user_prompt_text" ||
-            key === "realname_in_progress_html"
+            key === "realname_notice" || key === "realname_new_user_prompt_text" || key === "realname_in_progress_html"
           }
           minRows={
             key === "realname_notice" || key === "realname_new_user_prompt_text" || key === "realname_in_progress_html"
@@ -404,12 +403,7 @@ const TemplateDialog = ({
             {Object.entries(methodNames).map(([key, label]) => (
               <FormControlLabel
                 key={key}
-                control={
-                  <Checkbox
-                    checked={(form.methods ?? []).includes(key)}
-                    onChange={() => toggleMethod(key)}
-                  />
-                }
+                control={<Checkbox checked={(form.methods ?? []).includes(key)} onChange={() => toggleMethod(key)} />}
                 label={t(label)}
               />
             ))}
@@ -486,10 +480,7 @@ const TemplateDialog = ({
           />
           <FormControlLabel
             control={
-              <Switch
-                checked={form.enabled !== false}
-                onChange={(e) => update({ enabled: e.target.checked })}
-              />
+              <Switch checked={form.enabled !== false} onChange={(e) => update({ enabled: e.target.checked })} />
             }
             label={t("realname.enable")}
           />
@@ -534,7 +525,12 @@ const TemplateTab = () => {
       .catch(() => undefined);
   };
 
-  useEffect(load, [dispatch]);
+  useEffect(() => {
+    // Template prices are rendered with the site currency, which lives in the VAS
+    // section; the admin shell never loads it.
+    dispatch(loadSiteConfig("vas"));
+    load();
+  }, [dispatch]);
 
   useEffect(() => {
     dispatch(getAdminRealnameSettings())
@@ -548,8 +544,7 @@ const TemplateTab = () => {
         // Preselect the admin-configured default provider for new templates; an
         // unregistered value falls back to the first available provider.
         const configured = resp?.values?.["realname_provider"];
-        const provider =
-          configured && names.includes(configured) ? configured : names[0] ?? "ojwyun";
+        const provider = configured && names.includes(configured) ? configured : (names[0] ?? "ojwyun");
         setTemplateDefaults({
           priceUnit: unit === "balance" || unit === "payment" ? unit : "credit",
           freeCount: Number.isFinite(free) && free > 0 ? Math.trunc(free) : 0,
@@ -565,7 +560,9 @@ const TemplateTab = () => {
     if (!window.confirm(t("realname.deleteConfirm"))) {
       return;
     }
-    dispatch(deleteRealnameTemplate(id)).then(load).catch(() => undefined);
+    dispatch(deleteRealnameTemplate(id))
+      .then(load)
+      .catch(() => undefined);
   };
 
   return (
@@ -615,12 +612,14 @@ const TemplateTab = () => {
                 </TableCell>
                 <TableCell align="right">{tpl.free_count}</TableCell>
                 <TableCell align="right">
-                  {tpl.valid_months === 0
-                    ? t("realname.permanent")
-                    : t("realname.months", { count: tpl.valid_months })}
+                  {tpl.valid_months === 0 ? t("realname.permanent") : t("realname.months", { count: tpl.valid_months })}
                 </TableCell>
                 <TableCell>
-                  <Chip size="small" label={tpl.enabled ? t("realname.enabledTag") : t("realname.disabledTag")} color={tpl.enabled ? "success" : "default"} />
+                  <Chip
+                    size="small"
+                    label={tpl.enabled ? t("realname.enabledTag") : t("realname.disabledTag")}
+                    color={tpl.enabled ? "success" : "default"}
+                  />
                 </TableCell>
                 <TableCell align="right">
                   <Button
@@ -678,13 +677,7 @@ const InfoRow = ({ label, value }: { label: string; value?: ReactNode }) => (
   </Stack>
 );
 
-const LogTimeline = ({
-  logs,
-  showRecord,
-}: {
-  logs?: RealnameOperationLog[];
-  showRecord?: boolean;
-}) => {
+const LogTimeline = ({ logs, showRecord }: { logs?: RealnameOperationLog[]; showRecord?: boolean }) => {
   const { t } = useTranslation("dashboard");
   if (!logs || logs.length === 0) {
     return (
@@ -696,11 +689,7 @@ const LogTimeline = ({
   return (
     <>
       {logs.map((log) => (
-        <Stack
-          key={log.id}
-          spacing={0.5}
-          sx={{ pl: 1.5, borderLeft: "2px solid", borderColor: "divider" }}
-        >
+        <Stack key={log.id} spacing={0.5} sx={{ pl: 1.5, borderLeft: "2px solid", borderColor: "divider" }}>
           <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap">
             <Chip
               size="small"
@@ -722,10 +711,7 @@ const LogTimeline = ({
             )}
           </Stack>
           {log.detail && (
-            <Typography
-              variant="body2"
-              sx={{ whiteSpace: "pre-wrap", wordBreak: "break-word", fontSize: 12 }}
-            >
+            <Typography variant="body2" sx={{ whiteSpace: "pre-wrap", wordBreak: "break-word", fontSize: 12 }}>
               {log.detail}
             </Typography>
           )}
@@ -735,13 +721,7 @@ const LogTimeline = ({
   );
 };
 
-const VerificationDetailDialog = ({
-  id,
-  onClose,
-}: {
-  id: number;
-  onClose: () => void;
-}) => {
+const VerificationDetailDialog = ({ id, onClose }: { id: number; onClose: () => void }) => {
   const dispatch = useAppDispatch();
   const { t } = useTranslation("dashboard");
   const [detail, setDetail] = useState<AdminRealnameVerificationDetail>();
@@ -814,10 +794,7 @@ const VerificationDetailDialog = ({
             <Stack spacing={1}>
               <Typography variant="subtitle2">{t("realname.detailBasic")}</Typography>
               <InfoRow label={t("realname.detailId")} value={detail.id} />
-              <InfoRow
-                label={t("realname.colUser")}
-                value={detail.user_name || detail.user_email || detail.user_id}
-              />
+              <InfoRow label={t("realname.colUser")} value={detail.user_name || detail.user_email || detail.user_id} />
               <InfoRow label={t("realname.colTemplate")} value={detail.template_name || detail.template_id} />
               <InfoRow
                 label={t("realname.colStatus")}
@@ -909,13 +886,7 @@ const VerificationDetailDialog = ({
   );
 };
 
-const UserRealnameDialog = ({
-  userId,
-  onClose,
-}: {
-  userId: number;
-  onClose: () => void;
-}) => {
+const UserRealnameDialog = ({ userId, onClose }: { userId: number; onClose: () => void }) => {
   const dispatch = useAppDispatch();
   const { t } = useTranslation("dashboard");
   const [detail, setDetail] = useState<AdminUserRealnameDetail>();
@@ -967,10 +938,7 @@ const UserRealnameDialog = ({
                     label={t("realname.realNameFull")}
                     value={active.real_name || active.real_name_mask || "-"}
                   />
-                  <InfoRow
-                    label={t("realname.idCardFull")}
-                    value={active.id_card || active.id_card_mask || "-"}
-                  />
+                  <InfoRow label={t("realname.idCardFull")} value={active.id_card || active.id_card_mask || "-"} />
                   <InfoRow
                     label={t("realname.colVerifiedAt")}
                     value={active.verified_at ? new Date(active.verified_at).toLocaleString() : "-"}
@@ -1273,12 +1241,20 @@ const RecordTab = () => {
                   />
                 </TableCell>
                 <TableCell>
-                  <Typography variant="inherit" noWrap title={item.user_name || item.user_email || item.user_id}>
+                  <Typography
+                    variant="inherit"
+                    noWrap
+                    title={item.user_name || item.user_email || (item.user_id ? String(item.user_id) : "")}
+                  >
                     {item.user_name || item.user_email || item.user_id}
                   </Typography>
                 </TableCell>
                 <TableCell>
-                  <Typography variant="inherit" noWrap title={item.template_name || item.template_id}>
+                  <Typography
+                    variant="inherit"
+                    noWrap
+                    title={item.template_name || (item.template_id ? String(item.template_id) : "")}
+                  >
                     {item.template_name || `#${item.template_id}`}
                   </Typography>
                 </TableCell>
@@ -1290,12 +1266,7 @@ const RecordTab = () => {
                     />
                     {/* 聚合视图里最新一次尝试可能失败，但用户仍持有有效实名 */}
                     {grouped && item.has_valid_verification && item.status !== "verified" && (
-                      <Chip
-                        size="small"
-                        variant="outlined"
-                        color="success"
-                        label={t("realname.validBadge")}
-                      />
+                      <Chip size="small" variant="outlined" color="success" label={t("realname.validBadge")} />
                     )}
                   </Stack>
                 </TableCell>
@@ -1354,9 +1325,7 @@ const RecordTab = () => {
         onChange={(_, value) => setPage(value)}
       />
 
-      {detailId !== undefined && (
-        <VerificationDetailDialog id={detailId} onClose={() => setDetailId(undefined)} />
-      )}
+      {detailId !== undefined && <VerificationDetailDialog id={detailId} onClose={() => setDetailId(undefined)} />}
       {userDetailId !== undefined && (
         <UserRealnameDialog userId={userDetailId} onClose={() => setUserDetailId(undefined)} />
       )}
