@@ -774,11 +774,19 @@ func AdminBatch(c *gin.Context, req *AdminBatchRequest) error {
 				// retired instead of being turned into pending rows that nobody can
 				// complete, which would leave confusing "待认证" history entries.
 				for _, r := range records[1:] {
-					if r.Status != inventory.RealnameStatusVerified {
+					switch r.Status {
+					case inventory.RealnameStatusVerified:
+						r.Status = inventory.RealnameStatusRevoked
+						r.FailReason = "已被管理员重置"
+					case inventory.RealnameStatusPending, inventory.RealnameStatusProcessing:
+						// An older in-flight attempt would otherwise keep occupying
+						// the in-flight cap and could even advance to verified after
+						// the admin reset the user.
+						r.Status = inventory.RealnameStatusExpired
+						r.FailReason = "已被管理员重置"
+					default:
 						continue
 					}
-					r.Status = inventory.RealnameStatusRevoked
-					r.FailReason = "已被管理员重置"
 					if err := client.UpdateVerification(ctx, r); err == nil {
 						_ = client.AddLog(ctx, r.ID, r.UserID, operator, "admin_reset", "retired by reset")
 						// A retired record keeps no claim on the upgrade, so a later
@@ -793,7 +801,16 @@ func AdminBatch(c *gin.Context, req *AdminBatchRequest) error {
 			if req.Action == "revoked" {
 				matched := false
 				for _, r := range records {
-					if r.Status == inventory.RealnameStatusVerified {
+					// A revoke must terminate every attempt that could still grant
+					// verification: an in-flight session whose provider callback
+					// arrives later, and an unpaid order the user could still pay.
+					// Leaving either behind lets a revoked user become verified again
+					// (or pay for a voided application) without a new admin decision.
+					switch r.Status {
+					case inventory.RealnameStatusVerified,
+						inventory.RealnameStatusPending,
+						inventory.RealnameStatusProcessing,
+						inventory.RealnameStatusPendingPayment:
 						expanded = append(expanded, r.ID)
 						matched = true
 					}
