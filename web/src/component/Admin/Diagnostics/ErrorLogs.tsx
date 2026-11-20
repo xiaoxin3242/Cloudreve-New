@@ -122,11 +122,19 @@ const ErrorLogs = () => {
         ? new Date(applied.to.length === 16 ? toDate.getTime() + 59_999 : toDate.getTime()).toISOString()
         : undefined;
 
+    // Non-numeric input used to become NaN, which the backend silently ignored:
+    // the list and the exported file then contained everything while the operator
+    // believed the filter was applied.
+    const toPositiveInt = (value: string) => {
+      const parsed = Number.parseInt(value, 10);
+      return Number.isFinite(parsed) && parsed > 0 ? parsed : undefined;
+    };
+
     return {
-      code: applied.code ? Number(applied.code) : undefined,
+      code: toPositiveInt(applied.code),
       level: applied.level || undefined,
       keyword: applied.keyword.trim() || undefined,
-      user_id: applied.userId ? Number(applied.userId) : undefined,
+      user_id: toPositiveInt(applied.userId),
       username: applied.username.trim() || undefined,
       email: applied.email.trim() || undefined,
       from,
@@ -299,9 +307,11 @@ const ErrorLogs = () => {
             <Stack direction="row" spacing={1.5} useFlexGap flexWrap="wrap" alignItems="center">
               <TextField
                 size="small"
+                type="number"
                 label={t("diagnostics.code")}
                 value={filters.code}
                 onChange={(e) => setFilters((prev) => ({ ...prev, code: e.target.value }))}
+                slotProps={{ htmlInput: { min: 1, step: 1 } }}
                 sx={{ width: 116 }}
               />
               <TextField
@@ -337,9 +347,11 @@ const ErrorLogs = () => {
               />
               <TextField
                 size="small"
+                type="number"
                 label={t("diagnostics.userId")}
                 value={filters.userId}
                 onChange={(e) => setFilters((prev) => ({ ...prev, userId: e.target.value }))}
+                slotProps={{ htmlInput: { min: 1, step: 1 } }}
                 sx={{ width: 110 }}
               />
               <TextField
