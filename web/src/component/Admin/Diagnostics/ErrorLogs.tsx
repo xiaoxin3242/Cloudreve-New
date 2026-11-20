@@ -245,8 +245,8 @@ const ErrorLogs = () => {
       <Container maxWidth="xl">
         <PageHeader
           title={t("diagnostics.title")}
-          loading={loading}
-          onRefresh={load}
+          loading={tab === 0 ? loading : false}
+          onRefresh={tab === 0 ? load : undefined}
           secondaryAction={
             <Button
               color="error"

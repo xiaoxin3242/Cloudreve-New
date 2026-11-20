@@ -13,6 +13,7 @@ import (
 	"github.com/cloudreve/Cloudreve/v4/pkg/filemanager/manager"
 	"github.com/cloudreve/Cloudreve/v4/pkg/hashid"
 	"github.com/cloudreve/Cloudreve/v4/pkg/serializer"
+	diag "github.com/cloudreve/Cloudreve/v4/service/diagnostics"
 	"github.com/gin-gonic/gin"
 )
 
@@ -96,6 +97,13 @@ func RedirectFolderDirectLink(c *gin.Context, name string) error {
 	ctx = context.WithValue(ctx, inventory.LoadUserGroup{}, true)
 	dl, err := dep.DirectLinkClient().GetByNameID(ctx, sourceLinkID, name)
 	if err != nil {
+		// Folder links follow the same repair flow as file links: an admin rule
+		// turns a dead path into a 302 instead of a 404.
+		if target, ok := diag.LookupRedirect(c.Request.Context(), dep, c.Request.URL.Path); ok {
+			c.Header("Cache-Control", "no-store")
+			c.Redirect(http.StatusFound, target)
+			return nil
+		}
 		return serializer.NewError(serializer.CodeNotFound, "direct link not found", err)
 	}
 

@@ -186,6 +186,28 @@ func UpsertRedirects(ctx context.Context, dep dependency.Dep, items []*RedirectR
 			continue
 		}
 
+		// MySQL reports 0 affected rows when the target is unchanged, which is not
+		// the same as "no row yet": re-saving an identical rule must not fall
+		// through to the insert and hit the unique constraint.
+		existsQuery, existsArgs := rebind(drv.Dialect(),
+			`SELECT COUNT(*) FROM redirect_rules WHERE source_path = ?`), []any{path}
+		existsRows := new(entsql.Rows)
+		if err := drv.Query(ctx, existsQuery, existsArgs, existsRows); err != nil {
+			return saved, fmt.Errorf("failed to check redirect rule: %w", err)
+		}
+		var exists int
+		if existsRows.Next() {
+			if err := existsRows.Scan(&exists); err != nil {
+				existsRows.Close()
+				return saved, fmt.Errorf("failed to scan redirect rule: %w", err)
+			}
+		}
+		existsRows.Close()
+		if exists > 0 {
+			saved++
+			continue
+		}
+
 		insertQuery, insertArgs := rebind(drv.Dialect(),
 			`INSERT INTO redirect_rules (created_at, updated_at, source_path, target_url, enabled) VALUES (?, ?, ?, ?, ?)`),
 			[]any{now, now, path, target, true}

@@ -648,6 +648,8 @@ FROM error_logs WHERE `+cond+` ORDER BY id DESC LIMIT ?`),
 			}
 			items = append(items, e)
 		}
+		// Release the cursor before the user lookup below uses another one.
+		rows.Close()
 	}
 
 	fillUserInfo(ctx, dep, items)
@@ -710,6 +712,9 @@ FROM error_logs WHERE `+cond+` ORDER BY id DESC LIMIT ? OFFSET ?`),
 		}
 		items = append(items, e)
 	}
+	// Close before the extra user lookup: leaving the cursor open would hold a
+	// connection while the second query runs and can deadlock a tiny pool.
+	rows.Close()
 	fillUserInfo(ctx, dep, items)
 	return &ListResult{Items: items, Total: total, Page: page, PageSize: size}, nil
 }
@@ -735,6 +740,7 @@ func Get(ctx context.Context, dep dependency.Dep, id int) (*Entry, error) {
 	if err != nil {
 		return nil, err
 	}
+	rows.Close()
 	fillUserInfo(ctx, dep, []*Entry{entry})
 	return entry, nil
 }

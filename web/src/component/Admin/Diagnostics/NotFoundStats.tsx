@@ -79,8 +79,8 @@ const NotFoundStats = () => {
       .then((resp) => {
         setItems(resp?.items ?? []);
         setTotal(resp?.total ?? 0);
-        // Selections are path based, so they survive paging; drop the ones that
-        // no longer match the current query to avoid acting on invisible rows.
+        // Selection is page scoped: drop paths that are not in the current result so
+        // a batch action never touches rows the operator cannot see.
         const paths = new Set((resp?.items ?? []).map((item) => item.path));
         setSelected((prev) => (prev.length === 0 ? prev : prev.filter((path) => paths.has(path))));
       })
@@ -150,7 +150,12 @@ const NotFoundStats = () => {
     setStatusBusy(true);
     setError("");
     dispatch(setRedirectRulesEnabled(ids, enabled))
-      .then((resp) => setNotice(t("diagnostics.statusUpdated", { count: resp?.updated ?? 0 })))
+      .then((resp) => {
+        setNotice(t("diagnostics.statusUpdated", { count: resp?.updated ?? 0 }));
+        // Reload so the table reflects the new switch state; without it the
+        // toggled rows keep rendering the previous value.
+        load();
+      })
       .catch((e) => setError(e instanceof Error ? e.message : t("diagnostics.statusFailed")))
       .finally(() => setStatusBusy(false));
   };

@@ -188,6 +188,12 @@ func validRedirectTarget(raw string) bool {
 	if target == "" || len(target) > 1024 || strings.ContainsAny(target, "\r\n") {
 		return false
 	}
+	// Browsers normalise a backslash to "/", so "/\evil.example" would become a
+	// protocol relative "//evil.example": reject it instead of trusting the
+	// "starts with a single slash" check below.
+	if strings.Contains(target, "\\") {
+		return false
+	}
 	parsed, err := url.Parse(target)
 	if err != nil {
 		return false
@@ -230,6 +236,10 @@ func AdminDiagnosticRedirectUpsert(c *gin.Context) {
 		target := strings.TrimSpace(item.TargetURL)
 		if source == "" {
 			diagnosticRespond(c, nil, serializer.NewError(serializer.CodeParamErr, "跳转来源路径不能为空", nil))
+			return
+		}
+		if len(source) > 512 {
+			diagnosticRespond(c, nil, serializer.NewError(serializer.CodeParamErr, "跳转来源路径过长", nil))
 			return
 		}
 		if !validRedirectTarget(target) {
