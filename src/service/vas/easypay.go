@@ -32,7 +32,8 @@ const (
 	epayTypeQqpay   = "qqpay"
 	epayTypeCashier = ""
 
-	epayTradeSuccess = "TRADE_SUCCESS"
+	epayTradeSuccess  = "TRADE_SUCCESS"
+	epayTradeFinished = "TRADE_FINISHED"
 
 	epayMapiPath     = "/mapi.php"
 	epaySubmitPath   = "/submit.php"
@@ -260,7 +261,10 @@ type epayNotify struct {
 }
 
 func (n *epayNotify) Paid() bool {
-	return n.TradeStatus == epayTradeSuccess
+	// Some gateway builds only send TRADE_FINISHED (settled) instead of
+	// TRADE_SUCCESS; both mean the money was taken, and ignoring the latter would
+	// leave a paid order unfulfilled until the background re-check runs.
+	return n.TradeStatus == epayTradeSuccess || n.TradeStatus == epayTradeFinished
 }
 
 // epayParseNotify verifies the signature of an incoming notify payload. The
@@ -379,7 +383,27 @@ func epayParseMoneyCents(money string) (int64, error) {
 	if i := strings.IndexByte(money, '.'); i >= 0 {
 		intPart, fracPart = money[:i], money[i+1:]
 	}
+	// A negative fractional part ("1.-2") would otherwise be parsed as a subtraction
+	// and silently yield 0.98; reject anything that is not plain digits.
+	for _, c := range intPart {
+		if c < '0' || c > '9' {
+			return 0, fmt.Errorf("malformed amount %q", money)
+		}
+	}
+	for _, c := range fracPart {
+		if c < '0' || c > '9' {
+			return 0, fmt.Errorf("malformed amount %q", money)
+		}
+	}
 	if len(fracPart) > 2 {
+		// Two decimals is the protocol. Extra zeros ("1.000") are tolerated, but a
+		// truncated non-zero value would silently compare against a different
+		// amount, so it is rejected instead.
+		for _, c := range fracPart[2:] {
+			if c != '0' {
+				return 0, fmt.Errorf("malformed amount %q: more than two decimals", money)
+			}
+		}
 		fracPart = fracPart[:2]
 	}
 	for len(fracPart) < 2 {
@@ -502,10 +526,20 @@ func (epayPaymentAdapter) Query(ctx context.Context, provider setting.PaymentPro
 		Currency: "CNY",
 		TradeNo:  order.TradeNo,
 	}
-	if money != "" {
-		if cents, parseErr := epayParseMoneyCents(money); parseErr == nil {
-			result.Amount = cents
+	switch {
+	case !paid:
+		// Unpaid: leave the amount zero, it is not validated.
+	case money == "":
+		// Some gateway builds omit money on the status query. The status flag
+		// already confirms settlement, so fall back to the order amount instead of
+		// failing validation with zero, which would strand a paid order.
+		result.Amount = order.PriceUnit
+	default:
+		cents, parseErr := epayParseMoneyCents(money)
+		if parseErr != nil {
+			return nil, fmt.Errorf("easypay returned malformed amount %q: %w", money, parseErr)
 		}
+		result.Amount = cents
 	}
 	return result, nil
 }
