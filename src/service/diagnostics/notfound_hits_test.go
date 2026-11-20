@@ -1,4 +1,4 @@
-package diagnostics
+﻿package diagnostics
 
 import (
 	"strings"
@@ -19,7 +19,7 @@ func TestRecordNotFoundHitAccumulates(t *testing.T) {
 	RecordNotFoundHit("/f/a/b.zip")
 	RecordNotFoundHit("  /f/c  ")
 
-	batch := drainNotFoundHits()
+	batch := drainNotFoundHits(0)
 	if len(batch) != 2 {
 		t.Fatalf("expected 2 paths, got %d", len(batch))
 	}
@@ -29,7 +29,7 @@ func TestRecordNotFoundHitAccumulates(t *testing.T) {
 	if got := batch["/f/c"]; got == nil || got.count != 1 {
 		t.Fatalf("input must be trimmed, got %#v", batch)
 	}
-	if again := drainNotFoundHits(); again != nil {
+	if again := drainNotFoundHits(0); again != nil {
 		t.Fatalf("drain must empty the buffer, got %#v", again)
 	}
 }
@@ -37,7 +37,7 @@ func TestRecordNotFoundHitAccumulates(t *testing.T) {
 func TestRecordNotFoundHitIgnoresEmpty(t *testing.T) {
 	resetHitBuffer()
 	RecordNotFoundHit("   ")
-	if batch := drainNotFoundHits(); batch != nil {
+	if batch := drainNotFoundHits(0); batch != nil {
 		t.Fatalf("empty path must be ignored, got %#v", batch)
 	}
 }
@@ -49,7 +49,7 @@ func TestRecordNotFoundHitTruncatesLongPath(t *testing.T) {
 	defer resetHitBuffer()
 
 	RecordNotFoundHit("/" + strings.Repeat("a", maxRedirectPathLen+50))
-	batch := drainNotFoundHits()
+	batch := drainNotFoundHits(0)
 	if len(batch) != 1 {
 		t.Fatalf("expected one path, got %d", len(batch))
 	}

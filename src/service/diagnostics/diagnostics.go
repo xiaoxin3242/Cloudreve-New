@@ -327,6 +327,9 @@ func (c *collector) run() {
 			if n, err := DeleteBefore(context.Background(), c.dep, 30*24*time.Hour); err == nil && n > 0 {
 				c.dep.Logger().Info("Purged %d error log(s) older than 30 days.", n)
 			}
+			// 404 counters have no age of their own; drop paths that went quiet for
+			// half a year so random scans cannot grow the table forever.
+			pruneNotFoundHits(context.Background(), c.dep, 180*24*time.Hour)
 		case <-c.stop:
 			flush()
 			return
@@ -783,6 +786,13 @@ func DeleteBefore(ctx context.Context, dep dependency.Dep, olderThan time.Durati
 		return 0, fmt.Errorf("failed to delete error logs: %w", err)
 	}
 	affected, _ := res.RowsAffected()
+	// "Clear everything" must also clear the 404 report: it reads its own
+	// counter table, and leaving those numbers behind would look like the wipe
+	// failed. A partial purge (older than N days) keeps the lifetime counters.
+	if olderThan <= 0 {
+		var counters sql.Result
+		_ = drv.Exec(ctx, `DELETE FROM not_found_hits`, []any{}, &counters)
+	}
 	return affected, nil
 }
 

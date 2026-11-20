@@ -79,7 +79,7 @@ func EnsureRedirectSchema(ctx context.Context, dep dependency.Dep, l logging.Log
 				"`enabled` tinyint NOT NULL DEFAULT 1," +
 				"PRIMARY KEY (`id`)," +
 				"UNIQUE KEY `uk_redirect_source` (`source_path`)" +
-				") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 ROW_FORMAT=DYNAMIC",
+				") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin ROW_FORMAT=DYNAMIC",
 			// Best-effort patch for tables created before the switch existed.
 			"ALTER TABLE `redirect_rules` ADD COLUMN `enabled` tinyint NOT NULL DEFAULT 1",
 		}

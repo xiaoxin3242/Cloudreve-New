@@ -19,6 +19,11 @@ import (
 // table, so it cannot serve as an accurate hit counter.
 const maxHitBufferEntries = 50000
 
+// maxHitsPerFlush bounds one flush batch: under a scan storm the buffer can
+// hold tens of thousands of paths, and issuing one statement per path in a
+// single tick would block the flusher for a long time.
+const maxHitsPerFlush = 1000
+
 type hitDelta struct {
 	count int64
 	first time.Time
@@ -61,15 +66,29 @@ func RecordNotFoundHit(path string) {
 	hitBuffer[path] = &hitDelta{count: 1, first: now, last: now}
 }
 
-// drainNotFoundHits hands the current batch to the flusher and resets the map.
-func drainNotFoundHits() map[string]*hitDelta {
+// drainNotFoundHits hands the next batch to the flusher. A zero limit drains
+// everything; a positive limit keeps the remaining entries buffered so a scan
+// storm cannot turn one flush into tens of thousands of statements.
+func drainNotFoundHits(limit int) map[string]*hitDelta {
 	hitMu.Lock()
 	defer hitMu.Unlock()
 	if len(hitBuffer) == 0 {
 		return nil
 	}
-	batch := hitBuffer
-	hitBuffer = make(map[string]*hitDelta, len(batch))
+	if limit <= 0 || len(hitBuffer) <= limit {
+		batch := hitBuffer
+		hitBuffer = make(map[string]*hitDelta, len(batch))
+		return batch
+	}
+
+	batch := make(map[string]*hitDelta, limit)
+	for path, delta := range hitBuffer {
+		batch[path] = delta
+		delete(hitBuffer, path)
+		if len(batch) >= limit {
+			break
+		}
+	}
 	return batch
 }
 
@@ -99,7 +118,7 @@ ON CONFLICT(path) DO UPDATE SET
 // purpose: the table is operational data, and retrying a failing database in a
 // tight loop would hurt the site more than a few lost counts.
 func flushNotFoundHits(ctx context.Context, dep dependency.Dep) {
-	batch := drainNotFoundHits()
+	batch := drainNotFoundHits(maxHitsPerFlush)
 	if len(batch) == 0 {
 		return
 	}
@@ -142,7 +161,7 @@ func EnsureNotFoundHitsSchema(ctx context.Context, dep dependency.Dep, l logging
 				"`first_seen` datetime NOT NULL," +
 				"`last_seen` datetime NOT NULL," +
 				"PRIMARY KEY (`path`)" +
-				") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 ROW_FORMAT=DYNAMIC",
+				") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin ROW_FORMAT=DYNAMIC",
 		}
 	case dialect.Postgres:
 		stmts = []string{
@@ -176,6 +195,20 @@ func EnsureNotFoundHitsSchema(ctx context.Context, dep dependency.Dep, l logging
 		}
 	}
 	return nil
+}
+
+// pruneNotFoundHits drops paths that have not been requested for a while. The
+// counter table has no TTL otherwise, and a scanner probing random URLs would
+// grow it without bound.
+func pruneNotFoundHits(ctx context.Context, dep dependency.Dep, olderThan time.Duration) {
+	drv := dep.DBClient().Driver()
+	if drv == nil {
+		return
+	}
+	cutoff := time.Now().Add(-olderThan)
+	query, args := rebind(drv.Dialect(), `DELETE FROM not_found_hits WHERE last_seen < ?`), []any{cutoff}
+	var res sql.Result
+	_ = drv.Exec(ctx, query, args, &res)
 }
 
 // backfillNotFoundHits seeds the counter from the existing error log the first
