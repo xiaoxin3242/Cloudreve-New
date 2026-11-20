@@ -49,26 +49,26 @@ const Activate = () => {
       <PageTitle title={t("login.activateTitle")} />
       <Box sx={{ overflow: "hidden" }}>
         {success && (
-          <>
-            <Box
+          <Box
+            sx={{
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center",
+              py: 7,
+            }}
+          >
+            <CheckmarkCircle fontSize={"large"} color={"success"} />
+            <Typography
+              variant={"h6"}
               sx={{
-                display: "flex",
-                flexDirection: "column",
-                alignItems: "center",
-                py: 7,
+                color: (theme) => theme.palette.success.main,
+                mt: 1,
               }}
             >
-              <CheckmarkCircle fontSize={"large"} color={"success"} />
-              <Typography
-                variant={"h6"}
-                sx={{
-                  color: (theme) => theme.palette.success.main,
-                  mt: 1,
-                }}
-              >
-                {t("application:login.accountActivated")}
-              </Typography>
-            </Box>
+              {t("application:login.accountActivated")}
+            </Typography>
+            {/* The action belongs to the centered column: placed outside it the
+                button fell back to the default left alignment. */}
             <Button
               onClick={() => navigate("/session?phase=email&email=" + encodeURIComponent(email))}
               sx={{ mt: 2 }}
@@ -77,7 +77,7 @@ const Activate = () => {
             >
               {t("login.backToSingIn")}
             </Button>
-          </>
+          </Box>
         )}
       </Box>
     </Box>
