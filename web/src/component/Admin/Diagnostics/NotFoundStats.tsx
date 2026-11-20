@@ -439,7 +439,18 @@ const NotFoundStats = () => {
         initialTarget={dialogTarget}
         onClose={() => setDialogOpen(false)}
         onSaved={(saved) => {
-          setNotice(t("diagnostics.redirectSaved", { count: saved }));
+          // Saving keeps the existing enabled/disabled state, so a rule that was
+          // switched off stays off. Say so explicitly: otherwise the operator
+          // reads "saved" and assumes the 404 is already redirected.
+          const hasDisabled = dialogSources.some((path) => {
+            const item = items.find((entry) => entry.path === path);
+            return !!item?.rule_id && !item.rule_enabled;
+          });
+          setNotice(
+            hasDisabled
+              ? t("diagnostics.redirectSavedDisabled", { count: saved })
+              : t("diagnostics.redirectSaved", { count: saved }),
+          );
           setSelected([]);
           load();
         }}

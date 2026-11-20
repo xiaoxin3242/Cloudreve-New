@@ -116,6 +116,7 @@
     "redirectSave": "保存",
     "redirectSaveFailed": "保存跳转规则失败",
     "redirectSaved": "已保存 {{count}} 条跳转规则",
+    "redirectSavedDisabled": "已保存 {{count}} 条跳转规则，其中部分规则仍处于禁用状态，需手动启用后才会生效",
     "redirectDeleted": "已删除 {{count}} 条跳转规则",
     "redirectDeleteFailed": "删除跳转规则失败",
     "status": "状态",

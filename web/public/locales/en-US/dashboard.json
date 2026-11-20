@@ -116,6 +116,7 @@
     "redirectSave": "Save",
     "redirectSaveFailed": "Failed to save the redirect rule",
     "redirectSaved": "Saved {{count}} redirect rule(s)",
+    "redirectSavedDisabled": "Saved {{count}} redirect rule(s). Some are still disabled and will not take effect until enabled.",
     "redirectDeleted": "Deleted {{count}} redirect rule(s)",
     "redirectDeleteFailed": "Failed to delete the redirect rule",
     "status": "Status",
