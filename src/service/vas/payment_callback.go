@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"strings"
@@ -163,14 +164,26 @@ func parseAlipayCallback(provider setting.PaymentProviderConfig, request *http.R
 	if err := verifyAlipayNotify(provider, request.PostForm); err != nil {
 		return nil, err
 	}
-	return &PaymentQueryResult{
-		Paid: request.PostForm.Get("trade_status") == "TRADE_SUCCESS" ||
-			request.PostForm.Get("trade_status") == "TRADE_FINISHED",
+	paid := request.PostForm.Get("trade_status") == "TRADE_SUCCESS" ||
+		request.PostForm.Get("trade_status") == "TRADE_FINISHED"
+
+	result := &PaymentQueryResult{
+		Paid:                paid,
 		ProviderReferenceID: request.PostForm.Get("trade_no"),
-		Amount:              parseMajorAmount(request.PostForm.Get("total_amount"), 2),
 		Currency:            "CNY",
 		TradeNo:             request.PostForm.Get("out_trade_no"),
-	}, nil
+	}
+	if paid {
+		// A settled notification with an unparsable amount must fail loudly: the
+		// gateway retries, and the error is recorded in the diagnostics log instead
+		// of silently confirming zero and stranding the order.
+		amount, err := parseMajorAmount(request.PostForm.Get("total_amount"), 2)
+		if err != nil {
+			return nil, fmt.Errorf("alipay notification: %w", err)
+		}
+		result.Amount = amount
+	}
+	return result, nil
 }
 
 func parseWeixinCallback(provider setting.PaymentProviderConfig, header http.Header,

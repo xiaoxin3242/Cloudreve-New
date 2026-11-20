@@ -524,9 +524,21 @@ func (alipayPaymentAdapter) Query(ctx context.Context, provider setting.PaymentP
 	if result.Response.Code != "10000" {
 		return &PaymentQueryResult{}, nil
 	}
-	amount := parseMajorAmount(result.Response.TotalAmount, 2)
+	paid := result.Response.TradeStatus == "TRADE_SUCCESS" || result.Response.TradeStatus == "TRADE_FINISHED"
+	amount := order.PriceUnit
+	if rawAmount := strings.TrimSpace(result.Response.TotalAmount); rawAmount != "" {
+		parsed, err := parseMajorAmount(rawAmount, 2)
+		if err != nil {
+			return nil, fmt.Errorf("invalid alipay query amount: %w", err)
+		}
+		amount = parsed
+	}
+	if !paid {
+		// The amount of an unpaid order is not validated.
+		amount = 0
+	}
 	return &PaymentQueryResult{
-		Paid:                result.Response.TradeStatus == "TRADE_SUCCESS" || result.Response.TradeStatus == "TRADE_FINISHED",
+		Paid:                paid,
 		ProviderReferenceID: order.TradeNo,
 		Amount:              amount,
 		Currency:            "CNY",
@@ -849,15 +861,15 @@ func formatMinorAmount(amount int64, digits int) string {
 	return fmt.Sprintf("%d.%0*d", amount/divisor, digits, amount%divisor)
 }
 
-func parseMajorAmount(raw string, digits int) int64 {
+func parseMajorAmount(raw string, digits int) (int64, error) {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
-		return 0
+		return 0, errors.New("amount is missing")
 	}
 	parts := strings.SplitN(raw, ".", 2)
 	major, err := strconv.ParseInt(parts[0], 10, 64)
 	if err != nil {
-		return 0
+		return 0, fmt.Errorf("malformed amount %q: %w", raw, err)
 	}
 	fraction := ""
 	if len(parts) == 2 {
@@ -866,8 +878,17 @@ func parseMajorAmount(raw string, digits int) int64 {
 	for len(fraction) < digits {
 		fraction += "0"
 	}
-	minor, _ := strconv.ParseInt(fraction[:digits], 10, 64)
-	return major*int64(mathPow10(digits)) + minor
+	fraction = fraction[:digits]
+	for _, c := range fraction {
+		if c < '0' || c > '9' {
+			return 0, fmt.Errorf("malformed amount %q", raw)
+		}
+	}
+	minor, err := strconv.ParseInt(fraction, 10, 64)
+	if err != nil {
+		return 0, fmt.Errorf("malformed amount %q: %w", raw, err)
+	}
+	return major*int64(mathPow10(digits)) + minor, nil
 }
 
 func mathPow10(exp int) int {
