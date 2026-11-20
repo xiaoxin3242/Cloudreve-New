@@ -31,7 +31,9 @@ export const sleep = (ms: number) => {
 };
 
 export const sizeToString = (bytes: number) => {
-  if (bytes === 0) return "0 B";
+  // Negative or NaN input made log() produce NaN and the unit index undefined,
+  // rendering "NaN undefined" (a negative remaining quota, for example).
+  if (!Number.isFinite(bytes) || bytes <= 0) return "0 B";
   const k = 1024;
   const sizes = ["B", "KB", "MB", "GB", "TB", "PB", "EB", "ZB", "YB"];
   const i = Math.floor(Math.log(bytes) / Math.log(k));
@@ -168,9 +170,20 @@ export function uuidv4() {
 export function randomString(length: number) {
   // include uppercase, lowercase and numbers
   const chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
-  let result = "";
-  for (let i = 0; i < length; i++) {
-    result += chars.charAt(Math.floor(Math.random() * chars.length));
+  const out = new Array<string>(length);
+  // This generates the slave node key, so it must not come from Math.random:
+  // that generator is predictable and the key authenticates master/slave
+  // traffic. Web Crypto is available on every https deployment.
+  if (typeof crypto !== "undefined" && typeof crypto.getRandomValues === "function") {
+    const seed = new Uint32Array(length);
+    crypto.getRandomValues(seed);
+    for (let i = 0; i < length; i++) {
+      out[i] = chars.charAt(seed[i] % chars.length);
+    }
+    return out.join("");
   }
-  return result;
+  for (let i = 0; i < length; i++) {
+    out[i] = chars.charAt(Math.floor(Math.random() * chars.length));
+  }
+  return out.join("");
 }
