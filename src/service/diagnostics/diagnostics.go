@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"os"
 	"regexp"
 	"runtime/debug"
 	"strings"
@@ -197,13 +198,19 @@ func CapturePanic(c *gin.Context, recovered any) {
 		entry.UserID = uid
 	}
 
+	if !allow(entry) {
+		return
+	}
+
 	globalCollector.push(entry)
 }
 
 // allow throttles repeated entries so a single failing request in a hot loop (or
-// a client polling an endpoint that always fails) cannot flood the table.
+// a client polling an endpoint that always fails) cannot flood the table. The
+// request path is part of the key so the same message on different endpoints is
+// still recorded separately.
 func allow(e Entry) bool {
-	key := fmt.Sprintf("%s|%s|%d|%s", e.Source, e.Level, e.Code, truncate(e.Message, 160))
+	key := fmt.Sprintf("%s|%s|%d|%s|%s", e.Source, e.Level, e.Code, e.Path, truncate(e.Message, 160))
 
 	now := time.Now()
 	dedupeMu.Lock()
@@ -258,7 +265,9 @@ func (c *collector) run() {
 			return
 		}
 		if err := insertEntries(context.Background(), c.dep, buf); err != nil {
-			c.dep.Logger().Warning("Failed to persist %d error log(s): %s", len(buf), err)
+			// Write failures must not go back through the logger: its sink would
+			// enqueue another entry and a broken database would then loop forever.
+			_, _ = fmt.Fprintf(os.Stderr, "diagnostics: failed to persist %d error log(s): %s\n", len(buf), err)
 		}
 		buf = buf[:0]
 	}
@@ -380,10 +389,16 @@ func EnsureSchema(ctx context.Context, client *ent.Client, l logging.Logger) err
 		}
 	}
 
-	for _, stmt := range stmts {
+	for i, stmt := range stmts {
 		var res sql.Result
 		if err := drv.Exec(ctx, stmt, []any{}, &res); err != nil {
-			// Index creation on an existing table may legitimately fail on MySQL.
+			// The first statement creates the table: if that fails the collector
+			// would silently fail on every write, so surface it and disable the
+			// module instead. Later statements are best-effort patches (duplicate
+			// column, existing index) and are expected to fail on upgrades.
+			if i == 0 {
+				return fmt.Errorf("failed to create error log table: %w", err)
+			}
 			if l != nil {
 				l.Debug("Error log schema statement skipped: %s", err)
 			}

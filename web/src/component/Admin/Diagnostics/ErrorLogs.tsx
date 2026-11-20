@@ -129,6 +129,7 @@ const ErrorLogs = () => {
       `${detail.method ?? ""} ${detail.path ?? ""}`,
       `user=${detail.user_id ?? 0} ip=${detail.ip ?? ""} correlation=${detail.correlation_id ?? ""}`,
       detail.detail ?? "",
+      detail.stack ? `\n--- stack ---\n${detail.stack}` : "",
     ].join("\n");
     void copyToClipboard(payload).catch(() => undefined);
   };
