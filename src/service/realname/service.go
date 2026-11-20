@@ -95,6 +95,9 @@ var (
 	ErrCancelNotAllowed = serializer.NewError(41020, "当前记录不处于待支付状态，无法取消", nil)
 	// 未支付的认证会话超过有效期：需要重新填写身份信息，而不是复用旧会话。
 	ErrSessionExpired = serializer.NewError(41021, "本次认证已超时，请重新填写身份信息后提交", nil)
+	// 已持有有效期内的认证：不允许再叠加新记录，否则已付费用户可以在有效期内
+	// 反复提交，每次继承 prepaid 免费生成新记录并不断刷新有效期。
+	ErrAlreadyVerified = serializer.NewError(41022, "您已完成实名认证，无需重复提交；如需重新认证请联系管理员撤销当前记录", nil)
 )
 
 // 支付订单状态，与 service/vas 中的 PaymentStatus* 常量保持一致。
@@ -532,6 +535,20 @@ func Submit(c *gin.Context, req *SubmitRequest) (*SubmitResponse, error) {
 	}
 	if !containsString(tpl.Methods, req.Method) {
 		return nil, ErrInvalidMethod
+	}
+
+	// An active verification already grants the benefits. Without this guard an
+	// already-paid user could submit again inside the validity window: the prepaid
+	// marker would be inherited, the new record created for free, and its validity
+	// window restarted, effectively extending the verification indefinitely.
+	// GetActiveVerifiedVerification ignores records whose validity window ended, so
+	// an expired user can still submit a renewal.
+	if active, err := client.GetActiveVerifiedVerification(ctx, u.ID); err != nil {
+		// Cannot tell whether the user is already verified: refusing the submission
+		// is safer than granting a free renewal on a database error.
+		return nil, ErrInternal.WithError(err)
+	} else if active != nil {
+		return nil, ErrAlreadyVerified
 	}
 
 	// prepaidSession carries the "already paid" state from an earlier record into
