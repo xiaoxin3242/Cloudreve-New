@@ -925,7 +925,13 @@ func (s *CreatePaymentService) Create(c *gin.Context) (*PaymentResponse, error) 
 			if v, getErr := rnClient.GetVerification(c, vid); getErr == nil && v != nil {
 				v.OrderID = payment.ID
 				if updErr := rnClient.UpdateVerification(c, v); updErr != nil {
-					dep.Logger().Warning("Failed to bind payment %d to realname verification %d: %s", payment.ID, vid, updErr)
+					// Without the binding the record still looks unpaid: a retry could
+					// leave a second payable order behind, and Cancel would void a record
+					// that was already paid. Roll the order back instead of leaving money
+					// unaccounted for.
+					_ = dep.VASClient().UpdatePaymentStatus(c, payment.ID, PaymentStatusCanceled)
+					return nil, serializer.NewError(serializer.CodeDBError,
+						"Failed to bind payment to realname verification", updErr)
 				}
 			}
 		}
