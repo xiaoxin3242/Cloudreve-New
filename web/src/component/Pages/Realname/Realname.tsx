@@ -312,14 +312,6 @@ const Realname = () => {
   const sessionActive = current?.status === "pending" || current?.status === "processing";
   const [nowTick, setNowTick] = useState(() => Date.now());
 
-  useEffect(() => {
-    if (!sessionActive) {
-      return;
-    }
-    const timer = window.setInterval(() => setNowTick(Date.now()), 1000);
-    return () => window.clearInterval(timer);
-  }, [sessionActive]);
-
   // The remaining validity of the in-flight session. The backend supplies an
   // absolute deadline; the configured TTL is only a fallback for older records.
   const sessionRemainingMs = useMemo(() => {
@@ -335,6 +327,20 @@ const Realname = () => {
   }, [sessionActive, current?.session_expires_at, current?.created_at, config?.session_ttl_seconds, nowTick]);
 
   const sessionExpired = sessionActive && sessionRemainingMs <= 0;
+
+  // Tick the countdown only while it is actually counting down. The previous
+  // version kept a one-second interval alive after expiry (the record stays
+  // "pending" until the user acts), re-rendering the whole page forever, and it
+  // started from a possibly minutes-old timestamp, so a fresh submission showed
+  // an inflated remaining time for the first second.
+  useEffect(() => {
+    if (!sessionActive || sessionExpired) {
+      return;
+    }
+    setNowTick(Date.now());
+    const timer = window.setInterval(() => setNowTick(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [sessionActive, sessionExpired]);
   const inProgress = sessionActive && !sessionExpired;
   const paidSession = !!current?.paid;
   const pendingPaymentSession = current?.status === "pending_payment";
