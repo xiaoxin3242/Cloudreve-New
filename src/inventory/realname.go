@@ -312,7 +312,14 @@ FROM realname_verifications
 WHERE user_id = ? AND deleted_at IS NULL AND status = ?
 AND (expires_at IS NULL OR expires_at > ?)
 ORDER BY id DESC LIMIT 1`, userID, RealnameStatusVerified, time.Now())
-	return c.queryOneVerification(ctx, query, args)
+	row, err := c.queryOneVerification(ctx, query, args)
+	if errors.Is(err, ErrRealnameVerificationNotFound) {
+		// "No valid record" is a normal answer, not a failure: callers decide the
+		// next step from (nil, nil). Reporting it as an error made every
+		// first-time verification fail with a 50001.
+		return nil, nil
+	}
+	return row, err
 }
 
 // GetLatestVerifiedHistory returns the newest record that went through a

@@ -433,7 +433,7 @@ func effectiveVerification(ctx context.Context, client inventory.RealnameClient,
 	case inventory.RealnameStatusPending, inventory.RealnameStatusProcessing:
 		return latest
 	}
-	if active, err := client.GetActiveVerifiedVerification(ctx, userID); err == nil {
+	if active, err := client.GetActiveVerifiedVerification(ctx, userID); err == nil && active != nil {
 		return active
 	}
 	return latest
