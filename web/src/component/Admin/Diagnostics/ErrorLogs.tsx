@@ -11,6 +11,7 @@ import {
   DialogTitle,
   Divider,
   IconButton,
+  Link,
   MenuItem,
   Stack,
   Tab,
@@ -31,6 +32,7 @@ import {
 import { ContentCopy, DeleteOutline, Download, SettingsEthernet } from "@mui/icons-material";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { Link as RouterLink } from "react-router-dom";
 import { useAppDispatch } from "../../../redux/hooks.ts";
 import { copyToClipboard } from "../../../util/index.ts";
 import PageContainer from "../../Pages/PageContainer.tsx";
@@ -536,7 +538,30 @@ const ErrorLogs = () => {
                   <Typography variant="caption" color="text.secondary">
                     {t("diagnostics.user")}
                   </Typography>
-                  <Typography variant="body2">{detail.user_id || "-"}</Typography>
+                  {detail.user_id ? (
+                    detail.user_email ? (
+                      // Jump straight to the matching account: the user list reads
+                      // the email query parameter and starts filtered by it.
+                      <Link
+                        component={RouterLink}
+                        to={`/admin/user?email=${encodeURIComponent(detail.user_email)}`}
+                        variant="body2"
+                        underline="hover"
+                        sx={{ width: "fit-content" }}
+                      >
+                        {detail.user_id}
+                      </Link>
+                    ) : (
+                      <Typography variant="body2">{detail.user_id}</Typography>
+                    )
+                  ) : (
+                    <Typography variant="body2">-</Typography>
+                  )}
+                  {(detail.user_nick || detail.user_email) && (
+                    <Typography variant="caption" color="text.secondary" sx={{ wordBreak: "break-all" }}>
+                      {[detail.user_nick, detail.user_email].filter(Boolean).join(" · ")}
+                    </Typography>
+                  )}
                 </Stack>
                 <Stack spacing={0.25} sx={{ gridColumn: { sm: "span 2" } }}>
                   <Typography variant="caption" color="text.secondary">

@@ -43,6 +43,10 @@ type Entry struct {
 	Path          string    `json:"path,omitempty"`
 	Method        string    `json:"method,omitempty"`
 	UserID        int       `json:"user_id,omitempty"`
+	// UserEmail and UserNick are resolved when the entry is read, so the admin
+	// page can jump from a log to the matching account without a second request.
+	UserEmail     string    `json:"user_email,omitempty"`
+	UserNick      string    `json:"user_nick,omitempty"`
 	CorrelationID string    `json:"correlation_id,omitempty"`
 	IP            string    `json:"ip,omitempty"`
 	UserAgent     string    `json:"user_agent,omitempty"`
@@ -471,6 +475,69 @@ func scanEntry(rows *entsql.Rows) (*Entry, error) {
 	return e, nil
 }
 
+// fillUserInfo attaches the account email and nickname to the entries so the
+// admin page can link a log row to the matching user. It is best-effort: a
+// missing account (purged or soft-deleted) or a failed lookup only leaves the
+// ids untouched and must never break the log view.
+func fillUserInfo(ctx context.Context, dep dependency.Dep, entries []*Entry) {
+	ids := make([]int, 0, len(entries))
+	seen := make(map[int]struct{}, len(entries))
+	for _, e := range entries {
+		if e == nil || e.UserID <= 0 {
+			continue
+		}
+		if _, ok := seen[e.UserID]; ok {
+			continue
+		}
+		seen[e.UserID] = struct{}{}
+		ids = append(ids, e.UserID)
+	}
+	if len(ids) == 0 {
+		return
+	}
+
+	drv := dep.DBClient().Driver()
+	if drv == nil {
+		return
+	}
+
+	placeholders := make([]string, len(ids))
+	args := make([]any, 0, len(ids))
+	for i, id := range ids {
+		placeholders[i] = "?"
+		args = append(args, id)
+	}
+	query := rebind(drv.Dialect(), `SELECT id, email, nick FROM users WHERE deleted_at IS NULL AND id IN (`+
+		strings.Join(placeholders, ",")+`)`)
+
+	rows := new(entsql.Rows)
+	if err := drv.Query(ctx, query, args, rows); err != nil {
+		return
+	}
+	defer rows.Close()
+
+	type userInfo struct{ email, nick string }
+	found := make(map[int]userInfo, len(ids))
+	for rows.Next() {
+		var id int
+		var email, nick string
+		if err := rows.Scan(&id, &email, &nick); err != nil {
+			return
+		}
+		found[id] = userInfo{email: email, nick: nick}
+	}
+
+	for _, e := range entries {
+		if e == nil {
+			continue
+		}
+		if info, ok := found[e.UserID]; ok {
+			e.UserEmail = info.email
+			e.UserNick = info.nick
+		}
+	}
+}
+
 // buildWhere translates a Filter into the WHERE clause shared by the list, the
 // JSON export and the 404 statistics, so the three views cannot drift apart.
 func buildWhere(f Filter) (string, []any) {
@@ -583,6 +650,7 @@ FROM error_logs WHERE `+cond+` ORDER BY id DESC LIMIT ?`),
 		}
 	}
 
+	fillUserInfo(ctx, dep, items)
 	return &ExportResult{
 		Items:       items,
 		Total:       total,
@@ -642,6 +710,7 @@ FROM error_logs WHERE `+cond+` ORDER BY id DESC LIMIT ? OFFSET ?`),
 		}
 		items = append(items, e)
 	}
+	fillUserInfo(ctx, dep, items)
 	return &ListResult{Items: items, Total: total, Page: page, PageSize: size}, nil
 }
 
@@ -662,7 +731,12 @@ func Get(ctx context.Context, dep dependency.Dep, id int) (*Entry, error) {
 	if !rows.Next() {
 		return nil, nil
 	}
-	return scanEntry(rows)
+	entry, err := scanEntry(rows)
+	if err != nil {
+		return nil, err
+	}
+	fillUserInfo(ctx, dep, []*Entry{entry})
+	return entry, nil
 }
 
 // DeleteBefore removes entries older than the given moment, or everything when

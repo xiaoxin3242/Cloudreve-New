@@ -9,6 +9,9 @@ export interface DiagnosticErrorLog {
   path?: string;
   method?: string;
   user_id?: number;
+  /** 账号邮箱/昵称，读取日志时由服务端补齐，用于跳转到用户列表 */
+  user_email?: string;
+  user_nick?: string;
   correlation_id?: string;
   ip?: string;
   user_agent?: string;
