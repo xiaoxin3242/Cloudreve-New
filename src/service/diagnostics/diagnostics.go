@@ -31,6 +31,9 @@ const (
 	maxMessageLen = 500
 	maxDetailLen  = 6000
 	maxFieldLen   = 500
+	// maxKeywordLen bounds the free-text filters: an unbounded LIKE pattern can
+	// exceed the driver/packet limit and turns a typo into a 500.
+	maxKeywordLen = 200
 )
 
 // Entry is one recorded server-side error.
@@ -584,6 +587,7 @@ func buildWhere(f Filter) (string, []any) {
 		args = append(args, lv)
 	}
 	if kw := strings.TrimSpace(f.Keyword); kw != "" {
+		kw = truncate(kw, maxKeywordLen)
 		where = append(where, "(message LIKE ? OR detail LIKE ? OR path LIKE ?)")
 		like := "%" + kw + "%"
 		args = append(args, like, like, like)
@@ -607,11 +611,11 @@ func buildWhere(f Filter) (string, []any) {
 	var userArgs []any
 	if name := strings.TrimSpace(f.Username); name != "" {
 		userConds = append(userConds, "nick LIKE ?")
-		userArgs = append(userArgs, "%"+name+"%")
+		userArgs = append(userArgs, "%"+truncate(name, 100)+"%")
 	}
 	if email := strings.TrimSpace(f.Email); email != "" {
 		userConds = append(userConds, "email LIKE ?")
-		userArgs = append(userArgs, "%"+email+"%")
+		userArgs = append(userArgs, "%"+truncate(email, 100)+"%")
 	}
 	if len(userConds) > 0 {
 		where = append(where, "user_id IN (SELECT id FROM users WHERE deleted_at IS NULL AND ("+

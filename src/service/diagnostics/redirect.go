@@ -361,7 +361,7 @@ func NotFoundStats(ctx context.Context, dep dependency.Dep, f NotFoundFilter) (*
 	}
 	if kw := strings.TrimSpace(f.Keyword); kw != "" {
 		where = append(where, "path LIKE ?")
-		args = append(args, "%"+kw+"%")
+		args = append(args, "%"+truncate(kw, maxKeywordLen)+"%")
 	}
 	cond := strings.Join(where, " AND ")
 
