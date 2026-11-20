@@ -56,18 +56,28 @@ export function setRef<T>(val: T, ...refs: MutableRefList<T>): void {
   });
 }
 
-export const copyToClipboard = (text: string) => {
+export const copyToClipboard = async (text: string) => {
   if (navigator.clipboard) {
-    navigator.clipboard.writeText(text);
-    enqueueSnackbar(i18next.t("setting.copied"), {
-      action: DefaultCloseAction,
-    });
-  } else {
-    enqueueSnackbar(i18next.t("setting.pleaseManuallyCopy"), {
-      variant: "warning",
-      action: DefaultCloseAction,
-    });
+    try {
+      await navigator.clipboard.writeText(text);
+      enqueueSnackbar(i18next.t("setting.copied"), {
+        action: DefaultCloseAction,
+      });
+    } catch {
+      // Browsers reject writeText on plain http, inside a sandboxed iframe or
+      // when the user denies permission. Reporting "copied" regardless was
+      // simply wrong, and the rejected promise was left unhandled.
+      enqueueSnackbar(i18next.t("setting.pleaseManuallyCopy"), {
+        variant: "warning",
+        action: DefaultCloseAction,
+      });
+    }
+    return;
   }
+  enqueueSnackbar(i18next.t("setting.pleaseManuallyCopy"), {
+    variant: "warning",
+    action: DefaultCloseAction,
+  });
 };
 
 export const sendLink = (name: string, url: string) => {
