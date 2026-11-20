@@ -78,10 +78,13 @@ var (
 	globalCollector *collector
 	initOnce        sync.Once
 
-	// Deduplication keeps a hot failing path from flooding the table.
-	dedupeMu     sync.Mutex
-	dedupe       = map[string]time.Time{}
-	dedupeWindow = 30 * time.Second
+	// Deduplication keeps a hot failing path from flooding the table. Warnings get a
+	// longer window than errors: they are far more numerous and usually describe a
+	// repeating condition rather than a single incident.
+	dedupeMu      sync.Mutex
+	dedupe        = map[string]time.Time{}
+	dedupeWindow  = 60 * time.Second
+	warningWindow = 5 * time.Minute
 
 	idCardRe = regexp.MustCompile(`\b\d{17}[\dXx]\b`)
 	emailRe  = regexp.MustCompile(`[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}`)
@@ -108,6 +111,12 @@ func Init(ctx context.Context, dep dependency.Dep) {
 // enqueues the entry without blocking the response.
 func Capture(c context.Context, res serializer.Response, raw error) {
 	if globalCollector == nil {
+		return
+	}
+
+	// Unauthenticated polling is a normal client state (expired session while a page
+	// keeps polling); recording it would only bury real failures.
+	if res.Code == serializer.CodeCheckLogin {
 		return
 	}
 
@@ -213,15 +222,19 @@ func allow(e Entry) bool {
 	key := fmt.Sprintf("%s|%s|%d|%s|%s", e.Source, e.Level, e.Code, e.Path, truncate(e.Message, 160))
 
 	now := time.Now()
+	window := dedupeWindow
+	if e.Level == "warning" {
+		window = warningWindow
+	}
 	dedupeMu.Lock()
 	defer dedupeMu.Unlock()
-	if seen, ok := dedupe[key]; ok && now.Sub(seen) < dedupeWindow {
+	if seen, ok := dedupe[key]; ok && now.Sub(seen) < window {
 		return false
 	}
 	dedupe[key] = now
 	if len(dedupe) > 4096 {
 		for k, seen := range dedupe {
-			if now.Sub(seen) > dedupeWindow {
+			if now.Sub(seen) > warningWindow {
 				delete(dedupe, k)
 			}
 		}
