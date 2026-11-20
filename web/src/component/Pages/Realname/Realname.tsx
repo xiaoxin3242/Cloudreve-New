@@ -758,10 +758,18 @@ const Realname = () => {
           onCompleted={() => {
             refreshVerification();
             // 认证已完成，去掉一次性的返回码，避免刷新后再次尝试兑换。
+            // The provider may return either "code" or "token"; both are
+            // single-use, and the reload below would try to redeem a second time.
             try {
               const url = new URL(window.location.href);
-              if (url.searchParams.has("code")) {
-                url.searchParams.delete("code");
+              let changed = false;
+              for (const key of ["code", "token"]) {
+                if (url.searchParams.has(key)) {
+                  url.searchParams.delete(key);
+                  changed = true;
+                }
+              }
+              if (changed) {
                 window.history.replaceState(null, "", url.toString());
               }
             } catch {
