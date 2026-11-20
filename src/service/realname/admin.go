@@ -440,11 +440,13 @@ func AdminListVerifications(c *gin.Context) (*AdminVerificationList, error) {
 	for _, item := range items {
 		paid, paidFee, paidOrderID := prepaidMetaOf(item.Extra)
 		renewal := paid
-		if !renewal {
+		if !renewal && item.Status != inventory.RealnameStatusPendingPayment && item.Fee > 0 {
+			// A fee on a non-pending-payment row means the user was charged (online
+			// order or credit/balance). An order id alone is not proof of payment:
+			// a cancelled unpaid record keeps it until the order is fulfilled.
+			paid, paidFee = true, item.Fee
 			if item.OrderID > 0 {
-				paid, paidFee, paidOrderID = true, item.Fee, item.OrderID
-			} else if item.Status != inventory.RealnameStatusPendingPayment && item.Fee > 0 {
-				paid, paidFee = true, item.Fee
+				paidOrderID = item.OrderID
 			}
 		}
 		enriched = append(enriched, &AdminVerificationItem{

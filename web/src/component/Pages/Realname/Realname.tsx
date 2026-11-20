@@ -156,6 +156,9 @@ const Realname = () => {
     // the logged-in user instead.
     let codeConsumed = false;
     let attempts = 0;
+    // Follow the configured session lifetime instead of a fixed three minutes;
+    // a long TTL would otherwise stop the page before the session ends.
+    const maxAttempts = Math.max(20, Math.ceil((config?.session_ttl_seconds ?? 1800) / 3) + 5);
 
     const poll = async () => {
       try {
@@ -175,7 +178,7 @@ const Realname = () => {
           // Give up after roughly three minutes so a rejected or abandoned
           // session does not poll forever.
           attempts += 1;
-          if (attempts < 60) {
+          if (attempts < maxAttempts) {
             timer = setTimeout(poll, 3000);
           }
         }
@@ -190,7 +193,7 @@ const Realname = () => {
       stopped = true;
       if (timer) clearTimeout(timer);
     };
-  }, [dispatch, token]);
+  }, [dispatch, token, config?.session_ttl_seconds]);
 
   const onSubmit = async (forceNew = false) => {
     setError("");
@@ -755,6 +758,7 @@ const Realname = () => {
         <RealnameAuthDialog
           open={!!authURL}
           url={authURL}
+          ttlSeconds={config?.session_ttl_seconds}
           onClose={() => setAuthURL("")}
           onCompleted={() => {
             refreshVerification();

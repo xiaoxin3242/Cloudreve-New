@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/url"
 	"regexp"
 	"strconv"
@@ -545,8 +546,33 @@ func Submit(c *gin.Context, req *SubmitRequest) (*SubmitResponse, error) {
 	if latest, err := client.GetLatestVerification(ctx, u.ID); err == nil && latest != nil &&
 		latest.TemplateID == tpl.ID {
 		prepaid, metaFee, metaOrder := prepaidMetaOf(latest.Extra)
-		if latest.OrderID > 0 || prepaid ||
-			(latest.Status != inventory.RealnameStatusPendingPayment && latest.Fee > 0) {
+		// An order id alone does not prove payment: a cancelled or voided unpaid
+		// record keeps its order id. Only a gateway-confirmed payment may make the
+		// next attempt free, otherwise a user who cancels the cashier and submits
+		// again would receive a free verification.
+		paidOrder := false
+		if latest.OrderID > 0 {
+			p, err := dep.VASClient().GetPaymentByID(ctx, latest.OrderID)
+			if err != nil {
+				// Unknown payment state: refusing the submission is safer than
+				// granting a free retry or charging a user who already paid.
+				return nil, ErrInternal.WithError(err)
+			}
+			if p != nil {
+				switch p.Status {
+				case paymentStatusPaid, paymentStatusFulfilling, paymentStatusFulfilled, paymentStatusFulfillFailed:
+					paidOrder = true
+				}
+			}
+		}
+		// A fee only proves payment when no order is attached (credit/balance
+		// checkout). An online record always carries an order id once it is paid,
+		// so a fee on an order-backed row that failed the gateway check above must
+		// not be trusted: legacy rows voided while still unpaid kept the template
+		// price as their fee.
+		feePaid := latest.OrderID == 0 &&
+			latest.Status != inventory.RealnameStatusPendingPayment && latest.Fee > 0
+		if paidOrder || prepaid || feePaid {
 			prepaidSession = true
 			prepaidFee, prepaidOrderID = latest.Fee, latest.OrderID
 			if metaFee > 0 {
@@ -1100,7 +1126,7 @@ func viewVerification(v *inventory.RealnameVerification, notifyDays int, session
 		CreatedAt:    v.CreatedAt,
 
 		SessionExpiresAt: sessionExpires,
-		Paid: v.OrderID > 0 || extraPrepaid(v.Extra) ||
+		Paid: extraPrepaid(v.Extra) ||
 			(v.Status != inventory.RealnameStatusPendingPayment && v.Fee > 0),
 	}
 }
@@ -1387,10 +1413,16 @@ func Cancel(c *gin.Context, req *CancelRequest) error {
 	}
 
 	v.Status = inventory.RealnameStatusExpired
+	// Nothing was charged for a cancelled application, but the pending-payment
+	// row carries the template price as its fee. Keeping it would make the next
+	// attempt look prepaid and hand out a free verification.
+	originalFee, originalOrderID := v.Fee, v.OrderID
+	v.Fee = 0
 	if err := client.UpdateVerification(ctx, v); err != nil {
 		return serializer.NewError(serializer.CodeDBError, "取消实名认证记录失败", err)
 	}
-	_ = client.AddLog(ctx, v.ID, v.UserID, u.ID, "cancel", "cancelled pending payment")
+	_ = client.AddLog(ctx, v.ID, v.UserID, u.ID, "cancel",
+		fmt.Sprintf("cancelled pending payment (fee=%d, order=%d)", originalFee, originalOrderID))
 	return nil
 }
 
