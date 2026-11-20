@@ -1373,7 +1373,7 @@
     "priceBalance": "余额",
     "pricePayment": "在线支付",
     "continuePayment": "继续支付",
-    "pendingPaymentHint": "该实名认证已生成待支付订单，可点击「继续支付」重新发起支付。",
+    "pendingPaymentHint": "该实名认证已生成待支付订单。如未完成支付，请取消当前记录后重新填写认证信息并提交。",
     "paymentProcessing": "支付已完成，实名认证正在准备中，请稍后刷新页面查看进度。"
   }
 }

@@ -376,16 +376,6 @@ const Realname = () => {
     }
   };
 
-  // An unpaid application keeps its identity; reopening the payment dialog with
-  // the existing record is enough, no new record or charge is created here.
-  const onPayPending = () => {
-    if (!current?.id) {
-      return;
-    }
-    setPaymentVerificationID(current.id);
-    setPaymentOpen(true);
-  };
-
   if (loading) {
     return (
       <PageContainer>
@@ -623,27 +613,14 @@ const Realname = () => {
                 severity="warning"
                 sx={{ mt: 2 }}
                 action={
-                  <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: "wrap" }}>
-                    <Button
-                      size="small"
-                      onClick={() => {
-                        if (current?.id) {
-                          setPaymentVerificationID(current.id);
-                          setPaymentOpen(true);
-                        }
-                      }}
-                    >
-                      {t("realname.continuePayment")}
-                    </Button>
-                    <Button
-                      size="small"
-                      color="warning"
-                      disabled={cancelling}
-                      onClick={() => onCancelPending(current?.id)}
-                    >
-                      {t("realname.cancelPending")}
-                    </Button>
-                  </Stack>
+                  <Button
+                    size="small"
+                    color="warning"
+                    disabled={cancelling}
+                    onClick={() => onCancelPending(current?.id)}
+                  >
+                    {t("realname.cancelPending")}
+                  </Button>
                 }
               >
                 {t("realname.pendingPaymentHint")}
@@ -711,7 +688,7 @@ const Realname = () => {
                       loading={submitting}
                       onClick={
                         pendingPaymentSession
-                          ? () => onPayPending()
+                          ? () => onCancelPending(current?.id)
                           : showIdentityForm
                             ? () => onSubmit(sessionActive)
                             : () => onResume()
@@ -720,7 +697,7 @@ const Realname = () => {
                       sx={{ minWidth: 168 }}
                     >
                       {pendingPaymentSession
-                        ? t("realname.continuePayment")
+                        ? t("realname.cancelPending")
                         : showIdentityForm
                           ? t("realname.start")
                           : t("realname.refreshQr")}

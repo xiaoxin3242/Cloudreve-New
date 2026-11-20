@@ -1372,7 +1372,7 @@
     "priceBalance": "balance",
     "pricePayment": "online payment",
     "continuePayment": "Continue payment",
-    "pendingPaymentHint": "A payment for this verification is still pending. Use \"Continue payment\" to start a new one.",
+    "pendingPaymentHint": "A payment order for this verification is still pending. If you did not complete it, cancel this record and submit the verification again.",
     "paymentProcessing": "Payment received. The verification is being prepared, please refresh in a moment."
   }
 }
