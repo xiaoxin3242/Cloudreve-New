@@ -1112,7 +1112,18 @@ func initMasterRouter(dep dependency.Dep) *gin.Engine {
 				diagnostics := admin.Group("diagnostics")
 				{
 					diagnostics.GET("errors", controllers.AdminDiagnosticErrors)
+					diagnostics.GET("export", controllers.AdminDiagnosticExport)
 					diagnostics.GET("errors/:id", controllers.AdminDiagnosticError)
+					diagnostics.GET("not-found", controllers.AdminDiagnosticNotFound)
+					diagnostics.GET("redirects", controllers.AdminDiagnosticRedirects)
+					diagnostics.POST("redirects",
+						middleware.RequiredScopes(types.ScopeAdminWrite),
+						controllers.AdminDiagnosticRedirectUpsert,
+					)
+					diagnostics.POST("redirects/delete",
+						middleware.RequiredScopes(types.ScopeAdminWrite),
+						controllers.AdminDiagnosticRedirectDelete,
+					)
 					diagnostics.POST("errors/clear",
 						middleware.RequiredScopes(types.ScopeAdminWrite),
 						controllers.AdminDiagnosticClear,

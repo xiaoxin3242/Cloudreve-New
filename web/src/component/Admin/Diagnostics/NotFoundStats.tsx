@@ -1,0 +1,351 @@
+import {
+  Alert,
+  Box,
+  Button,
+  Checkbox,
+  Chip,
+  CircularProgress,
+  Divider,
+  IconButton,
+  Link,
+  MenuItem,
+  Stack,
+  Table,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableHead,
+  TablePagination,
+  TableRow,
+  TextField,
+  Tooltip,
+  Typography,
+} from "@mui/material";
+import { DeleteOutline, LinkOff, OpenInNew, Refresh, SettingsEthernet } from "@mui/icons-material";
+import { useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
+import { useAppDispatch } from "../../../redux/hooks.ts";
+import { deleteRedirectRules, listNotFoundPaths, NotFoundPath } from "../../../api/diagnostics.ts";
+import RedirectDialog from "./RedirectDialog.tsx";
+import { formatDiagnosticTime } from "./format.ts";
+
+const dayOptions = [0, 1, 3, 7, 30];
+
+/**
+ * 404 paths aggregated by hit count. The list is the entry point for repairing
+ * links: select one or more paths and point them at a new URL, which turns the
+ * previous 404 into a 302 without touching the files themselves.
+ */
+const NotFoundStats = () => {
+  const dispatch = useAppDispatch();
+  const { t } = useTranslation("dashboard");
+
+  const [items, setItems] = useState<NotFoundPath[]>([]);
+  const [total, setTotal] = useState(0);
+  const [page, setPage] = useState(0);
+  const [pageSize, setPageSize] = useState(50);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+
+  const [keyword, setKeyword] = useState("");
+  const [days, setDays] = useState(0);
+  const [appliedKeyword, setAppliedKeyword] = useState("");
+  const [appliedDays, setAppliedDays] = useState(0);
+
+  const [selected, setSelected] = useState<string[]>([]);
+  const [dialogOpen, setDialogOpen] = useState(false);
+  const [dialogSources, setDialogSources] = useState<string[]>([]);
+  const [dialogTarget, setDialogTarget] = useState("");
+
+  const load = () => {
+    setLoading(true);
+    setError("");
+    dispatch(
+      listNotFoundPaths({
+        page: page + 1,
+        page_size: pageSize,
+        keyword: appliedKeyword || undefined,
+        days: appliedDays > 0 ? appliedDays : undefined,
+      }),
+    )
+      .then((resp) => {
+        setItems(resp?.items ?? []);
+        setTotal(resp?.total ?? 0);
+        // Selections are path based, so they survive paging; drop the ones that
+        // no longer match the current query to avoid acting on invisible rows.
+        const paths = new Set((resp?.items ?? []).map((item) => item.path));
+        setSelected((prev) => (prev.length === 0 ? prev : prev.filter((path) => paths.has(path))));
+      })
+      .catch((e) => setError(e instanceof Error ? e.message : t("diagnostics.loadFailed")))
+      .finally(() => setLoading(false));
+  };
+
+  useEffect(load, [dispatch, page, pageSize, appliedKeyword, appliedDays]);
+
+  const applyFilters = () => {
+    setPage(0);
+    setAppliedKeyword(keyword.trim());
+    setAppliedDays(days);
+    setSelected([]);
+  };
+
+  const resetFilters = () => {
+    setPage(0);
+    setKeyword("");
+    setDays(0);
+    setAppliedKeyword("");
+    setAppliedDays(0);
+    setSelected([]);
+  };
+
+  const currentPaths = items.map((item) => item.path);
+  const allSelected = currentPaths.length > 0 && currentPaths.every((path) => selected.includes(path));
+
+  const toggleAll = () => {
+    if (allSelected) {
+      setSelected((prev) => prev.filter((path) => !currentPaths.includes(path)));
+      return;
+    }
+    setSelected((prev) => Array.from(new Set([...prev, ...currentPaths])));
+  };
+
+  const toggleOne = (path: string) => {
+    setSelected((prev) => (prev.includes(path) ? prev.filter((item) => item !== path) : [...prev, path]));
+  };
+
+  const openDialog = (sources: string[], target = "") => {
+    setDialogSources(sources);
+    setDialogTarget(target);
+    setDialogOpen(true);
+  };
+
+  const removeRule = (id?: number) => {
+    if (!id) {
+      return;
+    }
+    dispatch(deleteRedirectRules([id]))
+      .then((resp) => {
+        setNotice(t("diagnostics.redirectDeleted", { count: resp?.deleted ?? 1 }));
+        load();
+      })
+      .catch((e) => setError(e instanceof Error ? e.message : t("diagnostics.redirectDeleteFailed")));
+  };
+
+  return (
+    <Stack spacing={2}>
+      <Alert severity="info" variant="outlined" sx={{ py: 0.25 }}>
+        {t("diagnostics.notFoundHint")}
+      </Alert>
+
+      <Stack direction="row" spacing={1.5} useFlexGap flexWrap="wrap" alignItems="center">
+        <TextField
+          size="small"
+          label={t("diagnostics.notFoundKeyword")}
+          value={keyword}
+          onChange={(e) => setKeyword(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              applyFilters();
+            }
+          }}
+          sx={{ width: { xs: "100%", sm: 320 } }}
+        />
+        <TextField
+          select
+          size="small"
+          label={t("diagnostics.days")}
+          value={String(days)}
+          onChange={(e) => setDays(Number(e.target.value))}
+          sx={{ width: 152 }}
+        >
+          {dayOptions.map((d) => (
+            <MenuItem key={d} value={String(d)}>
+              {d === 0 ? t("diagnostics.allDays") : t("diagnostics.lastDays", { days: d })}
+            </MenuItem>
+          ))}
+        </TextField>
+        <Button variant="contained" disableElevation onClick={applyFilters}>
+          {t("diagnostics.apply")}
+        </Button>
+        <Button onClick={resetFilters}>{t("diagnostics.reset")}</Button>
+        <Box sx={{ flexGrow: 1 }} />
+        <Button
+          variant="outlined"
+          startIcon={<SettingsEthernet />}
+          disabled={selected.length === 0}
+          onClick={() => openDialog(selected)}
+        >
+          {t("diagnostics.batchRedirect")}
+          {selected.length > 0 ? ` (${selected.length})` : ""}
+        </Button>
+        <Tooltip title={t("diagnostics.refresh")}>
+          <span>
+            <IconButton onClick={load} disabled={loading}>
+              <Refresh />
+            </IconButton>
+          </span>
+        </Tooltip>
+      </Stack>
+
+      {notice && (
+        <Alert severity="success" onClose={() => setNotice("")}>
+          {notice}
+        </Alert>
+      )}
+      {error && (
+        <Alert severity="error" onClose={() => setError("")}>
+          {error}
+        </Alert>
+      )}
+
+      <Box sx={{ border: 1, borderColor: "divider", borderRadius: 2, overflow: "hidden" }}>
+        <TableContainer>
+          <Table size="small">
+            <TableHead>
+              <TableRow sx={{ "& th": { bgcolor: "action.hover", fontWeight: 600, py: 1.25 } }}>
+                <TableCell padding="checkbox">
+                  <Checkbox
+                    size="small"
+                    indeterminate={selected.length > 0 && !allSelected}
+                    checked={allSelected}
+                    onChange={toggleAll}
+                    disabled={items.length === 0}
+                  />
+                </TableCell>
+                <TableCell>{t("diagnostics.path")}</TableCell>
+                <TableCell sx={{ width: 92 }} align="right">
+                  {t("diagnostics.hitCount")}
+                </TableCell>
+                <TableCell sx={{ width: 172 }}>{t("diagnostics.lastSeen")}</TableCell>
+                <TableCell sx={{ width: 300 }}>{t("diagnostics.redirectTarget")}</TableCell>
+                <TableCell sx={{ width: 132 }} align="right">
+                  {t("diagnostics.actions")}
+                </TableCell>
+              </TableRow>
+            </TableHead>
+            <TableBody>
+              {loading ? (
+                <TableRow>
+                  <TableCell colSpan={6} align="center" sx={{ py: 8 }}>
+                    <CircularProgress size={24} />
+                  </TableCell>
+                </TableRow>
+              ) : items.length === 0 ? (
+                <TableRow>
+                  <TableCell colSpan={6} align="center" sx={{ py: 8 }}>
+                    <Typography variant="body2" color="text.secondary">
+                      {t("diagnostics.notFoundEmpty")}
+                    </Typography>
+                  </TableCell>
+                </TableRow>
+              ) : (
+                items.map((item) => (
+                  <TableRow key={item.path} hover sx={{ "&:last-child td": { borderBottom: 0 } }}>
+                    <TableCell padding="checkbox">
+                      <Checkbox
+                        size="small"
+                        checked={selected.includes(item.path)}
+                        onChange={() => toggleOne(item.path)}
+                      />
+                    </TableCell>
+                    <TableCell sx={{ maxWidth: 0 }}>
+                      <Typography variant="body2" fontFamily="monospace" noWrap title={item.path}>
+                        {item.path}
+                      </Typography>
+                    </TableCell>
+                    <TableCell align="right">
+                      <Chip size="small" variant="outlined" color="warning" label={item.count} />
+                    </TableCell>
+                    <TableCell sx={{ whiteSpace: "nowrap" }}>
+                      <Typography variant="body2" fontFamily="monospace" color="text.secondary">
+                        {formatDiagnosticTime(item.last_seen)}
+                      </Typography>
+                    </TableCell>
+                    <TableCell sx={{ maxWidth: 0 }}>
+                      {item.target_url ? (
+                        <Tooltip title={item.target_url}>
+                          <Link
+                            href={item.target_url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            variant="body2"
+                            fontFamily="monospace"
+                            sx={{ display: "inline-flex", alignItems: "center", gap: 0.5 }}
+                          >
+                            <Typography variant="body2" fontFamily="monospace" noWrap component="span">
+                              {item.target_url}
+                            </Typography>
+                            <OpenInNew sx={{ fontSize: 14 }} />
+                          </Link>
+                        </Tooltip>
+                      ) : (
+                        <Typography variant="body2" color="text.disabled">
+                          {t("diagnostics.noRedirect")}
+                        </Typography>
+                      )}
+                    </TableCell>
+                    <TableCell align="right">
+                      <Tooltip title={t("diagnostics.setRedirect")}>
+                        <IconButton size="small" onClick={() => openDialog([item.path], item.target_url ?? "")}>
+                          <SettingsEthernet fontSize="small" />
+                        </IconButton>
+                      </Tooltip>
+                      {item.rule_id ? (
+                        <Tooltip title={t("diagnostics.removeRedirect")}>
+                          <IconButton size="small" color="error" onClick={() => removeRule(item.rule_id)}>
+                            <LinkOff fontSize="small" />
+                          </IconButton>
+                        </Tooltip>
+                      ) : (
+                        <Tooltip title={t("diagnostics.removeRedirect")}>
+                          <span>
+                            <IconButton size="small" disabled>
+                              <DeleteOutline fontSize="small" />
+                            </IconButton>
+                          </span>
+                        </Tooltip>
+                      )}
+                    </TableCell>
+                  </TableRow>
+                ))
+              )}
+            </TableBody>
+          </Table>
+        </TableContainer>
+        <Divider />
+        <Box sx={{ display: "flex", justifyContent: "flex-end" }}>
+          <TablePagination
+            component="div"
+            count={total}
+            page={page}
+            rowsPerPage={pageSize}
+            rowsPerPageOptions={[20, 50, 100]}
+            onPageChange={(_, value) => setPage(value)}
+            onRowsPerPageChange={(e) => {
+              setPage(0);
+              setPageSize(Number(e.target.value));
+            }}
+            labelRowsPerPage={t("diagnostics.rowsPerPage")}
+            labelDisplayedRows={({ from, to, count }) => t("diagnostics.displayedRows", { from, to, count })}
+            sx={{ ".MuiTablePagination-toolbar": { minHeight: 48, pl: 2 } }}
+          />
+        </Box>
+      </Box>
+
+      <RedirectDialog
+        open={dialogOpen}
+        sources={dialogSources}
+        initialTarget={dialogTarget}
+        onClose={() => setDialogOpen(false)}
+        onSaved={(saved) => {
+          setNotice(t("diagnostics.redirectSaved", { count: saved }));
+          setSelected([]);
+          load();
+        }}
+      />
+    </Stack>
+  );
+};
+
+export default NotFoundStats;

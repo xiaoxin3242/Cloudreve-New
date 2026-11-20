@@ -13,6 +13,7 @@ import {
   IconButton,
   MenuItem,
   Stack,
+  Tab,
   Table,
   TableBody,
   TableCell,
@@ -20,13 +21,14 @@ import {
   TableHead,
   TablePagination,
   TableRow,
+  Tabs,
   TextField,
   Tooltip,
   Typography,
   useMediaQuery,
   useTheme,
 } from "@mui/material";
-import { ContentCopy, DeleteOutline } from "@mui/icons-material";
+import { ContentCopy, DeleteOutline, Download, SettingsEthernet } from "@mui/icons-material";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useAppDispatch } from "../../../redux/hooks.ts";
@@ -37,32 +39,35 @@ import {
   clearDiagnosticErrors,
   deleteDiagnosticErrors,
   DiagnosticErrorLog,
+  exportDiagnosticErrors,
   getDiagnosticError,
   listDiagnosticErrors,
 } from "../../../api/diagnostics.ts";
+import NotFoundStats from "./NotFoundStats.tsx";
+import RedirectDialog from "./RedirectDialog.tsx";
+import { formatDiagnosticTime } from "./format.ts";
 
 const dayOptions = [0, 1, 3, 7, 30];
 
-const pad = (value: number) => value.toString().padStart(2, "0");
-
-// The browser locale of an operator is not necessarily the locale of the site,
-// and the ISO string is long enough to steal width from the message column.
-const formatTime = (iso: string) => {
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) {
-    return iso;
-  }
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(
-    date.getHours(),
-  )}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
+const emptyFilters = {
+  code: "",
+  level: "",
+  keyword: "",
+  from: "",
+  to: "",
+  userId: "",
+  username: "",
+  email: "",
 };
+
+type Filters = typeof emptyFilters;
 
 type Level = "error" | "warning" | "panic";
 
-const levelColor = (level: string): "error" | "warning" => (level === "warning" ? "warning" : "error");
+const levelColor = (level?: string): "error" | "warning" => (level === "warning" ? "warning" : "error");
 
 const levelLabelKey = (
-  level: string,
+  level?: string,
 ): "diagnostics.levelWarning" | "diagnostics.levelPanic" | "diagnostics.levelError" => {
   switch (level) {
     case "warning":
@@ -80,33 +85,48 @@ const ErrorLogs = () => {
   const theme = useTheme();
   const isNarrow = useMediaQuery(theme.breakpoints.down("md"));
 
+  const [tab, setTab] = useState(0);
+
   const [items, setItems] = useState<DiagnosticErrorLog[]>([]);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(0);
   const [pageSize, setPageSize] = useState(50);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
 
-  const [filters, setFilters] = useState({ code: "", level: "", keyword: "", days: 0 });
-  const [applied, setApplied] = useState({ code: "", level: "", keyword: "", days: 0 });
+  const [filters, setFilters] = useState<Filters>(emptyFilters);
+  const [applied, setApplied] = useState<Filters>(emptyFilters);
 
   const [detail, setDetail] = useState<DiagnosticErrorLog | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
+  const [redirectOpen, setRedirectOpen] = useState(false);
+  const [exporting, setExporting] = useState(false);
   const [clearOpen, setClearOpen] = useState(false);
   const [clearDays, setClearDays] = useState(30);
   const [clearing, setClearing] = useState(false);
+
+  // The list and the export must send the exact same filter, otherwise the file
+  // the operator downloads is not the view they were looking at.
+  const buildParams = () => ({
+    code: applied.code ? Number(applied.code) : undefined,
+    level: applied.level || undefined,
+    keyword: applied.keyword.trim() || undefined,
+    user_id: applied.userId ? Number(applied.userId) : undefined,
+    username: applied.username.trim() || undefined,
+    email: applied.email.trim() || undefined,
+    from: applied.from ? new Date(applied.from).toISOString() : undefined,
+    to: applied.to ? new Date(applied.to).toISOString() : undefined,
+  });
 
   const load = () => {
     setLoading(true);
     setError("");
     dispatch(
       listDiagnosticErrors({
+        ...buildParams(),
         page: page + 1,
         page_size: pageSize,
-        code: applied.code ? Number(applied.code) : undefined,
-        level: applied.level || undefined,
-        keyword: applied.keyword || undefined,
-        days: applied.days > 0 ? applied.days : undefined,
       }),
     )
       .then((resp) => {
@@ -126,8 +146,38 @@ const ErrorLogs = () => {
 
   const resetFilters = () => {
     setPage(0);
-    setFilters({ code: "", level: "", keyword: "", days: 0 });
-    setApplied({ code: "", level: "", keyword: "", days: 0 });
+    setFilters({ ...emptyFilters });
+    setApplied({ ...emptyFilters });
+  };
+
+  const doExport = () => {
+    setExporting(true);
+    setError("");
+    dispatch(exportDiagnosticErrors(buildParams()))
+      .then((payload) => {
+        if (!payload || !payload.items || payload.items.length === 0) {
+          setNotice(t("diagnostics.exportEmpty"));
+          return;
+        }
+
+        const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json;charset=utf-8" });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = `error-logs-${new Date().toISOString().replace(/[:.]/g, "-")}.json`;
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        URL.revokeObjectURL(url);
+
+        setNotice(
+          payload.truncated
+            ? t("diagnostics.exportedTruncated", { count: payload.items.length, total: payload.total })
+            : t("diagnostics.exported", { count: payload.items.length }),
+        );
+      })
+      .catch((e) => setError(e instanceof Error ? e.message : t("diagnostics.exportFailed")))
+      .finally(() => setExporting(false));
   };
 
   const openDetail = (item: DiagnosticErrorLog) => {
@@ -136,6 +186,7 @@ const ErrorLogs = () => {
     // situation this page is meant to debug).
     setDetail(item);
     setDetailLoading(true);
+    setRedirectOpen(false);
     dispatch(getDiagnosticError(item.id))
       .then((resp) => {
         if (resp) {
@@ -180,11 +231,12 @@ const ErrorLogs = () => {
       detail.detail ?? "",
       detail.stack ? `\n--- stack ---\n${detail.stack}` : "",
     ].join("\n");
-    void copyToClipboard(payload).catch(() => undefined);
+    copyToClipboard(payload);
   };
 
   const columnCount = isNarrow ? 5 : 7;
   const level = (detail?.level ?? "error") as Level;
+  const canRedirect = !!detail && detail.code === 404 && !!detail.path;
 
   return (
     <PageContainer>
@@ -206,184 +258,235 @@ const ErrorLogs = () => {
           }
         />
 
-        <Stack spacing={2}>
-          <Alert severity="info" variant="outlined" sx={{ py: 0.25 }}>
-            {t("diagnostics.hint")}
-          </Alert>
+        <Tabs
+          value={tab}
+          onChange={(_, value) => setTab(value)}
+          sx={{ mb: 2, borderBottom: 1, borderColor: "divider" }}
+        >
+          <Tab label={t("diagnostics.tabLogs")} />
+          <Tab label={t("diagnostics.tabNotFound")} />
+        </Tabs>
 
-          <Stack direction="row" spacing={1.5} useFlexGap flexWrap="wrap" alignItems="center">
-            <TextField
-              size="small"
-              label={t("diagnostics.code")}
-              value={filters.code}
-              onChange={(e) => setFilters((prev) => ({ ...prev, code: e.target.value }))}
-              sx={{ width: 128 }}
-            />
-            <TextField
-              select
-              size="small"
-              label={t("diagnostics.level")}
-              value={filters.level}
-              onChange={(e) => setFilters((prev) => ({ ...prev, level: e.target.value }))}
-              sx={{ width: 132 }}
-            >
-              <MenuItem value="">{t("diagnostics.allLevels")}</MenuItem>
-              <MenuItem value="error">{t("diagnostics.levelError")}</MenuItem>
-              <MenuItem value="warning">{t("diagnostics.levelWarning")}</MenuItem>
-              <MenuItem value="panic">{t("diagnostics.levelPanic")}</MenuItem>
-            </TextField>
-            <TextField
-              size="small"
-              label={t("diagnostics.keyword")}
-              value={filters.keyword}
-              onChange={(e) => setFilters((prev) => ({ ...prev, keyword: e.target.value }))}
-              sx={{ width: { xs: "100%", sm: 240 } }}
-            />
-            <TextField
-              select
-              size="small"
-              label={t("diagnostics.days")}
-              value={String(filters.days)}
-              onChange={(e) => setFilters((prev) => ({ ...prev, days: Number(e.target.value) }))}
-              sx={{ width: 152 }}
-            >
-              {dayOptions.map((d) => (
-                <MenuItem key={d} value={String(d)}>
-                  {d === 0 ? t("diagnostics.allDays") : t("diagnostics.lastDays", { days: d })}
-                </MenuItem>
-              ))}
-            </TextField>
-            <Button variant="contained" disableElevation onClick={applyFilters}>
-              {t("diagnostics.apply")}
-            </Button>
-            <Button onClick={resetFilters}>{t("diagnostics.reset")}</Button>
-          </Stack>
-
-          {error && (
-            <Alert severity="error" onClose={() => setError("")}>
-              {error}
+        {tab === 0 ? (
+          <Stack spacing={2}>
+            <Alert severity="info" variant="outlined" sx={{ py: 0.25 }}>
+              {t("diagnostics.hint")}
             </Alert>
-          )}
 
-          <Box sx={{ border: 1, borderColor: "divider", borderRadius: 2, overflow: "hidden" }}>
-            <TableContainer>
-              <Table size="small">
-                <TableHead>
-                  <TableRow sx={{ "& th": { bgcolor: "action.hover", fontWeight: 600, py: 1.25 } }}>
-                    <TableCell sx={{ width: 172, whiteSpace: "nowrap" }}>{t("diagnostics.time")}</TableCell>
-                    <TableCell sx={{ width: 96 }}>{t("diagnostics.level")}</TableCell>
-                    <TableCell sx={{ width: 104 }}>{t("diagnostics.code")}</TableCell>
-                    <TableCell>{t("diagnostics.message")}</TableCell>
-                    {!isNarrow && <TableCell sx={{ width: 280 }}>{t("diagnostics.path")}</TableCell>}
-                    {!isNarrow && (
-                      <TableCell sx={{ width: 88 }} align="right">
-                        {t("diagnostics.user")}
-                      </TableCell>
-                    )}
-                    <TableCell sx={{ width: 64 }} align="right">
-                      {t("diagnostics.actions")}
-                    </TableCell>
-                  </TableRow>
-                </TableHead>
-                <TableBody>
-                  {loading ? (
-                    <TableRow>
-                      <TableCell colSpan={columnCount} align="center" sx={{ py: 8 }}>
-                        <CircularProgress size={24} />
+            <Stack direction="row" spacing={1.5} useFlexGap flexWrap="wrap" alignItems="center">
+              <TextField
+                size="small"
+                label={t("diagnostics.code")}
+                value={filters.code}
+                onChange={(e) => setFilters((prev) => ({ ...prev, code: e.target.value }))}
+                sx={{ width: 116 }}
+              />
+              <TextField
+                select
+                size="small"
+                label={t("diagnostics.level")}
+                value={filters.level}
+                onChange={(e) => setFilters((prev) => ({ ...prev, level: e.target.value }))}
+                sx={{ width: 128 }}
+              >
+                <MenuItem value="">{t("diagnostics.allLevels")}</MenuItem>
+                <MenuItem value="error">{t("diagnostics.levelError")}</MenuItem>
+                <MenuItem value="warning">{t("diagnostics.levelWarning")}</MenuItem>
+                <MenuItem value="panic">{t("diagnostics.levelPanic")}</MenuItem>
+              </TextField>
+              <TextField
+                size="small"
+                type="datetime-local"
+                label={t("diagnostics.from")}
+                InputLabelProps={{ shrink: true }}
+                value={filters.from}
+                onChange={(e) => setFilters((prev) => ({ ...prev, from: e.target.value }))}
+                sx={{ width: 205 }}
+              />
+              <TextField
+                size="small"
+                type="datetime-local"
+                label={t("diagnostics.to")}
+                InputLabelProps={{ shrink: true }}
+                value={filters.to}
+                onChange={(e) => setFilters((prev) => ({ ...prev, to: e.target.value }))}
+                sx={{ width: 205 }}
+              />
+              <TextField
+                size="small"
+                label={t("diagnostics.userId")}
+                value={filters.userId}
+                onChange={(e) => setFilters((prev) => ({ ...prev, userId: e.target.value }))}
+                sx={{ width: 110 }}
+              />
+              <TextField
+                size="small"
+                label={t("diagnostics.username")}
+                value={filters.username}
+                onChange={(e) => setFilters((prev) => ({ ...prev, username: e.target.value }))}
+                sx={{ width: 150 }}
+              />
+              <TextField
+                size="small"
+                label={t("diagnostics.email")}
+                value={filters.email}
+                onChange={(e) => setFilters((prev) => ({ ...prev, email: e.target.value }))}
+                sx={{ width: 200 }}
+              />
+              <TextField
+                size="small"
+                label={t("diagnostics.keyword")}
+                value={filters.keyword}
+                onChange={(e) => setFilters((prev) => ({ ...prev, keyword: e.target.value }))}
+                sx={{ width: { xs: "100%", sm: 220 } }}
+              />
+              <Button variant="contained" disableElevation onClick={applyFilters}>
+                {t("diagnostics.apply")}
+              </Button>
+              <Button onClick={resetFilters}>{t("diagnostics.reset")}</Button>
+              <Button
+                variant="outlined"
+                startIcon={<Download />}
+                onClick={doExport}
+                disabled={exporting || total === 0}
+              >
+                {t("diagnostics.exportJson")}
+              </Button>
+            </Stack>
+
+            {notice && (
+              <Alert severity="success" onClose={() => setNotice("")}>
+                {notice}
+              </Alert>
+            )}
+            {error && (
+              <Alert severity="error" onClose={() => setError("")}>
+                {error}
+              </Alert>
+            )}
+
+            <Box sx={{ border: 1, borderColor: "divider", borderRadius: 2, overflow: "hidden" }}>
+              <TableContainer>
+                <Table size="small">
+                  <TableHead>
+                    <TableRow sx={{ "& th": { bgcolor: "action.hover", fontWeight: 600, py: 1.25 } }}>
+                      <TableCell sx={{ width: 172, whiteSpace: "nowrap" }}>{t("diagnostics.time")}</TableCell>
+                      <TableCell sx={{ width: 96 }}>{t("diagnostics.level")}</TableCell>
+                      <TableCell sx={{ width: 104 }}>{t("diagnostics.code")}</TableCell>
+                      <TableCell>{t("diagnostics.message")}</TableCell>
+                      {!isNarrow && <TableCell sx={{ width: 280 }}>{t("diagnostics.path")}</TableCell>}
+                      {!isNarrow && (
+                        <TableCell sx={{ width: 88 }} align="right">
+                          {t("diagnostics.user")}
+                        </TableCell>
+                      )}
+                      <TableCell sx={{ width: 64 }} align="right">
+                        {t("diagnostics.actions")}
                       </TableCell>
                     </TableRow>
-                  ) : items.length === 0 ? (
-                    <TableRow>
-                      <TableCell colSpan={columnCount} align="center" sx={{ py: 8 }}>
-                        <Typography variant="body2" color="text.secondary">
-                          {t("diagnostics.empty")}
-                        </Typography>
-                      </TableCell>
-                    </TableRow>
-                  ) : (
-                    items.map((item) => (
-                      <TableRow
-                        key={item.id}
-                        hover
-                        sx={{ cursor: "pointer", "&:last-child td": { borderBottom: 0 } }}
-                        onClick={() => openDetail(item)}
-                      >
-                        <TableCell sx={{ whiteSpace: "nowrap" }}>
-                          <Typography variant="body2" fontFamily="monospace" color="text.secondary">
-                            {formatTime(item.created_at)}
-                          </Typography>
-                        </TableCell>
-                        <TableCell>
-                          <Chip
-                            size="small"
-                            color={levelColor(item.level)}
-                            variant={item.level === "panic" ? "filled" : "outlined"}
-                            label={t(levelLabelKey(item.level))}
-                          />
-                        </TableCell>
-                        <TableCell>
-                          <Typography variant="body2" fontFamily="monospace">
-                            {item.code}
-                          </Typography>
-                        </TableCell>
-                        <TableCell sx={{ maxWidth: 0 }}>
-                          <Typography variant="body2" noWrap title={item.message}>
-                            {item.message || "-"}
-                          </Typography>
-                        </TableCell>
-                        {!isNarrow && (
-                          <TableCell sx={{ maxWidth: 0 }}>
-                            <Typography
-                              variant="body2"
-                              noWrap
-                              fontFamily="monospace"
-                              color="text.secondary"
-                              title={`${item.method ?? ""} ${item.path ?? ""}`}
-                            >
-                              {`${item.method ?? ""} ${item.path ?? ""}`.trim() || "-"}
-                            </Typography>
-                          </TableCell>
-                        )}
-                        {!isNarrow && (
-                          <TableCell align="right">
-                            <Typography variant="body2" color="text.secondary">
-                              {item.user_id || "-"}
-                            </Typography>
-                          </TableCell>
-                        )}
-                        <TableCell align="right" onClick={(e) => e.stopPropagation()}>
-                          <Tooltip title={t("diagnostics.delete")}>
-                            <IconButton size="small" onClick={() => removeOne(item.id)}>
-                              <DeleteOutline fontSize="small" />
-                            </IconButton>
-                          </Tooltip>
+                  </TableHead>
+                  <TableBody>
+                    {loading ? (
+                      <TableRow>
+                        <TableCell colSpan={columnCount} align="center" sx={{ py: 8 }}>
+                          <CircularProgress size={24} />
                         </TableCell>
                       </TableRow>
-                    ))
-                  )}
-                </TableBody>
-              </Table>
-            </TableContainer>
-            <Divider />
-            <Box sx={{ display: "flex", justifyContent: "flex-end" }}>
-              <TablePagination
-                component="div"
-                count={total}
-                page={page}
-                rowsPerPage={pageSize}
-                rowsPerPageOptions={[20, 50, 100]}
-                onPageChange={(_, value) => setPage(value)}
-                onRowsPerPageChange={(e) => {
-                  setPage(0);
-                  setPageSize(Number(e.target.value));
-                }}
-                labelRowsPerPage={t("diagnostics.rowsPerPage")}
-                labelDisplayedRows={({ from, to, count }) => t("diagnostics.displayedRows", { from, to, count })}
-                sx={{ ".MuiTablePagination-toolbar": { minHeight: 48, pl: 2 } }}
-              />
+                    ) : items.length === 0 ? (
+                      <TableRow>
+                        <TableCell colSpan={columnCount} align="center" sx={{ py: 8 }}>
+                          <Typography variant="body2" color="text.secondary">
+                            {t("diagnostics.empty")}
+                          </Typography>
+                        </TableCell>
+                      </TableRow>
+                    ) : (
+                      items.map((item) => (
+                        <TableRow
+                          key={item.id}
+                          hover
+                          sx={{ cursor: "pointer", "&:last-child td": { borderBottom: 0 } }}
+                          onClick={() => openDetail(item)}
+                        >
+                          <TableCell sx={{ whiteSpace: "nowrap" }}>
+                            <Typography variant="body2" fontFamily="monospace" color="text.secondary">
+                              {formatDiagnosticTime(item.created_at)}
+                            </Typography>
+                          </TableCell>
+                          <TableCell>
+                            <Chip
+                              size="small"
+                              color={levelColor(item.level)}
+                              variant={item.level === "panic" ? "filled" : "outlined"}
+                              label={t(levelLabelKey(item.level))}
+                            />
+                          </TableCell>
+                          <TableCell>
+                            <Typography variant="body2" fontFamily="monospace">
+                              {item.code}
+                            </Typography>
+                          </TableCell>
+                          <TableCell sx={{ maxWidth: 0 }}>
+                            <Typography variant="body2" noWrap title={item.message}>
+                              {item.message || "-"}
+                            </Typography>
+                          </TableCell>
+                          {!isNarrow && (
+                            <TableCell sx={{ maxWidth: 0 }}>
+                              <Typography
+                                variant="body2"
+                                noWrap
+                                fontFamily="monospace"
+                                color="text.secondary"
+                                title={`${item.method ?? ""} ${item.path ?? ""}`}
+                              >
+                                {`${item.method ?? ""} ${item.path ?? ""}`.trim() || "-"}
+                              </Typography>
+                            </TableCell>
+                          )}
+                          {!isNarrow && (
+                            <TableCell align="right">
+                              <Typography variant="body2" color="text.secondary">
+                                {item.user_id || "-"}
+                              </Typography>
+                            </TableCell>
+                          )}
+                          <TableCell align="right" onClick={(e) => e.stopPropagation()}>
+                            <Tooltip title={t("diagnostics.delete")}>
+                              <IconButton size="small" onClick={() => removeOne(item.id)}>
+                                <DeleteOutline fontSize="small" />
+                              </IconButton>
+                            </Tooltip>
+                          </TableCell>
+                        </TableRow>
+                      ))
+                    )}
+                  </TableBody>
+                </Table>
+              </TableContainer>
+              <Divider />
+              <Box sx={{ display: "flex", justifyContent: "flex-end" }}>
+                <TablePagination
+                  component="div"
+                  count={total}
+                  page={page}
+                  rowsPerPage={pageSize}
+                  rowsPerPageOptions={[20, 50, 100]}
+                  onPageChange={(_, value) => setPage(value)}
+                  onRowsPerPageChange={(e) => {
+                    setPage(0);
+                    setPageSize(Number(e.target.value));
+                  }}
+                  labelRowsPerPage={t("diagnostics.rowsPerPage")}
+                  labelDisplayedRows={({ from, to, count }) => t("diagnostics.displayedRows", { from, to, count })}
+                  sx={{ ".MuiTablePagination-toolbar": { minHeight: 48, pl: 2 } }}
+                />
+              </Box>
             </Box>
-          </Box>
-        </Stack>
+          </Stack>
+        ) : (
+          <NotFoundStats />
+        )}
       </Container>
 
       <Dialog open={!!detail || detailLoading} onClose={closeDetail} fullWidth maxWidth="md">
@@ -426,7 +529,7 @@ const ErrorLogs = () => {
                     {t("diagnostics.time")}
                   </Typography>
                   <Typography variant="body2" fontFamily="monospace">
-                    {formatTime(detail.created_at)}
+                    {formatDiagnosticTime(detail.created_at)}
                   </Typography>
                 </Stack>
                 <Stack spacing={0.25}>
@@ -505,6 +608,11 @@ const ErrorLogs = () => {
           ) : null}
         </DialogContent>
         <DialogActions>
+          {canRedirect && (
+            <Button startIcon={<SettingsEthernet />} onClick={() => setRedirectOpen(true)}>
+              {t("diagnostics.setRedirect")}
+            </Button>
+          )}
           <Button startIcon={<ContentCopy />} onClick={copyDetail} disabled={!detail}>
             {t("diagnostics.copy")}
           </Button>
@@ -513,6 +621,16 @@ const ErrorLogs = () => {
           </Button>
         </DialogActions>
       </Dialog>
+
+      <RedirectDialog
+        open={redirectOpen}
+        sources={detail?.path ? [detail.path] : []}
+        onClose={() => setRedirectOpen(false)}
+        onSaved={(saved) => {
+          setNotice(t("diagnostics.redirectSaved", { count: saved }));
+          setRedirectOpen(false);
+        }}
+      />
 
       <Dialog open={clearOpen} onClose={() => setClearOpen(false)}>
         <DialogTitle>{t("diagnostics.clear")}</DialogTitle>

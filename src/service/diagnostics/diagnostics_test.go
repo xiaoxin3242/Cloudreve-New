@@ -96,3 +96,33 @@ func TestNullIfEmpty(t *testing.T) {
 		t.Fatalf("value must be preserved, got %#v", got)
 	}
 }
+
+// TestBuildWhere covers the shared filter: the list, the JSON export and the 404
+// statistics all rely on it, so a dropped condition silently widens every view.
+func TestBuildWhere(t *testing.T) {
+	from := time.Date(2026, 5, 1, 12, 0, 0, 0, time.Local)
+	until := time.Date(2026, 5, 2, 0, 0, 0, 0, time.Local)
+	cond, args := buildWhere(Filter{Since: &from, Until: &until})
+	if !strings.Contains(cond, "created_at >= ?") || !strings.Contains(cond, "created_at <= ?") {
+		t.Fatalf("range conditions missing: %s", cond)
+	}
+	if len(args) != 2 || !args[0].(time.Time).Equal(from) || !args[1].(time.Time).Equal(until) {
+		t.Fatalf("unexpected range args: %#v", args)
+	}
+
+	cond, args = buildWhere(Filter{UserID: 42, Username: "alice", Email: "example.com"})
+	if !strings.Contains(cond, "user_id = ?") {
+		t.Fatalf("user id condition missing: %s", cond)
+	}
+	if !strings.Contains(cond, "SELECT id FROM users") ||
+		!strings.Contains(cond, "nick LIKE ?") || !strings.Contains(cond, "email LIKE ?") {
+		t.Fatalf("user subquery missing: %s", cond)
+	}
+	if len(args) != 3 || args[0] != 42 || args[1] != "%alice%" || args[2] != "%example.com%" {
+		t.Fatalf("unexpected args: %#v", args)
+	}
+
+	if cond, args := buildWhere(Filter{}); cond != "1 = 1" || len(args) != 0 {
+		t.Fatalf("empty filter must not narrow anything: %s %#v", cond, args)
+	}
+}

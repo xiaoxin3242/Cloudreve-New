@@ -29,14 +29,57 @@ export interface DiagnosticErrorList {
   page_size: number;
 }
 
-export function listDiagnosticErrors(params: {
+/** Filters accepted by both the list and the JSON export. */
+export interface DiagnosticFilterParams {
   page?: number;
   page_size?: number;
   code?: number;
   level?: string;
   keyword?: string;
+  /** 相对范围：最近 N 天，与 from/to 同时给出时以 from/to 为准 */
   days?: number;
-}): ThunkResponse<DiagnosticErrorList> {
+  /** 绝对范围，ISO 8601 */
+  from?: string;
+  to?: string;
+  user_id?: number;
+  username?: string;
+  email?: string;
+}
+
+export interface DiagnosticExport {
+  items: DiagnosticErrorLog[];
+  total: number;
+  truncated: boolean;
+  generated_at: string;
+  since?: string;
+  until?: string;
+}
+
+export interface NotFoundPath {
+  path: string;
+  count: number;
+  first_seen: string;
+  last_seen: string;
+  rule_id?: number;
+  target_url?: string;
+}
+
+export interface NotFoundList {
+  items: NotFoundPath[];
+  total: number;
+  page: number;
+  page_size: number;
+}
+
+export interface RedirectRule {
+  id: number;
+  source_path: string;
+  target_url: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export function listDiagnosticErrors(params: DiagnosticFilterParams): ThunkResponse<DiagnosticErrorList> {
   return async (dispatch, _getState) => {
     return await dispatch(
       send(
@@ -71,6 +114,30 @@ export function getDiagnosticError(id: number): ThunkResponse<DiagnosticErrorLog
   };
 }
 
+/**
+ * Returns every entry matching the filters. The caller turns the payload into a
+ * downloadable .json file; keeping the transfer as plain JSON lets the existing
+ * request layer handle authentication and error reporting.
+ */
+export function exportDiagnosticErrors(params: DiagnosticFilterParams): ThunkResponse<DiagnosticExport> {
+  return async (dispatch, _getState) => {
+    const { page: _page, page_size: _pageSize, ...rest } = params;
+    return await dispatch(
+      send(
+        "/admin/diagnostics/export",
+        {
+          method: "GET",
+          params: rest,
+        },
+        {
+          ...defaultOpts,
+          bypassSnackbar: () => true,
+        },
+      ),
+    );
+  };
+}
+
 /** days = 0 表示清空全部 */
 export function clearDiagnosticErrors(days: number): ThunkResponse<{ deleted: number }> {
   return async (dispatch, _getState) => {
@@ -94,6 +161,86 @@ export function deleteDiagnosticErrors(ids: number[]): ThunkResponse<{ deleted: 
     return await dispatch(
       send(
         "/admin/diagnostics/errors/delete",
+        {
+          method: "POST",
+          data: { ids },
+        },
+        {
+          ...defaultOpts,
+        },
+      ),
+    );
+  };
+}
+
+/** 404 paths aggregated by hit count, most requested first. */
+export function listNotFoundPaths(params: {
+  page?: number;
+  page_size?: number;
+  keyword?: string;
+  days?: number;
+  from?: string;
+  to?: string;
+}): ThunkResponse<NotFoundList> {
+  return async (dispatch, _getState) => {
+    return await dispatch(
+      send(
+        "/admin/diagnostics/not-found",
+        {
+          method: "GET",
+          params,
+        },
+        {
+          ...defaultOpts,
+          bypassSnackbar: () => true,
+        },
+      ),
+    );
+  };
+}
+
+export function listRedirectRules(): ThunkResponse<{ items: RedirectRule[] }> {
+  return async (dispatch, _getState) => {
+    return await dispatch(
+      send(
+        "/admin/diagnostics/redirects",
+        {
+          method: "GET",
+        },
+        {
+          ...defaultOpts,
+          bypassSnackbar: () => true,
+        },
+      ),
+    );
+  };
+}
+
+/** Creates or updates one 302 rule per item; a batch shares the same target. */
+export function upsertRedirectRules(
+  items: { source_path: string; target_url: string }[],
+): ThunkResponse<{ saved: number }> {
+  return async (dispatch, _getState) => {
+    return await dispatch(
+      send(
+        "/admin/diagnostics/redirects",
+        {
+          method: "POST",
+          data: { items },
+        },
+        {
+          ...defaultOpts,
+        },
+      ),
+    );
+  };
+}
+
+export function deleteRedirectRules(ids: number[]): ThunkResponse<{ deleted: number }> {
+  return async (dispatch, _getState) => {
+    return await dispatch(
+      send(
+        "/admin/diagnostics/redirects/delete",
         {
           method: "POST",
           data: { ids },

@@ -24,6 +24,7 @@ import (
 	"github.com/cloudreve/Cloudreve/v4/pkg/setting"
 	"github.com/cloudreve/Cloudreve/v4/pkg/util"
 	"github.com/cloudreve/Cloudreve/v4/service/audit"
+	diag "github.com/cloudreve/Cloudreve/v4/service/diagnostics"
 	"github.com/cloudreve/Cloudreve/v4/service/realname"
 	"github.com/gin-gonic/gin"
 	"github.com/gofrs/uuid"
@@ -926,6 +927,13 @@ func RedirectDirectLink(c *gin.Context, name string, download bool) error {
 	ctx = context.WithValue(ctx, inventory.LoadUserGroup{}, true)
 	dl, err := dep.DirectLinkClient().GetByNameID(ctx, sourceLinkID, name)
 	if err != nil {
+		// A link that keeps returning 404 can be repaired by an admin redirect
+		// rule: other sites still point at a file that was renamed or removed.
+		if target, ok := diag.LookupRedirect(c.Request.Context(), dep, c.Request.URL.Path); ok {
+			c.Header("Cache-Control", "no-store")
+			c.Redirect(http.StatusFound, target)
+			return nil
+		}
 		return serializer.NewError(serializer.CodeNotFound, "direct link not found", err)
 	}
 

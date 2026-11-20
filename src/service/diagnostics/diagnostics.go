@@ -62,6 +62,10 @@ type Filter struct {
 	Level    string
 	Keyword  string
 	Since    *time.Time
+	Until    *time.Time
+	UserID   int
+	Username string
+	Email    string
 	Page     int
 	PageSize int
 }
@@ -98,6 +102,11 @@ func Init(ctx context.Context, dep dependency.Dep) {
 		if err := EnsureSchema(ctx, dep.DBClient(), dep.Logger()); err != nil {
 			dep.Logger().Warning("Failed to initialize error log schema: %s", err)
 			return
+		}
+		// The redirect rules back the 404 statistics. A failure here only disables
+		// the redirect feature, so the collector still starts.
+		if err := EnsureRedirectSchema(ctx, dep, dep.Logger()); err != nil {
+			dep.Logger().Warning("Failed to initialize redirect rule schema: %s", err)
 		}
 		globalCollector = newCollector(dep)
 		go globalCollector.run()
@@ -462,13 +471,9 @@ func scanEntry(rows *entsql.Rows) (*Entry, error) {
 	return e, nil
 }
 
-// List returns a page of error logs, newest first.
-func List(ctx context.Context, dep dependency.Dep, f Filter) (*ListResult, error) {
-	drv := dep.DBClient().Driver()
-	if drv == nil {
-		return nil, fmt.Errorf("database driver is unavailable")
-	}
-
+// buildWhere translates a Filter into the WHERE clause shared by the list, the
+// JSON export and the 404 statistics, so the three views cannot drift apart.
+func buildWhere(f Filter) (string, []any) {
 	where := []string{"1 = 1"}
 	var args []any
 	if f.Code > 0 {
@@ -488,7 +493,114 @@ func List(ctx context.Context, dep dependency.Dep, f Filter) (*ListResult, error
 		where = append(where, "created_at >= ?")
 		args = append(args, *f.Since)
 	}
-	cond := strings.Join(where, " AND ")
+	if f.Until != nil {
+		where = append(where, "created_at <= ?")
+		args = append(args, *f.Until)
+	}
+	if f.UserID > 0 {
+		where = append(where, "user_id = ?")
+		args = append(args, f.UserID)
+	}
+	// Nickname and email live on the user row: one subquery keeps the filter a
+	// single round trip and lets either field match. Soft-deleted users are
+	// ignored so the list cannot surface logs belonging to a purged account.
+	var userConds []string
+	var userArgs []any
+	if name := strings.TrimSpace(f.Username); name != "" {
+		userConds = append(userConds, "nick LIKE ?")
+		userArgs = append(userArgs, "%"+name+"%")
+	}
+	if email := strings.TrimSpace(f.Email); email != "" {
+		userConds = append(userConds, "email LIKE ?")
+		userArgs = append(userArgs, "%"+email+"%")
+	}
+	if len(userConds) > 0 {
+		where = append(where, "user_id IN (SELECT id FROM users WHERE deleted_at IS NULL AND ("+
+			strings.Join(userConds, " OR ")+"))")
+		args = append(args, userArgs...)
+	}
+	return strings.Join(where, " AND "), args
+}
+
+// exportLimit caps a JSON export: the browser has to hold the whole payload and
+// an unbounded table would stall the admin page.
+const exportLimit = 50000
+
+// ExportResult is the payload returned to the admin JSON export.
+type ExportResult struct {
+	Items       []*Entry   `json:"items"`
+	Total       int        `json:"total"`
+	Truncated   bool       `json:"truncated"`
+	GeneratedAt time.Time  `json:"generated_at"`
+	Since       *time.Time `json:"since,omitempty"`
+	Until       *time.Time `json:"until,omitempty"`
+}
+
+// Export returns every entry matching the filter, newest first.
+func Export(ctx context.Context, dep dependency.Dep, f Filter) (*ExportResult, error) {
+	drv := dep.DBClient().Driver()
+	if drv == nil {
+		return nil, fmt.Errorf("database driver is unavailable")
+	}
+
+	cond, args := buildWhere(f)
+
+	rows := new(entsql.Rows)
+	if err := drv.Query(ctx, rebind(drv.Dialect(), `SELECT COUNT(*) FROM error_logs WHERE `+cond), args, rows); err != nil {
+		return nil, fmt.Errorf("failed to count error logs: %w", err)
+	}
+	var total int
+	if rows.Next() {
+		if err := rows.Scan(&total); err != nil {
+			rows.Close()
+			return nil, fmt.Errorf("failed to scan error log count: %w", err)
+		}
+	}
+	rows.Close()
+
+	limit := exportLimit
+	if total < limit {
+		limit = total
+	}
+	items := make([]*Entry, 0, 128)
+	if limit > 0 {
+		query, qargs := rebind(drv.Dialect(), `SELECT `+entryColumns+`
+FROM error_logs WHERE `+cond+` ORDER BY id DESC LIMIT ?`),
+			append(append([]any{}, args...), limit)
+
+		rows = new(entsql.Rows)
+		if err := drv.Query(ctx, query, qargs, rows); err != nil {
+			return nil, fmt.Errorf("failed to export error logs: %w", err)
+		}
+		defer rows.Close()
+
+		for rows.Next() {
+			e, err := scanEntry(rows)
+			if err != nil {
+				return nil, err
+			}
+			items = append(items, e)
+		}
+	}
+
+	return &ExportResult{
+		Items:       items,
+		Total:       total,
+		Truncated:   total > exportLimit,
+		GeneratedAt: time.Now(),
+		Since:       f.Since,
+		Until:       f.Until,
+	}, nil
+}
+
+// List returns a page of error logs, newest first.
+func List(ctx context.Context, dep dependency.Dep, f Filter) (*ListResult, error) {
+	drv := dep.DBClient().Driver()
+	if drv == nil {
+		return nil, fmt.Errorf("database driver is unavailable")
+	}
+
+	cond, args := buildWhere(f)
 
 	page, size := f.Page, f.PageSize
 	if page <= 0 {
