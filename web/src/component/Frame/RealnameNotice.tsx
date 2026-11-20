@@ -19,6 +19,10 @@ const RealnameNotice = () => {
   const navigate = useNavigate();
   const enabled = useAppSelector((state) => state.siteConfig.basic.config.realname_enabled);
   const basicLoaded = useAppSelector((state) => state.siteConfig.basic.loaded);
+  // Logging in refreshes `basic` in place, so `enabled`/`loaded` do not change.
+  // Without the user id in the dependency list a new user never saw the notice
+  // until a full page reload.
+  const uid = useAppSelector((state) => state.siteConfig.basic.config.user?.id);
 
   const [open, setOpen] = useState(false);
   const [config, setConfig] = useState<RealnameConfig | null>(null);
@@ -58,7 +62,7 @@ const RealnameNotice = () => {
         }
       })
       .catch(() => undefined);
-  }, [enabled, basicLoaded, dispatch]);
+  }, [enabled, basicLoaded, dispatch, uid]);
 
   const dismiss = (goVerify: boolean) => {
     if (readKey) {
