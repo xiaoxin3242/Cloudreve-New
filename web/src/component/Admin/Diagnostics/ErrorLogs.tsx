@@ -51,8 +51,8 @@ const ErrorLogs = () => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
-  const [filters, setFilters] = useState({ code: "", keyword: "", days: 0 });
-  const [applied, setApplied] = useState({ code: "", keyword: "", days: 0 });
+  const [filters, setFilters] = useState({ code: "", level: "", keyword: "", days: 0 });
+  const [applied, setApplied] = useState({ code: "", level: "", keyword: "", days: 0 });
 
   const [detail, setDetail] = useState<DiagnosticErrorLog | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
@@ -68,6 +68,7 @@ const ErrorLogs = () => {
         page: page + 1,
         page_size: pageSize,
         code: applied.code ? Number(applied.code) : undefined,
+        level: applied.level || undefined,
         keyword: applied.keyword || undefined,
         days: applied.days > 0 ? applied.days : undefined,
       }),
@@ -89,8 +90,8 @@ const ErrorLogs = () => {
 
   const resetFilters = () => {
     setPage(0);
-    setFilters({ code: "", keyword: "", days: 0 });
-    setApplied({ code: "", keyword: "", days: 0 });
+    setFilters({ code: "", level: "", keyword: "", days: 0 });
+    setApplied({ code: "", level: "", keyword: "", days: 0 });
   };
 
   const openDetail = (id: number) => {
@@ -147,6 +148,19 @@ const ErrorLogs = () => {
             sx={{ width: 140 }}
           />
           <TextField
+            select
+            size="small"
+            label={t("diagnostics.level")}
+            value={filters.level}
+            onChange={(e) => setFilters((prev) => ({ ...prev, level: e.target.value }))}
+            sx={{ width: 150 }}
+          >
+            <MenuItem value="">{t("diagnostics.allLevels")}</MenuItem>
+            <MenuItem value="error">{t("diagnostics.levelError")}</MenuItem>
+            <MenuItem value="warning">{t("diagnostics.levelWarning")}</MenuItem>
+            <MenuItem value="panic">{t("diagnostics.levelPanic")}</MenuItem>
+          </TextField>
+          <TextField
             size="small"
             label={t("diagnostics.keyword")}
             value={filters.keyword}
@@ -189,6 +203,7 @@ const ErrorLogs = () => {
             <TableHead>
               <TableRow>
                 <TableCell width={170}>{t("diagnostics.time")}</TableCell>
+                <TableCell width={90}>{t("diagnostics.level")}</TableCell>
                 <TableCell width={110}>{t("diagnostics.code")}</TableCell>
                 <TableCell>{t("diagnostics.message")}</TableCell>
                 <TableCell width={260}>{t("diagnostics.path")}</TableCell>
@@ -201,13 +216,13 @@ const ErrorLogs = () => {
             <TableBody>
               {loading ? (
                 <TableRow>
-                  <TableCell colSpan={6} align="center" sx={{ py: 6 }}>
+                  <TableCell colSpan={7} align="center" sx={{ py: 6 }}>
                     <CircularProgress size={24} />
                   </TableCell>
                 </TableRow>
               ) : items.length === 0 ? (
                 <TableRow>
-                  <TableCell colSpan={6} align="center" sx={{ py: 6 }}>
+                  <TableCell colSpan={7} align="center" sx={{ py: 6 }}>
                     <Typography variant="body2" color="text.secondary">
                       {t("diagnostics.empty")}
                     </Typography>
@@ -222,7 +237,20 @@ const ErrorLogs = () => {
                       </Typography>
                     </TableCell>
                     <TableCell>
-                      <Chip size="small" color="error" label={item.code} />
+                      <Chip
+                        size="small"
+                        color={item.level === "warning" ? "warning" : "error"}
+                        label={t(
+                          item.level === "warning"
+                            ? "diagnostics.levelWarning"
+                            : item.level === "panic"
+                              ? "diagnostics.levelPanic"
+                              : "diagnostics.levelError",
+                        )}
+                      />
+                    </TableCell>
+                    <TableCell>
+                      <Chip size="small" variant="outlined" label={item.code} />
                     </TableCell>
                     <TableCell>
                       <Typography variant="inherit" noWrap title={item.message}>
@@ -292,6 +320,11 @@ const ErrorLogs = () => {
                   {detail.user_agent}
                 </Typography>
               )}
+              {detail.query && (
+                <Typography variant="body2" color="text.secondary" sx={{ wordBreak: "break-all" }}>
+                  {`${t("diagnostics.query")}: ${detail.query}`}
+                </Typography>
+              )}
               <Box
                 component="pre"
                 sx={{
@@ -306,7 +339,7 @@ const ErrorLogs = () => {
                   overflow: "auto",
                 }}
               >
-                {detail.detail || t("diagnostics.noDetail")}
+                {detail.detail || detail.stack || t("diagnostics.noDetail")}
               </Box>
             </Stack>
           ) : null}

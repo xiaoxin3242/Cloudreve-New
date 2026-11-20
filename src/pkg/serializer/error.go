@@ -385,14 +385,12 @@ func ErrWithDetails(c context.Context, errCode int, msg string, err error) Respo
 		res.Error = err.Error()
 	}
 
-	// Server-side failures are reported before the cause is dropped from the
-	// response, so the admin diagnostics page can still show what went wrong.
-	// Errors without a raw cause (ErrInternal raised directly) are reported too:
-	// their message alone is usually enough to locate the call site.
-	if res.Code >= 50000 || res.Code == CodeNotSet {
-		if errorReporter != nil && (err != nil || res.Msg != "") {
-			errorReporter(c, res, err)
-		}
+	// Every error response is reported before the cause is dropped, so the admin
+	// diagnostics page can still show what went wrong. Client errors (4xxxx) are
+	// included on purpose: they explain failed operations that users report, and
+	// the collector throttles duplicates.
+	if errorReporter != nil && (err != nil || res.Msg != "") {
+		errorReporter(c, res, err)
 	}
 
 	return res

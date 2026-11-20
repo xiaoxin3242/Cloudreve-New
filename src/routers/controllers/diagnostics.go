@@ -33,6 +33,7 @@ func AdminDiagnosticErrors(c *gin.Context) {
 	dep := dependency.FromContext(c)
 	f := diag.Filter{
 		Code:     diagnosticInt(c.Query("code"), 0),
+		Level:    strings.TrimSpace(c.Query("level")),
 		Keyword:  strings.TrimSpace(c.Query("keyword")),
 		Page:     diagnosticInt(c.DefaultQuery("page", "1"), 1),
 		PageSize: diagnosticInt(c.DefaultQuery("page_size", "50"), 50),

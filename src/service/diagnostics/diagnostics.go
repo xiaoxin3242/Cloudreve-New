@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"fmt"
 	"regexp"
+	"runtime/debug"
 	"strings"
 	"sync"
 	"time"
@@ -44,11 +45,20 @@ type Entry struct {
 	CorrelationID string    `json:"correlation_id,omitempty"`
 	IP            string    `json:"ip,omitempty"`
 	UserAgent     string    `json:"user_agent,omitempty"`
+	// Source tells where the entry came from: http (a serializer error response),
+	// logger (internal Warn/Error/Panic log) or panic (recovered HTTP panic).
+	Source string `json:"source,omitempty"`
+	Level  string `json:"level,omitempty"`
+	// Stack is only filled for panics; it is the full goroutine stack.
+	Stack string `json:"stack,omitempty"`
+	// Query is the redacted request query string, kept for reproducing failures.
+	Query string `json:"query,omitempty"`
 }
 
 // Filter narrows the admin list.
 type Filter struct {
 	Code     int
+	Level    string
 	Keyword  string
 	Since    *time.Time
 	Page     int
@@ -67,6 +77,11 @@ var (
 	globalCollector *collector
 	initOnce        sync.Once
 
+	// Deduplication keeps a hot failing path from flooding the table.
+	dedupeMu     sync.Mutex
+	dedupe       = map[string]time.Time{}
+	dedupeWindow = 30 * time.Second
+
 	idCardRe = regexp.MustCompile(`\b\d{17}[\dXx]\b`)
 	emailRe  = regexp.MustCompile(`[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}`)
 	secretRe = regexp.MustCompile(`(?i)\b(password|passwd|secret|token|api[_\-]?key|sign)\b\s*[=:]\s*[^\s,;&]+`)
@@ -83,6 +98,7 @@ func Init(ctx context.Context, dep dependency.Dep) {
 		globalCollector = newCollector(dep)
 		go globalCollector.run()
 		serializer.SetErrorReporter(Capture)
+		logging.SetSink(CaptureLog)
 		dep.Logger().Info("Error diagnostics collector is ready.")
 	})
 }
@@ -99,6 +115,11 @@ func Capture(c context.Context, res serializer.Response, raw error) {
 		Code:          res.Code,
 		Message:       truncate(res.Msg, maxMessageLen),
 		CorrelationID: truncate(res.CorrelationID, maxFieldLen),
+		Source:        "http",
+		Level:         "error",
+	}
+	if res.Code > 0 && res.Code < 50000 {
+		entry.Level = "warning"
 	}
 	if raw != nil {
 		entry.Detail = truncate(scrub(raw.Error()), maxDetailLen)
@@ -108,12 +129,97 @@ func Capture(c context.Context, res serializer.Response, raw error) {
 		entry.Method = truncate(g.Request.Method, 16)
 		entry.IP = truncate(g.ClientIP(), 64)
 		entry.UserAgent = truncate(g.Request.UserAgent(), maxFieldLen)
+		entry.Query = truncate(scrub(g.Request.URL.RawQuery), 1000)
+	}
+	if uid := inventory.UserIDFromContext(c); uid > 0 {
+		entry.UserID = uid
+	}
+	if !allow(entry) {
+		return
+	}
+
+	globalCollector.push(entry)
+}
+
+// CaptureLog persists internal logger output. Many failures (provider calls in
+// background jobs, payment callbacks, cron tasks) never produce an HTTP error
+// response, so without this hook they would only exist in stdout.
+func CaptureLog(level string, msg string) {
+	if globalCollector == nil {
+		return
+	}
+
+	lv := strings.ToLower(level)
+	if lv == "warn" {
+		lv = "warning"
+	}
+	entry := Entry{
+		CreatedAt: time.Now(),
+		Source:    "logger",
+		Level:     lv,
+		Message:   truncate(scrub(msg), maxMessageLen),
+		Detail:    truncate(scrub(msg), maxDetailLen),
+	}
+	if lv == "panic" {
+		entry.Stack = truncate(string(debug.Stack()), maxDetailLen)
+	}
+	if !allow(entry) {
+		return
+	}
+
+	globalCollector.push(entry)
+}
+
+// CapturePanic persists a recovered HTTP panic with the goroutine stack.
+func CapturePanic(c *gin.Context, recovered any) {
+	if globalCollector == nil {
+		return
+	}
+
+	stack := truncate(string(debug.Stack()), maxDetailLen)
+	entry := Entry{
+		CreatedAt: time.Now(),
+		Code:      50000,
+		Source:    "panic",
+		Level:     "panic",
+		Message:   truncate(scrub(fmt.Sprint(recovered)), maxMessageLen),
+		Detail:    stack,
+		Stack:     stack,
+	}
+	if c != nil && c.Request != nil {
+		entry.Path = truncate(c.Request.URL.Path, maxFieldLen)
+		entry.Method = truncate(c.Request.Method, 16)
+		entry.IP = truncate(c.ClientIP(), 64)
+		entry.UserAgent = truncate(c.Request.UserAgent(), maxFieldLen)
+		entry.Query = truncate(scrub(c.Request.URL.RawQuery), 1000)
 	}
 	if uid := inventory.UserIDFromContext(c); uid > 0 {
 		entry.UserID = uid
 	}
 
 	globalCollector.push(entry)
+}
+
+// allow throttles repeated entries so a single failing request in a hot loop (or
+// a client polling an endpoint that always fails) cannot flood the table.
+func allow(e Entry) bool {
+	key := fmt.Sprintf("%s|%s|%d|%s", e.Source, e.Level, e.Code, truncate(e.Message, 160))
+
+	now := time.Now()
+	dedupeMu.Lock()
+	defer dedupeMu.Unlock()
+	if seen, ok := dedupe[key]; ok && now.Sub(seen) < dedupeWindow {
+		return false
+	}
+	dedupe[key] = now
+	if len(dedupe) > 4096 {
+		for k, seen := range dedupe {
+			if now.Sub(seen) > dedupeWindow {
+				delete(dedupe, k)
+			}
+		}
+	}
+	return true
 }
 
 type collector struct {
@@ -142,6 +248,9 @@ func (c *collector) push(e Entry) {
 func (c *collector) run() {
 	ticker := time.NewTicker(flushInterval)
 	defer ticker.Stop()
+	// Keep the table bounded without operator action.
+	purge := time.NewTicker(6 * time.Hour)
+	defer purge.Stop()
 
 	buf := make([]Entry, 0, flushBatch)
 	flush := func() {
@@ -163,6 +272,10 @@ func (c *collector) run() {
 			}
 		case <-ticker.C:
 			flush()
+		case <-purge.C:
+			if n, err := DeleteBefore(context.Background(), c.dep, 30*24*time.Hour); err == nil && n > 0 {
+				c.dep.Logger().Info("Purged %d error log(s) older than 30 days.", n)
+			}
 		case <-c.stop:
 			flush()
 			return
@@ -195,10 +308,21 @@ func EnsureSchema(ctx context.Context, client *ent.Client, l logging.Logger) err
   ` + "`correlation_id`" + ` varchar(64) NOT NULL DEFAULT '',
   ` + "`ip`" + ` varchar(64) NOT NULL DEFAULT '',
   ` + "`user_agent`" + ` varchar(512) NOT NULL DEFAULT '',
+  ` + "`source`" + ` varchar(16) NOT NULL DEFAULT '',
+  ` + "`level`" + ` varchar(16) NOT NULL DEFAULT '',
+  ` + "`stack`" + ` text NULL,
+  ` + "`query`" + ` varchar(1024) NOT NULL DEFAULT '',
   PRIMARY KEY (` + "`id`" + `),
   KEY ` + "`error_logs_created`" + ` (` + "`created_at`" + `),
-  KEY ` + "`error_logs_code`" + ` (` + "`code`" + `, ` + "`created_at`" + `)
+  KEY ` + "`error_logs_code`" + ` (` + "`code`" + `, ` + "`created_at`" + `),
+  KEY ` + "`error_logs_level`" + ` (` + "`level`" + `, ` + "`created_at`" + `)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+			// Best-effort additions for installations created by an earlier build.
+			"ALTER TABLE `error_logs` ADD COLUMN `source` varchar(16) NOT NULL DEFAULT ''",
+			"ALTER TABLE `error_logs` ADD COLUMN `level` varchar(16) NOT NULL DEFAULT ''",
+			"ALTER TABLE `error_logs` ADD COLUMN `stack` text NULL",
+			"ALTER TABLE `error_logs` ADD COLUMN `query` varchar(1024) NOT NULL DEFAULT ''",
+			"CREATE INDEX `error_logs_level` ON `error_logs` (`level`, `created_at`)",
 		}
 	case dialect.Postgres:
 		stmts = []string{
@@ -213,10 +337,19 @@ func EnsureSchema(ctx context.Context, client *ent.Client, l logging.Logger) err
   "user_id" bigint NOT NULL DEFAULT 0,
   "correlation_id" varchar(64) NOT NULL DEFAULT '',
   "ip" varchar(64) NOT NULL DEFAULT '',
-  "user_agent" varchar(512) NOT NULL DEFAULT ''
+  "user_agent" varchar(512) NOT NULL DEFAULT '',
+  "source" varchar(16) NOT NULL DEFAULT '',
+  "level" varchar(16) NOT NULL DEFAULT '',
+  "stack" text NULL,
+  "query" varchar(1024) NOT NULL DEFAULT ''
 )`,
 			`CREATE INDEX IF NOT EXISTS "error_logs_created" ON "error_logs" ("created_at")`,
 			`CREATE INDEX IF NOT EXISTS "error_logs_code" ON "error_logs" ("code", "created_at")`,
+			`CREATE INDEX IF NOT EXISTS "error_logs_level" ON "error_logs" ("level", "created_at")`,
+			`ALTER TABLE "error_logs" ADD COLUMN IF NOT EXISTS "source" varchar(16) NOT NULL DEFAULT ''`,
+			`ALTER TABLE "error_logs" ADD COLUMN IF NOT EXISTS "level" varchar(16) NOT NULL DEFAULT ''`,
+			`ALTER TABLE "error_logs" ADD COLUMN IF NOT EXISTS "stack" text NULL`,
+			`ALTER TABLE "error_logs" ADD COLUMN IF NOT EXISTS "query" varchar(1024) NOT NULL DEFAULT ''`,
 		}
 	default:
 		stmts = []string{
@@ -231,10 +364,19 @@ func EnsureSchema(ctx context.Context, client *ent.Client, l logging.Logger) err
   user_id integer NOT NULL DEFAULT 0,
   correlation_id varchar(64) NOT NULL DEFAULT '',
   ip varchar(64) NOT NULL DEFAULT '',
-  user_agent varchar(512) NOT NULL DEFAULT ''
+  user_agent varchar(512) NOT NULL DEFAULT '',
+  source varchar(16) NOT NULL DEFAULT '',
+  level varchar(16) NOT NULL DEFAULT '',
+  stack text NULL,
+  query varchar(1024) NOT NULL DEFAULT ''
 )`,
 			`CREATE INDEX IF NOT EXISTS error_logs_created ON error_logs (created_at)`,
 			`CREATE INDEX IF NOT EXISTS error_logs_code ON error_logs (code, created_at)`,
+			`CREATE INDEX IF NOT EXISTS error_logs_level ON error_logs (level, created_at)`,
+			`ALTER TABLE error_logs ADD COLUMN source varchar(16) NOT NULL DEFAULT ''`,
+			`ALTER TABLE error_logs ADD COLUMN level varchar(16) NOT NULL DEFAULT ''`,
+			`ALTER TABLE error_logs ADD COLUMN stack text NULL`,
+			`ALTER TABLE error_logs ADD COLUMN query varchar(1024) NOT NULL DEFAULT ''`,
 		}
 	}
 
@@ -258,10 +400,12 @@ func insertEntries(ctx context.Context, dep dependency.Dep, entries []Entry) err
 
 	for _, e := range entries {
 		query, args := rebind(drv.Dialect(), `INSERT INTO error_logs
-(created_at, code, message, detail, path, method, user_id, correlation_id, ip, user_agent)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`),
+(created_at, code, message, detail, path, method, user_id, correlation_id, ip, user_agent,
+source, level, stack, query)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`),
 			[]any{e.CreatedAt, e.Code, e.Message, nullIfEmpty(e.Detail), e.Path, e.Method,
-				e.UserID, e.CorrelationID, e.IP, e.UserAgent}
+				e.UserID, e.CorrelationID, e.IP, e.UserAgent,
+				e.Source, e.Level, nullIfEmpty(e.Stack), e.Query}
 
 		var res sql.Result
 		if err := drv.Exec(ctx, query, args, &res); err != nil {
@@ -283,6 +427,10 @@ func List(ctx context.Context, dep dependency.Dep, f Filter) (*ListResult, error
 	if f.Code > 0 {
 		where = append(where, "code = ?")
 		args = append(args, f.Code)
+	}
+	if lv := strings.TrimSpace(f.Level); lv != "" {
+		where = append(where, "level = ?")
+		args = append(args, lv)
 	}
 	if kw := strings.TrimSpace(f.Keyword); kw != "" {
 		where = append(where, "(message LIKE ? OR detail LIKE ? OR path LIKE ?)")
@@ -319,7 +467,8 @@ func List(ctx context.Context, dep dependency.Dep, f Filter) (*ListResult, error
 
 	listQuery, listArgs := rebind(drv.Dialect(), `SELECT id, created_at, code, message,
 COALESCE(detail, ''), COALESCE(path, ''), COALESCE(method, ''), COALESCE(user_id, 0),
-COALESCE(correlation_id, ''), COALESCE(ip, ''), COALESCE(user_agent, '')
+COALESCE(correlation_id, ''), COALESCE(ip, ''), COALESCE(user_agent, ''),
+COALESCE(source, ''), COALESCE(level, ''), COALESCE(stack, ''), COALESCE(query, '')
 FROM error_logs WHERE `+cond+` ORDER BY id DESC LIMIT ? OFFSET ?`),
 		append(append([]any{}, args...), size, (page-1)*size)
 
@@ -333,7 +482,8 @@ FROM error_logs WHERE `+cond+` ORDER BY id DESC LIMIT ? OFFSET ?`),
 	for rows.Next() {
 		e := &Entry{}
 		if err := rows.Scan(&e.ID, &e.CreatedAt, &e.Code, &e.Message, &e.Detail, &e.Path,
-			&e.Method, &e.UserID, &e.CorrelationID, &e.IP, &e.UserAgent); err != nil {
+			&e.Method, &e.UserID, &e.CorrelationID, &e.IP, &e.UserAgent,
+			&e.Source, &e.Level, &e.Stack, &e.Query); err != nil {
 			return nil, fmt.Errorf("failed to scan error log: %w", err)
 		}
 		items = append(items, e)
@@ -350,7 +500,8 @@ func Get(ctx context.Context, dep dependency.Dep, id int) (*Entry, error) {
 
 	query, args := rebind(drv.Dialect(), `SELECT id, created_at, code, message,
 COALESCE(detail, ''), COALESCE(path, ''), COALESCE(method, ''), COALESCE(user_id, 0),
-COALESCE(correlation_id, ''), COALESCE(ip, ''), COALESCE(user_agent, '')
+COALESCE(correlation_id, ''), COALESCE(ip, ''), COALESCE(user_agent, ''),
+COALESCE(source, ''), COALESCE(level, ''), COALESCE(stack, ''), COALESCE(query, '')
 FROM error_logs WHERE id = ?`), []any{id}
 
 	rows := new(entsql.Rows)

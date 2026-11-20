@@ -12,6 +12,14 @@ export interface DiagnosticErrorLog {
   correlation_id?: string;
   ip?: string;
   user_agent?: string;
+  /** http / logger / panic */
+  source?: string;
+  /** error / warning / panic */
+  level?: string;
+  /** 仅 panic 记录：完整调用栈 */
+  stack?: string;
+  /** 脱敏后的请求查询参数 */
+  query?: string;
 }
 
 export interface DiagnosticErrorList {
@@ -25,6 +33,7 @@ export function listDiagnosticErrors(params: {
   page?: number;
   page_size?: number;
   code?: number;
+  level?: string;
   keyword?: string;
   days?: number;
 }): ThunkResponse<DiagnosticErrorList> {

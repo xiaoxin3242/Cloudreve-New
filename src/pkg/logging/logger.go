@@ -24,6 +24,19 @@ type Logger interface {
 	SupportColor() bool
 }
 
+// Sink receives every warning/error/panic emitted by the built-in logger. The
+// diagnostics module uses it to persist failures that never reach an HTTP
+// response (background jobs, provider callbacks, cron tasks). Implementations
+// must not block and must not panic.
+type Sink func(level string, msg string)
+
+var sink Sink
+
+// SetSink installs the global log sink; nil disables forwarding.
+func SetSink(s Sink) {
+	sink = s
+}
+
 // LoggerCtx defines keys for logger with correlation ID
 type LoggerCtx struct{}
 
@@ -127,8 +140,15 @@ func (ll *consoleLogger) Debug(format string, v ...any) {
 	ll.debug(ll, format, v...)
 }
 
-// println 打印
+// printf 打印
 func (ll *consoleLogger) println(level string, msg string) {
+	// Internal warnings/errors never reach an HTTP response; forward them before
+	// printing so the diagnostics page can show failures raised in background
+	// jobs, callbacks and other goroutines.
+	if sink != nil && (level == "Error" || level == "Warn" || level == "Panic") {
+		sink(level, msg)
+	}
+
 	c := color.New()
 	_, filename, line, _ := runtime.Caller(3)
 

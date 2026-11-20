@@ -47,7 +47,13 @@ func InitRouter(dep dependency.Dep) *gin.Engine {
 func newGinEngine(dep dependency.Dep) *gin.Engine {
 	r := gin.New()
 	r.ContextWithFallback = true
-	r.Use(gin.Recovery())
+	r.Use(gin.CustomRecovery(func(c *gin.Context, recovered any) {
+		// Panics are recorded with their full goroutine stack before the response
+		// is finished, so the admin page can show what actually crashed.
+		diag.CapturePanic(c, recovered)
+		dep.Logger().Error("Recovered from panic: %v", recovered)
+		c.AbortWithStatus(http.StatusInternalServerError)
+	}))
 	r.Use(middleware.InitializeHandling(dep))
 	if dep.ConfigProvider().System().Mode == conf.SlaveMode {
 		r.Use(middleware.InitializeHandlingSlave())
