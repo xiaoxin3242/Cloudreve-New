@@ -544,6 +544,7 @@ func Submit(c *gin.Context, req *SubmitRequest) (*SubmitResponse, error) {
 	// GetActiveVerifiedVerification ignores records whose validity window ended, so
 	// an expired user can still submit a renewal.
 	if active, err := client.GetActiveVerifiedVerification(ctx, u.ID); err != nil {
+		dep.Logger().Warning("Failed to check active realname verification for user %d: %s", u.ID, err)
 		// Cannot tell whether the user is already verified: refusing the submission
 		// is safer than granting a free renewal on a database error.
 		return nil, ErrInternal.WithError(err)
@@ -571,11 +572,13 @@ func Submit(c *gin.Context, req *SubmitRequest) (*SubmitResponse, error) {
 		if latest.OrderID > 0 {
 			p, err := dep.VASClient().GetPaymentByID(ctx, latest.OrderID)
 			if err != nil {
-				// Unknown payment state: refusing the submission is safer than
-				// granting a free retry or charging a user who already paid.
-				return nil, ErrInternal.WithError(err)
-			}
-			if p != nil {
+				// A historical order may have been purged; failing the whole
+				// submission would lock the user out permanently. Treat it as not
+				// paid instead: the payment step validates the order again, so an
+				// already paid user still cannot be charged twice.
+				dep.Logger().Warning("Failed to check realname payment %d for user %d: %s",
+					latest.OrderID, u.ID, err)
+			} else if p != nil {
 				switch p.Status {
 				case paymentStatusPaid, paymentStatusFulfilling, paymentStatusFulfilled, paymentStatusFulfillFailed:
 					paidOrder = true
@@ -709,11 +712,11 @@ func Submit(c *gin.Context, req *SubmitRequest) (*SubmitResponse, error) {
 			secret := dep.SettingProvider().SecretKey(ctx)
 			nameEnc, err := realnamepkg.Encrypt(secret, name)
 			if err != nil {
-				return nil, err
+				return nil, realnameCryptoError(dep, u.ID, err)
 			}
 			idEnc, err := realnamepkg.Encrypt(secret, idCard)
 			if err != nil {
-				return nil, err
+				return nil, realnameCryptoError(dep, u.ID, err)
 			}
 			pending := &inventory.RealnameVerification{
 				UserID:       u.ID,
@@ -752,12 +755,12 @@ func Submit(c *gin.Context, req *SubmitRequest) (*SubmitResponse, error) {
 		// The credit was already deducted above: it must be returned, otherwise the
 		// user pays for a verification that was never started.
 		refundCredit(ctx, dep, u.ID, charged, tpl.Name)
-		return nil, ErrInternal.WithError(err)
+		return nil, realnameCryptoError(dep, u.ID, err)
 	}
 	idEnc, err := realnamepkg.Encrypt(secret, idCard)
 	if err != nil {
 		refundCredit(ctx, dep, u.ID, charged, tpl.Name)
-		return nil, ErrInternal.WithError(err)
+		return nil, realnameCryptoError(dep, u.ID, err)
 	}
 
 	// Prefer the configured site URL; requestBase trusts the Host header.
@@ -1199,6 +1202,22 @@ func remainingFree(ctx context.Context, client inventory.RealnameClient, userID 
 	return left
 }
 
+// realnameCryptoError turns an identity encryption failure into an actionable
+// error. A missing site secret (empty SecretKey in conf.ini, or a lost config
+// after a container rebuild) blocks every verification, and release builds strip
+// the underlying error from the response, so without this the user only sees a
+// generic "database operation failed" and the operator has nothing to go on.
+func realnameCryptoError(dep dependency.Dep, userID int, err error) error {
+	if errors.Is(err, realnamepkg.ErrNoSecret) {
+		dep.Logger().Error("Realname verification is blocked: the site SecretKey is empty (user=%d). "+
+			"Set SecretKey in conf.ini or the settings store, then restart.", userID)
+		return serializer.NewError(serializer.CodeParamErr,
+			"站点密钥未配置，无法加密实名信息，请联系管理员配置 SecretKey", err)
+	}
+	dep.Logger().Warning("Failed to encrypt realname identity (user=%d): %s", userID, err)
+	return ErrInternal.WithError(err)
+}
+
 // refundCredit returns credit that was taken before the verification could be
 // started, so a provider or database failure never charges the user.
 func refundCredit(ctx context.Context, dep dependency.Dep, userID int, amount int64, detail string) {
@@ -1576,11 +1595,11 @@ func resumePaidVerification(c *gin.Context, dep dependency.Dep, client inventory
 		// values shown to the user and admin match what is actually verified.
 		nameEnc, err := realnamepkg.Encrypt(secret, name)
 		if err != nil {
-			return nil, ErrInternal.WithError(err)
+			return nil, realnameCryptoError(dep, u.ID, err)
 		}
 		idCardEnc, err := realnamepkg.Encrypt(secret, idCard)
 		if err != nil {
-			return nil, ErrInternal.WithError(err)
+			return nil, realnameCryptoError(dep, u.ID, err)
 		}
 		v.RealNameEnc = nameEnc
 		v.RealNameMask = realnamepkg.MaskName(name)

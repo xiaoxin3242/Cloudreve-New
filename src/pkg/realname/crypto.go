@@ -12,6 +12,12 @@ import (
 	"strings"
 )
 
+// ErrNoSecret reports a missing site encryption secret. Callers must surface it
+// as a configuration problem instead of a generic internal error: without it no
+// verification can ever be submitted, and the cause is invisible in release
+// builds otherwise.
+var ErrNoSecret = errors.New("realname: empty encryption secret")
+
 // Encrypt seals plaintext with AES-256-GCM. The key is derived from the
 // supplied secret via SHA-256, and the random nonce is prepended to the
 // ciphertext before base64 encoding.
@@ -20,7 +26,7 @@ func Encrypt(secret, plaintext string) (string, error) {
 		return "", nil
 	}
 	if secret == "" {
-		return "", errors.New("realname: empty encryption secret")
+		return "", ErrNoSecret
 	}
 
 	key := sha256.Sum256([]byte(secret))
