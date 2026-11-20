@@ -1237,6 +1237,7 @@
     "loginRequired": "Sign in required",
     "purchaseLogin": "Please <0>sign in</0> before continue purchasing.",
     "noAvailableSharePurchaseMethod": "No available purchase method.",
+    "paymentConfigFailed": "Failed to load the payment settings, please close and retry.",
     "purchaseShareLink": "Purchase share link",
     "exceedQuota": "Your used capacity has exceeded the quota, please delete the extra files or buy more storage as soon as possible.",
     "folderPolicySwitched": "Storage policy for current folder is switched to \"{{name}}\"",

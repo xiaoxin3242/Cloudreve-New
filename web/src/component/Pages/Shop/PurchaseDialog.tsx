@@ -309,7 +309,12 @@ const PurchaseDialog = ({
     // undefined and the dialog showed an empty step with a disabled button, so
     // fetch it here to make every entry point work.
     if (!paymentSetting) {
-      dispatch(loadSiteConfig("vas"));
+      dispatch(loadSiteConfig("vas")).then((ok) => {
+        if (!ok && open) {
+          setStep(4);
+          setError(t("application:vas.paymentConfigFailed"));
+        }
+      });
       setStep(0);
       return;
     }

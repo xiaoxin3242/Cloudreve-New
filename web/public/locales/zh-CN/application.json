@@ -1237,6 +1237,7 @@
     "loginRequired": "须登录",
     "purchaseLogin": "请先<0>登录</0>后再继续购买",
     "noAvailableSharePurchaseMethod": "没有可用的购买方式",
+    "paymentConfigFailed": "支付配置加载失败，请关闭后重试",
     "purchaseShareLink": "购买分享链接",
     "exceedQuota": "您的已用容量已超过容量配额，请尽快删除多余文件或购买容量",
     "folderPolicySwitched": "当前目录的存储策略已切换至 “{{name}}”",
