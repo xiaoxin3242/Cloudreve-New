@@ -80,18 +80,24 @@ export const copyToClipboard = async (text: string) => {
   });
 };
 
-export const sendLink = (name: string, url: string) => {
+export const sendLink = async (name: string, url: string) => {
   if (navigator.share) {
-    navigator.share({
-      title: name,
-      url: url,
-    });
-  } else {
-    enqueueSnackbar(i18next.t("setting.browserNotSupported"), {
-      variant: "warning",
-      action: DefaultCloseAction,
-    });
+    try {
+      await navigator.share({
+        title: name,
+        url: url,
+      });
+    } catch {
+      // Dismissing the system share sheet rejects with AbortError; that is a
+      // normal action, not a failure worth reporting (and it used to surface as
+      // an unhandled rejection).
+    }
+    return;
   }
+  enqueueSnackbar(i18next.t("setting.browserNotSupported"), {
+    variant: "warning",
+    action: DefaultCloseAction,
+  });
 };
 
 export const fileExtension = (name: string) => {
