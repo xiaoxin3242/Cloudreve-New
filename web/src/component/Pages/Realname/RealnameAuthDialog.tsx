@@ -1,13 +1,4 @@
-import {
-  Alert,
-  Box,
-  Button,
-  DialogContent,
-  Stack,
-  Typography,
-  useMediaQuery,
-  useTheme,
-} from "@mui/material";
+import { Alert, Box, Button, DialogContent, Stack, Typography, useMediaQuery, useTheme } from "@mui/material";
 import { QRCodeSVG } from "qrcode.react";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -73,6 +64,10 @@ const RealnameAuthDialog = ({ open, url, onClose, onCompleted, ttlSeconds }: Rea
     }
 
     attempts.current = 0;
+    // A new URL means a new provider session. Restart the poll and clear the
+    // previous timeout/error, otherwise a dialog that timed out would sit there
+    // with a fresh QR code and never check it.
+    setError("");
     setWaiting(true);
     const poll = async () => {
       attempts.current += 1;
@@ -125,15 +120,12 @@ const RealnameAuthDialog = ({ open, url, onClose, onCompleted, ttlSeconds }: Rea
       }
       timer.current = undefined;
     };
-  }, [dispatch, open, t, ttlSeconds]);
+  }, [dispatch, open, t, ttlSeconds, url]);
 
   const target = url && /^https?:\/\//i.test(url) ? url : "";
 
   return (
-    <DraggableDialog
-      title={t("realname.authTitle")}
-      dialogProps={{ open, onClose, maxWidth: "xs", fullWidth: true }}
-    >
+    <DraggableDialog title={t("realname.authTitle")} dialogProps={{ open, onClose, maxWidth: "xs", fullWidth: true }}>
       <DialogContent>
         <Stack spacing={2} alignItems="center">
           <Typography variant="body2" color="text.secondary" textAlign="center">
