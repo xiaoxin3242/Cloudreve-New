@@ -15,7 +15,7 @@ import {
   TextField,
   Typography,
 } from "@mui/material";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import {
@@ -282,9 +282,18 @@ const Realname = () => {
     }
   };
 
+  const refreshSeq = useRef(0);
+
   const refreshVerification = () => {
+    const seq = ++refreshSeq.current;
     dispatch(getRealnameConfig())
       .then((resp) => {
+        // Several refreshes can be in flight at once (submit + provider
+        // callback). Accept only the newest response: a slower earlier one used
+        // to overwrite a just-verified state back to "in progress".
+        if (seq !== refreshSeq.current) {
+          return;
+        }
         setConfig(resp);
         setVerification(resp?.verification ?? null);
       })
