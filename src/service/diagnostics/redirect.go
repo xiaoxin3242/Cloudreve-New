@@ -345,14 +345,16 @@ func NotFoundStats(ctx context.Context, dep dependency.Dep, f NotFoundFilter) (*
 		return nil, fmt.Errorf("database driver is unavailable")
 	}
 
-	where := []string{"code = 404", "path <> ''"}
+	where := []string{"1 = 1"}
 	var args []any
+	// The counter stores lifetime totals, so the range narrows by "still being
+	// requested in this window" rather than by hits inside it.
 	if f.Since != nil {
-		where = append(where, "created_at >= ?")
+		where = append(where, "last_seen >= ?")
 		args = append(args, *f.Since)
 	}
 	if f.Until != nil {
-		where = append(where, "created_at <= ?")
+		where = append(where, "last_seen <= ?")
 		args = append(args, *f.Until)
 	}
 	if kw := strings.TrimSpace(f.Keyword); kw != "" {
@@ -369,8 +371,7 @@ func NotFoundStats(ctx context.Context, dep dependency.Dep, f NotFoundFilter) (*
 		size = 50
 	}
 
-	countQuery, countArgs := rebind(drv.Dialect(),
-		`SELECT COUNT(*) FROM (SELECT path FROM error_logs WHERE `+cond+` GROUP BY path) AS distinct_paths`), args
+	countQuery, countArgs := rebind(drv.Dialect(), `SELECT COUNT(*) FROM not_found_hits WHERE `+cond), args
 	rows := new(entsql.Rows)
 	if err := drv.Query(ctx, countQuery, countArgs, rows); err != nil {
 		return nil, fmt.Errorf("failed to count 404 paths: %w", err)
@@ -384,8 +385,8 @@ func NotFoundStats(ctx context.Context, dep dependency.Dep, f NotFoundFilter) (*
 	}
 	rows.Close()
 
-	listQuery, listArgs := rebind(drv.Dialect(), `SELECT path, COUNT(*) AS hits, MIN(created_at), MAX(created_at)
-FROM error_logs WHERE `+cond+` GROUP BY path ORDER BY hits DESC, path ASC LIMIT ? OFFSET ?`),
+	listQuery, listArgs := rebind(drv.Dialect(), `SELECT path, hits, first_seen, last_seen
+FROM not_found_hits WHERE `+cond+` ORDER BY hits DESC, path ASC LIMIT ? OFFSET ?`),
 		append(append([]any{}, args...), size, (page-1)*size)
 
 	rows = new(entsql.Rows)

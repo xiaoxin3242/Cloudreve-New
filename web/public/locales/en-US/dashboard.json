@@ -97,7 +97,7 @@
     "exportedTruncated": "Exported {{count}} of {{total}} entries (the rest exceeded the limit)",
     "exportEmpty": "No log entries match the current filters",
     "exportFailed": "Failed to export logs",
-    "notFoundHint": "404 responses grouped by request path; the same URL counts once. Select one or more paths to redirect them with a 302; once a rule matches, that path redirects instead of returning 404.",
+    "notFoundHint": "404 responses grouped by path, one row per URL, sorted by the real request count. Select one or more paths to redirect them with a 302; once a rule matches, that path redirects instead of returning 404. The time range filters by last request time.",
     "notFoundKeyword": "Path keyword",
     "notFoundEmpty": "No 404 requests recorded",
     "hitCount": "Hits",

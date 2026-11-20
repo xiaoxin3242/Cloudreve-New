@@ -112,6 +112,16 @@ func Init(ctx context.Context, dep dependency.Dep) {
 		if err := EnsureRedirectSchema(ctx, dep, dep.Logger()); err != nil {
 			dep.Logger().Warning("Failed to initialize redirect rule schema: %s", err)
 		}
+		// 404 hits live in their own table: the log is throttled, so it cannot
+		// count requests. Backfill once, then fold the buffer in every 10s.
+		if err := EnsureNotFoundHitsSchema(ctx, dep, dep.Logger()); err != nil {
+			dep.Logger().Warning("Failed to initialize 404 hit table: %s", err)
+		} else {
+			go func() {
+				backfillNotFoundHits(context.Background(), dep)
+				runNotFoundHitFlusher(dep, 10*time.Second)
+			}()
+		}
 		globalCollector = newCollector(dep)
 		go globalCollector.run()
 		serializer.SetErrorReporter(Capture)
@@ -156,6 +166,12 @@ func Capture(c context.Context, res serializer.Response, raw error) {
 	}
 	if uid := inventory.UserIDFromContext(c); uid > 0 {
 		entry.UserID = uid
+	}
+	// Count every 404 before the throttling check below: the log keeps at most
+	// one entry per path every five minutes, but the 404 report needs the real
+	// request count.
+	if res.Code == 404 && entry.Path != "" {
+		RecordNotFoundHit(entry.Path)
 	}
 	if !allow(entry) {
 		return
