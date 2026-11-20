@@ -97,6 +97,18 @@ func TestNullIfEmpty(t *testing.T) {
 	}
 }
 
+// TestIsAuthNoise keeps scanner traffic out of the report without hiding real
+// server failures.
+func TestIsAuthNoise(t *testing.T) {
+	noise := "Failed to parse jwt token: token contains an invalid number of segments"
+	if !isAuthNoise(noise) {
+		t.Fatal("a malformed token warning must be treated as auth noise")
+	}
+	if isAuthNoise("Failed to submit realname verification to provider ojwyun") {
+		t.Fatal("real failures must not be filtered")
+	}
+}
+
 // TestBuildWhere covers the shared filter: the list, the JSON export and the 404
 // statistics all rely on it, so a dropped condition silently widens every view.
 func TestBuildWhere(t *testing.T) {

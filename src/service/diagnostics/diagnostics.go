@@ -195,6 +195,12 @@ func CaptureLog(level string, msg string) {
 	if lv == "warn" {
 		lv = "warning"
 	}
+	// Scanners routinely send random Authorization headers. The resulting JWT
+	// parse warning describes a client mistake, not a server fault, and would
+	// otherwise bury real entries in the report. It still reaches stdout.
+	if lv == "warning" && isAuthNoise(msg) {
+		return
+	}
 	entry := Entry{
 		CreatedAt: time.Now(),
 		Source:    "logger",
@@ -210,6 +216,14 @@ func CaptureLog(level string, msg string) {
 	}
 
 	globalCollector.push(entry)
+}
+
+// isAuthNoise reports logger warnings that only mean "the client sent a bad
+// token". A missing or malformed credential is answered with a 4xx and is
+// already visible in the access log, so keeping it out of the error report is
+// safe and keeps the page usable.
+func isAuthNoise(msg string) bool {
+	return strings.Contains(msg, "Failed to parse jwt token")
 }
 
 // CapturePanic persists a recovered HTTP panic with the goroutine stack.
