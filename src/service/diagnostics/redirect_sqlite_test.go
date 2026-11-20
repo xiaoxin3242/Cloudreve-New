@@ -205,6 +205,75 @@ VALUES (NULL, 'a@example.com', 'alice')`); err != nil {
 		t.Fatalf("the export did not resolve the author: %+v", exported.Items)
 	}
 
+	// Extra rows for the user and time filters.
+	old := time.Now().Add(-48 * time.Hour)
+	if err := insertEntries(ctx, dep, []Entry{
+		{CreatedAt: old, Code: 50000, Message: "old failure", UserID: 1},
+		{CreatedAt: time.Now(), Code: 404, Message: "new failure", Path: "/f/y", UserID: 1},
+	}); err != nil {
+		t.Fatalf("insert extra logs: %v", err)
+	}
+
+	for _, filter := range []Filter{
+		{Username: "ali"},
+		{Email: "a@example.com"},
+		{UserID: 1},
+	} {
+		filter.Page, filter.PageSize = 1, 10
+		res, err := List(ctx, dep, filter)
+		if err != nil {
+			t.Fatalf("filter %+v: %v", filter, err)
+		}
+		if res.Total != 3 {
+			t.Fatalf("filter %+v: expected 3 rows, got %d", filter, res.Total)
+		}
+	}
+
+	if res, err := List(ctx, dep, Filter{Username: "nobody", Page: 1, PageSize: 10}); err != nil || res.Total != 0 {
+		t.Fatalf("unknown user must match nothing: total=%d err=%v", res.Total, err)
+	}
+
+	// The time comparison must work against the stored datetime format: a bad
+	// format pairing silently returns every row or none.
+	since := time.Now().Add(-24 * time.Hour)
+	recent, err := List(ctx, dep, Filter{Since: &since, Page: 1, PageSize: 10})
+	if err != nil {
+		t.Fatalf("time filter: %v", err)
+	}
+	if recent.Total != 2 {
+		t.Fatalf("expected the 2 recent rows, got %d", recent.Total)
+	}
+
+	got, err := Get(ctx, dep, recent.Items[0].ID)
+	if err != nil || got == nil {
+		t.Fatalf("get entry: %v %v", got, err)
+	}
+	if got.UserEmail != "a@example.com" {
+		t.Fatalf("detail did not resolve the author: %+v", got)
+	}
+
+	// A partial purge only removes the 48h-old row.
+	if n, err := DeleteBefore(ctx, dep, 24*time.Hour); err != nil || n != 1 {
+		t.Fatalf("partial purge: n=%d err=%v", n, err)
+	}
+
+	// pruneNotFoundHits drops counters that have gone quiet for a long time.
+	resetHitBuffer()
+	RecordNotFoundHit("/f/stale")
+	flushNotFoundHits(ctx, dep)
+	if _, err := dep.raw.ExecContext(ctx, `UPDATE not_found_hits SET last_seen = ? WHERE path = ?`,
+		time.Now().Add(-365*24*time.Hour), "/f/stale"); err != nil {
+		t.Fatalf("age the stale counter: %v", err)
+	}
+	pruneNotFoundHits(ctx, dep, 180*24*time.Hour)
+	var stale int
+	if err := dep.raw.QueryRowContext(ctx, `SELECT COUNT(*) FROM not_found_hits WHERE path = ?`, "/f/stale").Scan(&stale); err != nil {
+		t.Fatalf("count stale counter: %v", err)
+	}
+	if stale != 0 {
+		t.Fatalf("the stale counter must be pruned, %d left", stale)
+	}
+
 	// "Clear everything" in the log page must also reset the 404 report.
 	if _, err := DeleteBefore(ctx, dep, 0); err != nil {
 		t.Fatalf("delete all: %v", err)
