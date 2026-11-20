@@ -769,7 +769,7 @@ func Submit(c *gin.Context, req *SubmitRequest) (*SubmitResponse, error) {
 		ReturnURL: base + constants.APIPrefix + "/realname/return/" + tpl.Provider,
 		NotifyURL: base + constants.APIPrefix + "/realname/callback/" + tpl.Provider,
 		PageTitle: "实名认证",
-		H5Type:    h5TypeOf(tpl, req.H5Type),
+		H5Type:    h5TypeOf(tpl),
 	})
 	if err != nil {
 		// No verification row exists yet, so this failure cannot be attached to
@@ -1361,13 +1361,12 @@ func prepaidExtraJSON(fee int64, orderID int) string {
 }
 
 // h5TypeOf resolves the H5 authority verification type configured on the
-// template. Templates default to 1 (quick verification).
-func h5TypeOf(tpl *inventory.RealnameTemplate, requested string) string {
+// template. Templates default to 1 (quick verification). The value submitted by
+// the client is ignored on purpose: letting a caller pick the type would allow
+// switching to a weaker verification mode than the admin configured.
+func h5TypeOf(tpl *inventory.RealnameTemplate) string {
 	if tpl != nil && tpl.H5Type > 0 {
 		return strconv.Itoa(tpl.H5Type)
-	}
-	if requested != "" {
-		return requested
 	}
 	return "1"
 }
@@ -1549,7 +1548,7 @@ func resumePaidVerification(c *gin.Context, dep dependency.Dep, client inventory
 		ReturnURL: base + constants.APIPrefix + "/realname/return/" + v.Provider,
 		NotifyURL: base + constants.APIPrefix + "/realname/callback/" + v.Provider,
 		PageTitle: "实名认证",
-		H5Type:    h5TypeOf(tpl, req.H5Type),
+		H5Type:    h5TypeOf(tpl),
 	})
 	if err != nil {
 		_ = client.AddLog(ctx, v.ID, v.UserID, 0, "provider_error", logErrorDetailWithName(err, name))

@@ -125,7 +125,7 @@ const RealnameAuthDialog = ({ open, url, onClose, onCompleted, ttlSeconds }: Rea
       }
       timer.current = undefined;
     };
-  }, [dispatch, open, t]);
+  }, [dispatch, open, t, ttlSeconds]);
 
   const target = url && /^https?:\/\//i.test(url) ? url : "";
 

@@ -38,6 +38,13 @@ func NotifyExpiring(ctx context.Context) {
 		siteName = basic.Name
 	}
 
+	// Keep the marker for the whole reminder window. With a window longer than a
+	// week a fixed 7-day TTL would re-send the same reminder every week.
+	cacheTTL := notifyCacheTTL
+	if window := cfg.ExpiryNotifyDays * 24 * 3600; window > cacheTTL {
+		cacheTTL = window
+	}
+
 	mailer := dep.EmailClient(ctx)
 	kv := dep.KV()
 	seen := make(map[int]struct{}, len(items))
@@ -62,7 +69,7 @@ func NotifyExpiring(ctx context.Context) {
 		if err := mailer.Send(ctx, item.Email, title, body); err != nil {
 			continue
 		}
-		if err := kv.Set(key, "1", notifyCacheTTL); err != nil {
+		if err := kv.Set(key, "1", cacheTTL); err != nil {
 			// Without the marker the user gets another reminder on the next run; log
 			// it so a broken cache does not look like a mail spam bug.
 			dep.Logger().Warning("Failed to record expiry notification for user %d: %s", item.UserID, err)

@@ -18,6 +18,11 @@ import (
 // practice forever.
 const upgradeMarkerTTL = 10 * 365 * 24 * 3600
 
+// upgradeRetryCooldown backs off repeated upgrade attempts (and their warning
+// logs) after a failed group change. The status poll runs every few seconds, so
+// an unfixed target group would otherwise flood the log until an admin notices.
+const upgradeRetryCooldown = 600
+
 // realnameMaxUpgradeChain bounds how many chained upgrades (A->B->C...) a single
 // expiry reconciliation walks, so a misconfigured chain can never loop forever.
 const realnameMaxUpgradeChain = 8
@@ -139,10 +144,19 @@ func ApplyGroupUpgrade(ctx context.Context, dep dependency.Dep, v *inventory.Rea
 		return
 	}
 	*v = *fresh
+	cooldownKey := fmt.Sprintf("realname_group_upgrade_cooldown:%d", v.UserID)
+	if _, cooling := dep.KV().Get(cooldownKey); cooling {
+		return
+	}
 	if _, err := dep.UserClient().SetGroup(ctx, v.UserID, target); err != nil {
-		// Leave the marker unwritten so the next status poll retries.
+		// Leave the completion marker unwritten so the upgrade is retried, but back
+		// off for a while: the status poll runs every few seconds and an unfixed
+		// target group would otherwise flood the log.
 		dep.Logger().Warning("Failed to upgrade user %d to group %d after realname verification: %s",
 			v.UserID, target, err)
+		if err := dep.KV().Set(cooldownKey, "1", upgradeRetryCooldown); err != nil {
+			dep.Logger().Warning("Failed to record realname upgrade cooldown for user %d: %s", v.UserID, err)
+		}
 		return
 	}
 	// Remember where the user came from so an admin revoke can put them back.
