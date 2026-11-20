@@ -110,16 +110,29 @@ const ErrorLogs = () => {
 
   // The list and the export must send the exact same filter, otherwise the file
   // the operator downloads is not the view they were looking at.
-  const buildParams = () => ({
-    code: applied.code ? Number(applied.code) : undefined,
-    level: applied.level || undefined,
-    keyword: applied.keyword.trim() || undefined,
-    user_id: applied.userId ? Number(applied.userId) : undefined,
-    username: applied.username.trim() || undefined,
-    email: applied.email.trim() || undefined,
-    from: applied.from ? new Date(applied.from).toISOString() : undefined,
-    to: applied.to ? new Date(applied.to).toISOString() : undefined,
-  });
+  const buildParams = () => {
+    // datetime-local has minute precision, so "to 12:30" means the end of that
+    // minute; without the extra 59.999s every record logged at 12:30 would be
+    // filtered out.
+    const fromDate = applied.from ? new Date(applied.from) : undefined;
+    const toDate = applied.to ? new Date(applied.to) : undefined;
+    const from = fromDate && !Number.isNaN(fromDate.getTime()) ? fromDate.toISOString() : undefined;
+    const to =
+      toDate && !Number.isNaN(toDate.getTime())
+        ? new Date(applied.to.length === 16 ? toDate.getTime() + 59_999 : toDate.getTime()).toISOString()
+        : undefined;
+
+    return {
+      code: applied.code ? Number(applied.code) : undefined,
+      level: applied.level || undefined,
+      keyword: applied.keyword.trim() || undefined,
+      user_id: applied.userId ? Number(applied.userId) : undefined,
+      username: applied.username.trim() || undefined,
+      email: applied.email.trim() || undefined,
+      from,
+      to,
+    };
+  };
 
   const load = () => {
     setLoading(true);
