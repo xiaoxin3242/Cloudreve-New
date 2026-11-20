@@ -31,6 +31,7 @@ import { ProductType } from "../../../api/dashboard.ts";
 import { getUserMe } from "../../../api/api.ts";
 import SessionManager from "../../../session";
 import { useAppDispatch, useAppSelector } from "../../../redux/hooks.ts";
+import { loadSiteConfig } from "../../../redux/thunks/site";
 import { formatPrice } from "../../../util/index.ts";
 import PurchaseDialog from "../Shop/PurchaseDialog.tsx";
 import ShieldLock from "../../Icons/ShieldLock.tsx";
@@ -113,6 +114,10 @@ const Realname = () => {
   }, [config]);
 
   useEffect(() => {
+    // The price/currency shown here and in the purchase dialog come from the VAS
+    // section, which this page never loaded before: the dialog could open with
+    // no payment method at all.
+    dispatch(loadSiteConfig("vas"));
     // The user's group may have been upgraded by the verification, so keep the
     // session copy fresh; otherwise in-app navigation keeps rendering the old
     // group's permissions until a full reload.
@@ -439,298 +444,296 @@ const Realname = () => {
             </Alert>
           )}
 
-      {current && (
-        <Card variant="outlined">
-          <CardContent>
-            <Stack direction="row" spacing={2} alignItems="flex-start">
-              <Box
-                sx={{
-                  width: 44,
-                  height: 44,
-                  flexShrink: 0,
-                  borderRadius: 2,
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  bgcolor: "action.hover",
-                  color: "text.secondary",
-                }}
-              >
-                <ShieldLock />
-              </Box>
-              <Box sx={{ flexGrow: 1, minWidth: 0 }}>
-                <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap">
-                  <Typography variant="subtitle2" color="text.secondary">
-                    {t("realname.statusTitle")}
-                  </Typography>
-                  <Chip
-                    size="small"
-                    label={t(statusKeys[current.status ?? ""] ?? current.status ?? "")}
-                    color={statusColors[current.status ?? ""] ?? "default"}
-                  />
-                  {current.method && (
-                    <Chip
-                      size="small"
-                      variant="outlined"
-                      label={t(methodKeys[current.method ?? ""] ?? current.method ?? "")}
-                    />
-                  )}
-                </Stack>
+          {current && (
+            <Card variant="outlined">
+              <CardContent>
+                <Stack direction="row" spacing={2} alignItems="flex-start">
+                  <Box
+                    sx={{
+                      width: 44,
+                      height: 44,
+                      flexShrink: 0,
+                      borderRadius: 2,
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      bgcolor: "action.hover",
+                      color: "text.secondary",
+                    }}
+                  >
+                    <ShieldLock />
+                  </Box>
+                  <Box sx={{ flexGrow: 1, minWidth: 0 }}>
+                    <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap">
+                      <Typography variant="subtitle2" color="text.secondary">
+                        {t("realname.statusTitle")}
+                      </Typography>
+                      <Chip
+                        size="small"
+                        label={t(statusKeys[current.status ?? ""] ?? current.status ?? "")}
+                        color={statusColors[current.status ?? ""] ?? "default"}
+                      />
+                      {current.method && (
+                        <Chip
+                          size="small"
+                          variant="outlined"
+                          label={t(methodKeys[current.method ?? ""] ?? current.method ?? "")}
+                        />
+                      )}
+                    </Stack>
 
-                {current.status === "verified" && (
-                  <Grid2 container spacing={2} sx={{ mt: 1.5 }}>
-                    {current.real_name_mask && (
-                      <Grid2 size={{ xs: 12, sm: 6 }}>
-                        <Typography variant="caption" color="text.secondary">
-                          {t("realname.name")}
-                        </Typography>
-                        <Typography variant="body2">{current.real_name_mask}</Typography>
+                    {current.status === "verified" && (
+                      <Grid2 container spacing={2} sx={{ mt: 1.5 }}>
+                        {current.real_name_mask && (
+                          <Grid2 size={{ xs: 12, sm: 6 }}>
+                            <Typography variant="caption" color="text.secondary">
+                              {t("realname.name")}
+                            </Typography>
+                            <Typography variant="body2">{current.real_name_mask}</Typography>
+                          </Grid2>
+                        )}
+                        {current.id_card_mask && (
+                          <Grid2 size={{ xs: 12, sm: 6 }}>
+                            <Typography variant="caption" color="text.secondary">
+                              {t("realname.idcard")}
+                            </Typography>
+                            <Typography variant="body2">{current.id_card_mask}</Typography>
+                          </Grid2>
+                        )}
+                        {current.verified_at && (
+                          <Grid2 size={{ xs: 12, sm: 6 }}>
+                            <Typography variant="body2">
+                              {t("realname.verifiedAt", { time: new Date(current.verified_at).toLocaleString() })}
+                            </Typography>
+                          </Grid2>
+                        )}
+                        {current.expires_at && (
+                          <Grid2 size={{ xs: 12, sm: 6 }}>
+                            <Typography variant="body2">
+                              {t("realname.expiresAt", { date: new Date(current.expires_at).toLocaleDateString() })}
+                            </Typography>
+                          </Grid2>
+                        )}
                       </Grid2>
                     )}
-                    {current.id_card_mask && (
-                      <Grid2 size={{ xs: 12, sm: 6 }}>
-                        <Typography variant="caption" color="text.secondary">
-                          {t("realname.idcard")}
-                        </Typography>
-                        <Typography variant="body2">{current.id_card_mask}</Typography>
-                      </Grid2>
+
+                    {current.fail_reason && current.status !== "verified" && (
+                      <Alert severity="error" sx={{ mt: 1.5 }}>
+                        {current.fail_reason}
+                      </Alert>
                     )}
-                    {current.verified_at && (
-                      <Grid2 size={{ xs: 12, sm: 6 }}>
-                        <Typography variant="body2">
-                          {t("realname.verifiedAt", { time: new Date(current.verified_at).toLocaleString() })}
-                        </Typography>
-                      </Grid2>
-                    )}
-                    {current.expires_at && (
-                      <Grid2 size={{ xs: 12, sm: 6 }}>
-                        <Typography variant="body2">
-                          {t("realname.expiresAt", { date: new Date(current.expires_at).toLocaleDateString() })}
-                        </Typography>
-                      </Grid2>
-                    )}
-                  </Grid2>
+                  </Box>
+                </Stack>
+              </CardContent>
+            </Card>
+          )}
+
+          {config && !config.template && <Alert severity="success">{t("realname.notRequired")}</Alert>}
+
+          {config?.template && (
+            <Card>
+              <CardContent sx={{ p: { xs: 2, sm: 3 } }}>
+                <Typography variant="h6" fontWeight={600}>
+                  {config.template.name}
+                </Typography>
+                {config.template.description && (
+                  <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
+                    {config.template.description}
+                  </Typography>
                 )}
 
-                {current.fail_reason && current.status !== "verified" && (
-                  <Alert severity="error" sx={{ mt: 1.5 }}>
-                    {current.fail_reason}
+                {!config.template.enabled && (
+                  <Alert severity="warning" sx={{ mt: 2 }}>
+                    {t("realname.templateDisabled")}
                   </Alert>
                 )}
-              </Box>
-            </Stack>
-          </CardContent>
-        </Card>
-      )}
 
-      {config && !config.template && (
-          <Alert severity="success">{t("realname.notRequired")}</Alert>
-        )}
-
-      {config?.template && (
-        <Card>
-          <CardContent sx={{ p: { xs: 2, sm: 3 } }}>
-            <Typography variant="h6" fontWeight={600}>
-              {config.template.name}
-            </Typography>
-            {config.template.description && (
-              <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
-                {config.template.description}
-              </Typography>
-            )}
-
-            {!config.template.enabled && (
-              <Alert severity="warning" sx={{ mt: 2 }}>
-                {t("realname.templateDisabled")}
-              </Alert>
-            )}
-
-            <Box
-              sx={{
-                mt: 2,
-                p: 2,
-                borderRadius: 1,
-                bgcolor: "action.hover",
-                display: "grid",
-                gap: 2,
-                gridTemplateColumns: { xs: "1fr", sm: "repeat(3, 1fr)" },
-              }}
-            >
-              <Box>
-                <Typography variant="caption" color="text.secondary">
-                  {t("realname.feeLabel")}
-                </Typography>
-                <Typography variant="body1" fontWeight={600}>
-                  {config.template.price === 0
-                    ? t("realname.free")
-                    : paidSession
-                      ? t("realname.paid")
-                      : config.template.price_unit === "payment"
-                      ? formatPrice(
-                          paymentSetting?.currency_mark ?? "¥",
-                          config.template.price,
-                          paymentSetting?.currency_unit ?? 100,
-                        )
-                      : `${config.template.price} ${t(priceUnitKeys[config.template.price_unit] ?? config.template.price_unit)}`}
-                </Typography>
-              </Box>
-              {config.template.price > 0 && (
-                <Box>
-                  <Typography variant="caption" color="text.secondary">
-                    {t("realname.freeLabel")}
-                  </Typography>
-                  <Typography variant="body1" fontWeight={600}>
-                    {config.free_remaining}
-                  </Typography>
-                </Box>
-              )}
-              {config.template.valid_months > 0 && (
-                <Box>
-                  <Typography variant="caption" color="text.secondary">
-                    {t("realname.validityLabel")}
-                  </Typography>
-                  <Typography variant="body1" fontWeight={600}>
-                    {config.template.valid_months} {t("realname.monthsUnit")}
-                  </Typography>
-                </Box>
-              )}
-            </Box>
-
-            {config.template.notice && (
-              <Box sx={{ mt: 2 }}>
-                <Typography variant="subtitle2" color="text.secondary" sx={{ mb: 0.5 }}>
-                  {t("realname.noticeTitle")}
-                </Typography>
                 <Box
-                  sx={{ overflowWrap: "break-word", "& a": { color: "primary.main" } }}
-                  dangerouslySetInnerHTML={{ __html: config.template.notice }}
-                />
-              </Box>
-            )}
-
-            {current?.status === "pending_payment" && (
-              <Alert
-                severity="warning"
-                sx={{ mt: 2 }}
-                action={
-                  <Button
-                    size="small"
-                    color="warning"
-                    disabled={cancelling}
-                    onClick={() => onCancelPending(current?.id)}
-                  >
-                    {t("realname.cancelPending")}
-                  </Button>
-                }
-              >
-                {t("realname.pendingPaymentHint")}
-              </Alert>
-            )}
-
-            {/* 待支付时复用已有记录直接继续支付，避免重新填表后另开一单；
-                有效期内也可以重新获取二维码，不必重填身份 */}
-            {!verified && config.template.enabled && (
-              <>
-                <Divider sx={{ my: 2.5 }} />
-                <Stack spacing={2}>
-                  {inProgress && (
-                    <Alert severity="warning" sx={{ "& a": { color: "inherit" } }}>
-                      <Box
-                        sx={{ overflowWrap: "break-word" }}
-                        dangerouslySetInnerHTML={{ __html: inProgressNotice }}
-                      />
-                    </Alert>
-                  )}
-                  {sessionExpired && (
-                    <Alert severity="warning">
-                      {paidSession ? t("realname.sessionTimeoutPaid") : t("realname.sessionTimeout")}
-                    </Alert>
-                  )}
-                  {showIdentityForm && (
-                    <>
-                      <Stack direction={{ xs: "column", sm: "row" }} spacing={2}>
-                        <TextField
-                          label={t("realname.name")}
-                          value={name}
-                          onChange={(e) => setName(e.target.value)}
-                          size="small"
-                          fullWidth
-                        />
-                        <TextField
-                          label={t("realname.idcard")}
-                          value={idcard}
-                          onChange={(e) => setIdcard(e.target.value)}
-                          size="small"
-                          fullWidth
-                        />
-                      </Stack>
-                      <TextField
-                        select
-                        label={t("realname.method")}
-                        value={method}
-                        onChange={(e) => setMethod(e.target.value)}
-                        size="small"
-                        fullWidth
-                      >
-                        {availableMethods.map((m) => (
-                          <MenuItem key={m} value={m}>
-                            {t(methodKeys[m] ?? m)}
-                          </MenuItem>
-                        ))}
-                      </TextField>
-                    </>
-                  )}
-                  {error && <Alert severity="error">{error}</Alert>}
+                  sx={{
+                    mt: 2,
+                    p: 2,
+                    borderRadius: 1,
+                    bgcolor: "action.hover",
+                    display: "grid",
+                    gap: 2,
+                    gridTemplateColumns: { xs: "1fr", sm: "repeat(3, 1fr)" },
+                  }}
+                >
                   <Box>
-                    <LoadingButton
-                      variant="contained"
-                      size="large"
-                      loading={submitting}
-                      onClick={
-                        pendingPaymentSession
-                          ? () => onCancelPending(current?.id)
-                          : showIdentityForm
-                            ? () => onSubmit(sessionActive)
-                            : () => onResume()
-                      }
-                      disabled={pendingPaymentSession ? !current?.id : showIdentityForm ? !method : !current?.id}
-                      sx={{ minWidth: 168 }}
-                    >
-                      {pendingPaymentSession
-                        ? t("realname.cancelPending")
-                        : showIdentityForm
-                          ? t("realname.start")
-                          : t("realname.refreshQr")}
-                    </LoadingButton>
+                    <Typography variant="caption" color="text.secondary">
+                      {t("realname.feeLabel")}
+                    </Typography>
+                    <Typography variant="body1" fontWeight={600}>
+                      {config.template.price === 0
+                        ? t("realname.free")
+                        : paidSession
+                          ? t("realname.paid")
+                          : config.template.price_unit === "payment"
+                            ? formatPrice(
+                                paymentSetting?.currency_mark ?? "¥",
+                                config.template.price,
+                                paymentSetting?.currency_unit ?? 100,
+                              )
+                            : `${config.template.price} ${t(priceUnitKeys[config.template.price_unit] ?? config.template.price_unit)}`}
+                    </Typography>
                   </Box>
-                  <Typography variant="caption" color="text.secondary">
-                    {t("realname.hint")}
-                  </Typography>
-                </Stack>
-              </>
-            )}
+                  {config.template.price > 0 && (
+                    <Box>
+                      <Typography variant="caption" color="text.secondary">
+                        {t("realname.freeLabel")}
+                      </Typography>
+                      <Typography variant="body1" fontWeight={600}>
+                        {config.free_remaining}
+                      </Typography>
+                    </Box>
+                  )}
+                  {config.template.valid_months > 0 && (
+                    <Box>
+                      <Typography variant="caption" color="text.secondary">
+                        {t("realname.validityLabel")}
+                      </Typography>
+                      <Typography variant="body1" fontWeight={600}>
+                        {config.template.valid_months} {t("realname.monthsUnit")}
+                      </Typography>
+                    </Box>
+                  )}
+                </Box>
 
-            {verified && (
-              <Alert severity="success" sx={{ mt: 2 }}>
-                {t("realname.verified")}
-              </Alert>
-            )}
-          </CardContent>
-        </Card>
-      )}
-    {config?.template && paymentVerificationID ? (
-        <PurchaseDialog
-          open={paymentOpen}
-          type={ProductType.realname}
-          name={config.template.name}
-          productId={String(paymentVerificationID)}
-          priceCashUnit={config.template.price}
-          pricePoints={0}
-          duration={0}
-          onClose={() => setPaymentOpen(false)}
-          onPaymentCompleted={onPaymentCompleted}
-        />
-      ) : null}
+                {config.template.notice && (
+                  <Box sx={{ mt: 2 }}>
+                    <Typography variant="subtitle2" color="text.secondary" sx={{ mb: 0.5 }}>
+                      {t("realname.noticeTitle")}
+                    </Typography>
+                    <Box
+                      sx={{ overflowWrap: "break-word", "& a": { color: "primary.main" } }}
+                      dangerouslySetInnerHTML={{ __html: config.template.notice }}
+                    />
+                  </Box>
+                )}
+
+                {current?.status === "pending_payment" && (
+                  <Alert
+                    severity="warning"
+                    sx={{ mt: 2 }}
+                    action={
+                      <Button
+                        size="small"
+                        color="warning"
+                        disabled={cancelling}
+                        onClick={() => onCancelPending(current?.id)}
+                      >
+                        {t("realname.cancelPending")}
+                      </Button>
+                    }
+                  >
+                    {t("realname.pendingPaymentHint")}
+                  </Alert>
+                )}
+
+                {/* 待支付时复用已有记录直接继续支付，避免重新填表后另开一单；
+                有效期内也可以重新获取二维码，不必重填身份 */}
+                {!verified && config.template.enabled && (
+                  <>
+                    <Divider sx={{ my: 2.5 }} />
+                    <Stack spacing={2}>
+                      {inProgress && (
+                        <Alert severity="warning" sx={{ "& a": { color: "inherit" } }}>
+                          <Box
+                            sx={{ overflowWrap: "break-word" }}
+                            dangerouslySetInnerHTML={{ __html: inProgressNotice }}
+                          />
+                        </Alert>
+                      )}
+                      {sessionExpired && (
+                        <Alert severity="warning">
+                          {paidSession ? t("realname.sessionTimeoutPaid") : t("realname.sessionTimeout")}
+                        </Alert>
+                      )}
+                      {showIdentityForm && (
+                        <>
+                          <Stack direction={{ xs: "column", sm: "row" }} spacing={2}>
+                            <TextField
+                              label={t("realname.name")}
+                              value={name}
+                              onChange={(e) => setName(e.target.value)}
+                              size="small"
+                              fullWidth
+                            />
+                            <TextField
+                              label={t("realname.idcard")}
+                              value={idcard}
+                              onChange={(e) => setIdcard(e.target.value)}
+                              size="small"
+                              fullWidth
+                            />
+                          </Stack>
+                          <TextField
+                            select
+                            label={t("realname.method")}
+                            value={method}
+                            onChange={(e) => setMethod(e.target.value)}
+                            size="small"
+                            fullWidth
+                          >
+                            {availableMethods.map((m) => (
+                              <MenuItem key={m} value={m}>
+                                {t(methodKeys[m] ?? m)}
+                              </MenuItem>
+                            ))}
+                          </TextField>
+                        </>
+                      )}
+                      {error && <Alert severity="error">{error}</Alert>}
+                      <Box>
+                        <LoadingButton
+                          variant="contained"
+                          size="large"
+                          loading={submitting}
+                          onClick={
+                            pendingPaymentSession
+                              ? () => onCancelPending(current?.id)
+                              : showIdentityForm
+                                ? () => onSubmit(sessionActive)
+                                : () => onResume()
+                          }
+                          disabled={pendingPaymentSession ? !current?.id : showIdentityForm ? !method : !current?.id}
+                          sx={{ minWidth: 168 }}
+                        >
+                          {pendingPaymentSession
+                            ? t("realname.cancelPending")
+                            : showIdentityForm
+                              ? t("realname.start")
+                              : t("realname.refreshQr")}
+                        </LoadingButton>
+                      </Box>
+                      <Typography variant="caption" color="text.secondary">
+                        {t("realname.hint")}
+                      </Typography>
+                    </Stack>
+                  </>
+                )}
+
+                {verified && (
+                  <Alert severity="success" sx={{ mt: 2 }}>
+                    {t("realname.verified")}
+                  </Alert>
+                )}
+              </CardContent>
+            </Card>
+          )}
+          {config?.template && paymentVerificationID ? (
+            <PurchaseDialog
+              open={paymentOpen}
+              type={ProductType.realname}
+              name={config.template.name}
+              productId={String(paymentVerificationID)}
+              priceCashUnit={config.template.price}
+              pricePoints={0}
+              duration={0}
+              onClose={() => setPaymentOpen(false)}
+              onPaymentCompleted={onPaymentCompleted}
+            />
+          ) : null}
         </Stack>
         <RealnameAuthDialog
           open={!!authURL}

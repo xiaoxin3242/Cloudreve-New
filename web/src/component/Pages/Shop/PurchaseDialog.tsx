@@ -4,6 +4,7 @@ import {
   Box,
   Button,
   Chip,
+  CircularProgress,
   DialogContent,
   FormControl,
   InputAdornment,
@@ -23,6 +24,7 @@ import { Trans, useTranslation } from "react-i18next";
 import { createPayment, getPaymentStatus } from "../../../api/api";
 import { Payment, PaymentStatus, ProductType } from "../../../api/dashboard";
 import { useAppDispatch, useAppSelector } from "../../../redux/hooks";
+import { loadSiteConfig } from "../../../redux/thunks/site";
 import SessionManager from "../../../session";
 import { formatPrice } from "../../../util";
 import DraggableDialog from "../../Dialogs/DraggableDialog";
@@ -302,7 +304,12 @@ const PurchaseDialog = ({
     // 积分充值与按时长计费的商品必须先让用户选择数量/时长，
     // 不能直接跳到支付方式，否则多渠道时会直接进入下单流程。
     const firstStep = type === ProductType.points || duration > 0 ? 0 : 1;
+    // The dialog can be opened from pages that never load the VAS section (the
+    // real-name page, for example). Without that section paymentSetting stays
+    // undefined and the dialog showed an empty step with a disabled button, so
+    // fetch it here to make every entry point work.
     if (!paymentSetting) {
+      dispatch(loadSiteConfig("vas"));
       setStep(0);
       return;
     }
@@ -319,7 +326,7 @@ const PurchaseDialog = ({
     setEmail("");
     setProviderID(paymentOptions[0]?.id ?? "");
     setStep(firstStep);
-  }, [duration, loggedIn, open, paymentOptions, paymentSetting, reset, t, type]);
+  }, [dispatch, duration, loggedIn, open, paymentOptions, paymentSetting, reset, t, type]);
 
   useEffect(() => {
     if (step === 1 && paymentOptions.length === 1 && loggedIn && !paymentStarted.current) {
@@ -383,7 +390,12 @@ const PurchaseDialog = ({
       dialogProps={{ open, onClose: close, fullWidth: true, maxWidth: "xs" }}
     >
       <DialogContent sx={{ px: 3, pb: 2 }}>
-        {step === 0 && (
+        {step === 0 && !paymentSetting && (
+          <Box sx={{ py: 6, textAlign: "center" }}>
+            <CircularProgress size={24} />
+          </Box>
+        )}
+        {step === 0 && paymentSetting && (
           <Stack spacing={2} sx={{ pt: 1 }}>
             {duration > 0 && (
               <TextField
@@ -452,11 +464,7 @@ const PurchaseDialog = ({
                 />
               </Typography>
             )}
-            <Button
-              variant="contained"
-              disabled={!quantity || quantity <= 0}
-              onClick={() => setStep(1)}
-            >
+            <Button variant="contained" disabled={!quantity || quantity <= 0} onClick={() => setStep(1)}>
               {t("application:vas.payAmount", { price: cashPrice })}
             </Button>
           </Stack>
