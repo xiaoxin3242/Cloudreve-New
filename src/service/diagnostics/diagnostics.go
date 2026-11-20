@@ -443,6 +443,25 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`),
 	return nil
 }
 
+// entryColumns is the projection shared by the list and single-record queries.
+// It must stay in sync with scanEntry: a mismatch makes every detail request fail
+// with "expected N destination arguments in Scan, not M". Keeping one copy is the
+// point of this constant.
+const entryColumns = `id, created_at, code, message,
+COALESCE(detail, ''), COALESCE(path, ''), COALESCE(method, ''), COALESCE(user_id, 0),
+COALESCE(correlation_id, ''), COALESCE(ip, ''), COALESCE(user_agent, ''),
+COALESCE(source, ''), COALESCE(level, ''), COALESCE(stack, ''), COALESCE(query, '')`
+
+func scanEntry(rows *entsql.Rows) (*Entry, error) {
+	e := &Entry{}
+	if err := rows.Scan(&e.ID, &e.CreatedAt, &e.Code, &e.Message, &e.Detail, &e.Path,
+		&e.Method, &e.UserID, &e.CorrelationID, &e.IP, &e.UserAgent,
+		&e.Source, &e.Level, &e.Stack, &e.Query); err != nil {
+		return nil, fmt.Errorf("failed to scan error log: %w", err)
+	}
+	return e, nil
+}
+
 // List returns a page of error logs, newest first.
 func List(ctx context.Context, dep dependency.Dep, f Filter) (*ListResult, error) {
 	drv := dep.DBClient().Driver()
@@ -493,10 +512,7 @@ func List(ctx context.Context, dep dependency.Dep, f Filter) (*ListResult, error
 	}
 	rows.Close()
 
-	listQuery, listArgs := rebind(drv.Dialect(), `SELECT id, created_at, code, message,
-COALESCE(detail, ''), COALESCE(path, ''), COALESCE(method, ''), COALESCE(user_id, 0),
-COALESCE(correlation_id, ''), COALESCE(ip, ''), COALESCE(user_agent, ''),
-COALESCE(source, ''), COALESCE(level, ''), COALESCE(stack, ''), COALESCE(query, '')
+	listQuery, listArgs := rebind(drv.Dialect(), `SELECT `+entryColumns+`
 FROM error_logs WHERE `+cond+` ORDER BY id DESC LIMIT ? OFFSET ?`),
 		append(append([]any{}, args...), size, (page-1)*size)
 
@@ -508,11 +524,9 @@ FROM error_logs WHERE `+cond+` ORDER BY id DESC LIMIT ? OFFSET ?`),
 
 	items := make([]*Entry, 0, size)
 	for rows.Next() {
-		e := &Entry{}
-		if err := rows.Scan(&e.ID, &e.CreatedAt, &e.Code, &e.Message, &e.Detail, &e.Path,
-			&e.Method, &e.UserID, &e.CorrelationID, &e.IP, &e.UserAgent,
-			&e.Source, &e.Level, &e.Stack, &e.Query); err != nil {
-			return nil, fmt.Errorf("failed to scan error log: %w", err)
+		e, err := scanEntry(rows)
+		if err != nil {
+			return nil, err
 		}
 		items = append(items, e)
 	}
@@ -526,11 +540,7 @@ func Get(ctx context.Context, dep dependency.Dep, id int) (*Entry, error) {
 		return nil, fmt.Errorf("database driver is unavailable")
 	}
 
-	query, args := rebind(drv.Dialect(), `SELECT id, created_at, code, message,
-COALESCE(detail, ''), COALESCE(path, ''), COALESCE(method, ''), COALESCE(user_id, 0),
-COALESCE(correlation_id, ''), COALESCE(ip, ''), COALESCE(user_agent, ''),
-COALESCE(source, ''), COALESCE(level, ''), COALESCE(stack, ''), COALESCE(query, '')
-FROM error_logs WHERE id = ?`), []any{id}
+	query, args := rebind(drv.Dialect(), `SELECT `+entryColumns+` FROM error_logs WHERE id = ?`), []any{id}
 
 	rows := new(entsql.Rows)
 	if err := drv.Query(ctx, query, args, rows); err != nil {
@@ -540,12 +550,7 @@ FROM error_logs WHERE id = ?`), []any{id}
 	if !rows.Next() {
 		return nil, nil
 	}
-	e := &Entry{}
-	if err := rows.Scan(&e.ID, &e.CreatedAt, &e.Code, &e.Message, &e.Detail, &e.Path,
-		&e.Method, &e.UserID, &e.CorrelationID, &e.IP, &e.UserAgent); err != nil {
-		return nil, fmt.Errorf("failed to scan error log: %w", err)
-	}
-	return e, nil
+	return scanEntry(rows)
 }
 
 // DeleteBefore removes entries older than the given moment, or everything when

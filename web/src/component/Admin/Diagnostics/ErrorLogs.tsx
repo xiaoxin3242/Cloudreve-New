@@ -94,10 +94,18 @@ const ErrorLogs = () => {
     setApplied({ code: "", level: "", keyword: "", days: 0 });
   };
 
-  const openDetail = (id: number) => {
+  const openDetail = (item: DiagnosticErrorLog) => {
+    // Show the list row immediately: it already carries the detail, so the dialog
+    // stays useful even if the single-record endpoint fails (which is exactly the
+    // situation this page is meant to debug).
+    setDetail(item);
     setDetailLoading(true);
-    dispatch(getDiagnosticError(id))
-      .then((resp) => setDetail(resp ?? null))
+    dispatch(getDiagnosticError(item.id))
+      .then((resp) => {
+        if (resp) {
+          setDetail(resp);
+        }
+      })
       .catch((e) => setError(e instanceof Error ? e.message : t("diagnostics.loadFailed")))
       .finally(() => setDetailLoading(false));
   };
@@ -231,7 +239,7 @@ const ErrorLogs = () => {
                 </TableRow>
               ) : (
                 items.map((item) => (
-                  <TableRow key={item.id} hover sx={{ cursor: "pointer" }} onClick={() => openDetail(item.id)}>
+                  <TableRow key={item.id} hover sx={{ cursor: "pointer" }} onClick={() => openDetail(item)}>
                     <TableCell>
                       <Typography variant="inherit" noWrap>
                         {new Date(item.created_at).toLocaleString()}
