@@ -563,7 +563,6 @@ func Submit(c *gin.Context, req *SubmitRequest) (*SubmitResponse, error) {
 	// failed resume never spawns a duplicate record or charges the user twice.
 	if latest, err := client.GetLatestVerification(ctx, u.ID); err == nil && latest != nil &&
 		latest.TemplateID == tpl.ID {
-		prepaid, metaFee, metaOrder := prepaidMetaOf(latest.Extra)
 		// An order id alone does not prove payment: a cancelled or voided unpaid
 		// record keeps its order id. Only a gateway-confirmed payment may make the
 		// next attempt free, otherwise a user who cancels the cashier and submits
@@ -590,17 +589,9 @@ func Submit(c *gin.Context, req *SubmitRequest) (*SubmitResponse, error) {
 		// so a fee on an order-backed row that failed the gateway check above must
 		// not be trusted: legacy rows voided while still unpaid kept the template
 		// price as their fee.
-		feePaid := latest.OrderID == 0 &&
-			latest.Status != inventory.RealnameStatusPendingPayment && latest.Fee > 0
-		if paidOrder || prepaid || feePaid {
+		if inherit, fee, orderID := inheritPrepaid(latest, paidOrder); inherit {
 			prepaidSession = true
-			prepaidFee, prepaidOrderID = latest.Fee, latest.OrderID
-			if metaFee > 0 {
-				prepaidFee = metaFee
-			}
-			if metaOrder > 0 {
-				prepaidOrderID = metaOrder
-			}
+			prepaidFee, prepaidOrderID = fee, orderID
 		}
 		if latest.Status == inventory.RealnameStatusPendingPayment {
 			// 认证记录与支付订单可能不同步：订单已完成就自愈后继续认证，
@@ -1377,6 +1368,33 @@ func prepaidExtraJSON(fee int64, orderID int) string {
 		return `{"prepaid":true}`
 	}
 	return string(encoded)
+}
+
+// inheritPrepaid reports whether a new attempt may reuse the payment of the
+// latest record, and which fee/order should be carried over. paidOrder must be
+// true only when the gateway confirmed settlement: an order id alone proves
+// nothing, because a cancelled or voided unpaid record keeps it. A fee proves
+// payment only when no order is attached (credit/balance checkout).
+func inheritPrepaid(latest *inventory.RealnameVerification, paidOrder bool) (bool, int64, int) {
+	if latest == nil {
+		return false, 0, 0
+	}
+
+	prepaid, metaFee, metaOrder := prepaidMetaOf(latest.Extra)
+	feePaid := latest.OrderID == 0 &&
+		latest.Status != inventory.RealnameStatusPendingPayment && latest.Fee > 0
+	if !paidOrder && !prepaid && !feePaid {
+		return false, 0, 0
+	}
+
+	fee, orderID := latest.Fee, latest.OrderID
+	if metaFee > 0 {
+		fee = metaFee
+	}
+	if metaOrder > 0 {
+		orderID = metaOrder
+	}
+	return true, fee, orderID
 }
 
 // h5TypeOf resolves the H5 authority verification type configured on the

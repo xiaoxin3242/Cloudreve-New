@@ -176,3 +176,69 @@ func TestIdentityValidation(t *testing.T) {
 		t.Fatal("short ID must be rejected")
 	}
 }
+
+// TestInheritPrepaid pins the rule that decides whether a retry is free. Two
+// regressions in this area already shipped once (a cancelled unpaid order and a
+// revoked record were treated as paid), so the cases below are the contract.
+func TestInheritPrepaid(t *testing.T) {
+	cases := []struct {
+		name      string
+		latest    *inventory.RealnameVerification
+		paidOrder bool
+		want      bool
+		wantFee   int64
+		wantOrder int
+	}{
+		{
+			name:   "cancelled unpaid order keeps its order id",
+			latest: &inventory.RealnameVerification{Status: inventory.RealnameStatusExpired, OrderID: 7},
+			want:   false,
+		},
+		{
+			name:      "gateway confirmed payment",
+			latest:    &inventory.RealnameVerification{Status: inventory.RealnameStatusPending, OrderID: 7, Fee: 990},
+			paidOrder: true,
+			want:      true,
+			wantFee:   990,
+			wantOrder: 7,
+		},
+		{
+			name:   "order id without confirmation must not be free",
+			latest: &inventory.RealnameVerification{Status: inventory.RealnameStatusPending, OrderID: 7, Fee: 990},
+			want:   false,
+		},
+		{
+			name:    "credit checkout has no order",
+			latest:  &inventory.RealnameVerification{Status: inventory.RealnameStatusExpired, Fee: 990},
+			want:    true,
+			wantFee: 990,
+		},
+		{
+			name:   "unpaid application is never free",
+			latest: &inventory.RealnameVerification{Status: inventory.RealnameStatusPendingPayment, OrderID: 7, Fee: 990},
+			want:   false,
+		},
+		{
+			name:      "prepaid marker survives a revoke",
+			latest:    &inventory.RealnameVerification{Status: inventory.RealnameStatusRevoked, Extra: prepaidExtraJSON(990, 7)},
+			want:      true,
+			wantFee:   990,
+			wantOrder: 7,
+		},
+		{
+			name:   "no record",
+			latest: nil,
+			want:   false,
+		},
+	}
+
+	for _, tc := range cases {
+		got, fee, order := inheritPrepaid(tc.latest, tc.paidOrder)
+		if got != tc.want {
+			t.Errorf("%s: inherit=%v want %v", tc.name, got, tc.want)
+		}
+		if got && (fee != tc.wantFee || order != tc.wantOrder) {
+			t.Errorf("%s: fee/order=%d/%d want %d/%d", tc.name, fee, order, tc.wantFee, tc.wantOrder)
+		}
+	}
+}
