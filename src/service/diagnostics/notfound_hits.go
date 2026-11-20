@@ -35,6 +35,20 @@ var (
 	hitBuffer = make(map[string]*hitDelta)
 )
 
+// truncateNotFoundPath keeps the path inside the varchar(512) column. Counting
+// bytes would cut a multi-byte character in half, and MySQL rejects the invalid
+// UTF-8 that results, silently dropping the counter.
+func truncateNotFoundPath(path string) string {
+	if len(path) <= maxRedirectPathLen {
+		return path
+	}
+	runes := []rune(path)
+	if len(runes) <= maxRedirectPathLen {
+		return path
+	}
+	return string(runes[:maxRedirectPathLen])
+}
+
 // RecordNotFoundHit accumulates one 404 request. It only touches memory: a
 // background flusher folds the counters into the database every few seconds so
 // the request path never waits for a write.
@@ -43,9 +57,7 @@ func RecordNotFoundHit(path string) {
 	if path == "" {
 		return
 	}
-	if len(path) > maxRedirectPathLen {
-		path = path[:maxRedirectPathLen]
-	}
+	path = truncateNotFoundPath(path)
 
 	now := time.Now()
 	hitMu.Lock()

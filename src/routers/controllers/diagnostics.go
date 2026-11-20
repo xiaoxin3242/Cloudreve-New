@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/cloudreve/Cloudreve/v4/application/dependency"
 	"github.com/cloudreve/Cloudreve/v4/pkg/serializer"
@@ -185,7 +186,7 @@ func AdminDiagnosticNotFound(c *gin.Context) {
 // compromised admin session cannot turn the site into an open redirector.
 func validRedirectTarget(raw string) bool {
 	target := strings.TrimSpace(raw)
-	if target == "" || len(target) > 1024 || strings.ContainsAny(target, "\r\n") {
+	if target == "" || utf8.RuneCountInString(target) > 1024 || strings.ContainsAny(target, "\r\n") {
 		return false
 	}
 	// Browsers normalise a backslash to "/", so "/\evil.example" would become a
@@ -238,7 +239,7 @@ func AdminDiagnosticRedirectUpsert(c *gin.Context) {
 			diagnosticRespond(c, nil, serializer.NewError(serializer.CodeParamErr, "跳转来源路径不能为空", nil))
 			return
 		}
-		if len(source) > 512 {
+		if utf8.RuneCountInString(source) > 512 {
 			diagnosticRespond(c, nil, serializer.NewError(serializer.CodeParamErr, "跳转来源路径过长", nil))
 			return
 		}

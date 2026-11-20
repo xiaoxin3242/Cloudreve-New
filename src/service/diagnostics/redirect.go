@@ -29,7 +29,7 @@ type RedirectRule struct {
 // NotFoundItem is one aggregated 404 path.
 type NotFoundItem struct {
 	Path      string    `json:"path"`
-	Count     int       `json:"count"`
+	Count     int64     `json:"count"`
 	FirstSeen time.Time `json:"first_seen"`
 	LastSeen  time.Time `json:"last_seen"`
 	RuleID    int       `json:"rule_id,omitempty"`
@@ -285,10 +285,10 @@ func SetRedirectEnabled(ctx context.Context, dep dependency.Dep, ids []int, enab
 }
 
 var (
-	redirectCacheMu   sync.RWMutex
-	redirectCache     map[string]string
-	redirectCacheAt   time.Time
-	redirectCacheTTL  = 30 * time.Second
+	redirectCacheMu  sync.RWMutex
+	redirectCache    map[string]string
+	redirectCacheAt  time.Time
+	redirectCacheTTL = 30 * time.Second
 )
 
 // invalidateRedirectCache forces the next lookup to reload the rules, so a

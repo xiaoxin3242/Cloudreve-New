@@ -35,21 +35,21 @@ const (
 
 // Entry is one recorded server-side error.
 type Entry struct {
-	ID            int       `json:"id"`
-	CreatedAt     time.Time `json:"created_at"`
-	Code          int       `json:"code"`
-	Message       string    `json:"message"`
-	Detail        string    `json:"detail,omitempty"`
-	Path          string    `json:"path,omitempty"`
-	Method        string    `json:"method,omitempty"`
-	UserID        int       `json:"user_id,omitempty"`
+	ID        int       `json:"id"`
+	CreatedAt time.Time `json:"created_at"`
+	Code      int       `json:"code"`
+	Message   string    `json:"message"`
+	Detail    string    `json:"detail,omitempty"`
+	Path      string    `json:"path,omitempty"`
+	Method    string    `json:"method,omitempty"`
+	UserID    int       `json:"user_id,omitempty"`
 	// UserEmail and UserNick are resolved when the entry is read, so the admin
 	// page can jump from a log to the matching account without a second request.
-	UserEmail     string    `json:"user_email,omitempty"`
-	UserNick      string    `json:"user_nick,omitempty"`
-	CorrelationID string    `json:"correlation_id,omitempty"`
-	IP            string    `json:"ip,omitempty"`
-	UserAgent     string    `json:"user_agent,omitempty"`
+	UserEmail     string `json:"user_email,omitempty"`
+	UserNick      string `json:"user_nick,omitempty"`
+	CorrelationID string `json:"correlation_id,omitempty"`
+	IP            string `json:"ip,omitempty"`
+	UserAgent     string `json:"user_agent,omitempty"`
 	// Source tells where the entry came from: http (a serializer error response),
 	// logger (internal Warn/Error/Panic log) or panic (recovered HTTP panic).
 	Source string `json:"source,omitempty"`
@@ -520,30 +520,43 @@ func fillUserInfo(ctx context.Context, dep dependency.Dep, entries []*Entry) {
 		return
 	}
 
-	placeholders := make([]string, len(ids))
-	args := make([]any, 0, len(ids))
-	for i, id := range ids {
-		placeholders[i] = "?"
-		args = append(args, id)
-	}
-	query := rebind(drv.Dialect(), `SELECT id, email, nick FROM users WHERE deleted_at IS NULL AND id IN (`+
-		strings.Join(placeholders, ",")+`)`)
-
-	rows := new(entsql.Rows)
-	if err := drv.Query(ctx, query, args, rows); err != nil {
-		return
-	}
-	defer rows.Close()
-
 	type userInfo struct{ email, nick string }
 	found := make(map[int]userInfo, len(ids))
-	for rows.Next() {
-		var id int
-		var email, nick string
-		if err := rows.Scan(&id, &email, &nick); err != nil {
+
+	// Chunk the IN list: an export can carry tens of thousands of ids, and one
+	// statement with that many placeholders is slow and can hit packet limits.
+	const userChunk = 500
+	for start := 0; start < len(ids); start += userChunk {
+		end := start + userChunk
+		if end > len(ids) {
+			end = len(ids)
+		}
+		chunk := ids[start:end]
+
+		placeholders := make([]string, len(chunk))
+		args := make([]any, 0, len(chunk))
+		for i, id := range chunk {
+			placeholders[i] = "?"
+			args = append(args, id)
+		}
+		query := rebind(drv.Dialect(), `SELECT id, email, nick FROM users WHERE deleted_at IS NULL AND id IN (`+
+			strings.Join(placeholders, ",")+`)`)
+
+		rows := new(entsql.Rows)
+		if err := drv.Query(ctx, query, args, rows); err != nil {
+			// Best-effort: the ids stay visible, the link is just not offered.
 			return
 		}
-		found[id] = userInfo{email: email, nick: nick}
+		for rows.Next() {
+			var id int
+			var email, nick string
+			if err := rows.Scan(&id, &email, &nick); err != nil {
+				rows.Close()
+				return
+			}
+			found[id] = userInfo{email: email, nick: nick}
+		}
+		rows.Close()
 	}
 
 	for _, e := range entries {
