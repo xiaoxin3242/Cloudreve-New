@@ -211,7 +211,8 @@ FROM short_links`)
 	}
 	rows.Close()
 
-	topQuery := rebind(drv.Dialect(), `SELECT `+linkColumns+linkFrom+` ORDER BY s.hits DESC, s.created_at DESC LIMIT 10`)
+	topQuery := rebind(drv.Dialect(), `SELECT `+linkColumns+linkFrom+
+		` WHERE s.enabled = 1 AND s.invalidated = 0 ORDER BY s.hits DESC, s.created_at DESC LIMIT 10`)
 	settings := LoadSettings(ctx, dep)
 	if err := drv.Query(ctx, topQuery, []any{}, &rows); err != nil {
 		return nil, fmt.Errorf("failed to list top short links: %w", err)
