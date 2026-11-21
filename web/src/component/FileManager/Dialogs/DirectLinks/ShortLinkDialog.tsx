@@ -58,6 +58,10 @@ const ShortLinkDialog = ({ open, uri, fileName, onClose }: ShortLinkDialogProps)
   // and the client-side check mirror the server rules.
   const allowedSymbols = policy?.symbols ?? "-_.";
   const slugRegex = useMemo(() => buildSlugRegex(allowedSymbols), [allowedSymbols]);
+  // Empty means "generate a random slug"; anything typed must pass the same
+  // rule the server applies, so the dialog does not send a request that can
+  // only come back as an error.
+  const slugInvalid = Boolean(slug.trim()) && !slugRegex.test(slug.trim());
   const slugHint = useMemo(() => {
     const min = policy?.min_length ?? 4;
     const max = policy?.max_length ?? 32;
@@ -171,11 +175,11 @@ const ShortLinkDialog = ({ open, uri, fileName, onClose }: ShortLinkDialogProps)
                 value={slug}
                 onChange={(e) => setSlug(e.target.value)}
                 disabled={policy?.allow_custom === false}
-                error={Boolean(slug) && !slugRegex.test(slug.trim())}
+                error={slugInvalid}
                 helperText={policy?.allow_custom === false ? t("application:modals.shortLinkCustomDisabled") : slugHint}
                 sx={{ flex: 1 }}
               />
-              <Button variant="contained" onClick={create} disabled={creating || !uri || policy?.enabled === false}>
+              <Button variant="contained" onClick={create} disabled={creating || !uri || policy?.enabled === false || slugInvalid}>
                 {t("application:modals.shortLinkGenerate")}
               </Button>
             </Stack>

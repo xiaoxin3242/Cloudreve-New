@@ -22,7 +22,9 @@ type Visit struct {
 	Referer   string    `json:"referer"`
 }
 
-// VisitFilter narrows the visit list. Since/Until are inclusive.
+// VisitFilter narrows the visit list. Since/Until are inclusive. Limit turns
+// the call into a single unpaged read (used by the export): walking pages with
+// OFFSET while new rows arrive can repeat and skip rows.
 type VisitFilter struct {
 	LinkID   int
 	Slug     string
@@ -30,6 +32,7 @@ type VisitFilter struct {
 	Until    *time.Time
 	Page     int
 	PageSize int
+	Limit    int
 }
 
 // VisitResult is the paginated visit payload.
@@ -46,6 +49,7 @@ const (
 	maxVisitBatch   = 200
 	maxVisitPage    = 200
 	defaultVisitCap = 50
+	maxVisitExport  = 10000
 )
 
 // insertVisits appends the detailed rows. The hit counters are already updated,
@@ -124,6 +128,13 @@ func ListVisits(ctx context.Context, dep dependency.Dep, f VisitFilter) (*VisitR
 	if pageSize > maxVisitPage {
 		pageSize = maxVisitPage
 	}
+	if f.Limit > 0 {
+		limit := f.Limit
+		if limit > maxVisitExport {
+			limit = maxVisitExport
+		}
+		page, pageSize = 1, limit
+	}
 
 	cond := []string{"short_link_id = ?"}
 	args := []any{f.LinkID}
@@ -193,31 +204,17 @@ func ClearVisits(ctx context.Context, dep dependency.Dep, linkID int) (int64, er
 	return affected, nil
 }
 
-// ExportVisits returns up to limit visits for a JSON download.
+// ExportVisits returns up to limit visits for a JSON download in one query.
 func ExportVisits(ctx context.Context, dep dependency.Dep, f VisitFilter, limit int) ([]*Visit, error) {
-	if limit <= 0 || limit > 10000 {
-		limit = 10000
+	if limit <= 0 || limit > maxVisitExport {
+		limit = maxVisitExport
 	}
-	f.Page = 1
-	f.PageSize = maxVisitPage
-
-	out := make([]*Visit, 0, limit)
-	for {
-		res, err := ListVisits(ctx, dep, f)
-		if err != nil {
-			return nil, err
-		}
-		for _, item := range res.Items {
-			out = append(out, item)
-			if len(out) >= limit {
-				return out, nil
-			}
-		}
-		if len(res.Items) == 0 || len(out) >= res.Total {
-			return out, nil
-		}
-		f.Page++
+	f.Page, f.PageSize, f.Limit = 1, limit, limit
+	res, err := ListVisits(ctx, dep, f)
+	if err != nil {
+		return nil, err
 	}
+	return res.Items, nil
 }
 
 // startVisitWriter is part of Init: it purges old visits once an hour.

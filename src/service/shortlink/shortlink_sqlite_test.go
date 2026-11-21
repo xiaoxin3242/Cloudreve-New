@@ -781,3 +781,34 @@ func TestBuildWhereTruncatesKeywordByRune(t *testing.T) {
 		t.Fatalf("expected 200 characters, got %d", got)
 	}
 }
+
+func TestExportVisitsSingleQuery(t *testing.T) {
+	ctx := context.Background()
+	dep := newShortLinkTestDep(t)
+	InvalidateSettings()
+	InvalidateSlugCache()
+	defer InvalidateSettings()
+	defer InvalidateSlugCache()
+
+	if err := EnsureSchema(ctx, dep, dep.Logger()); err != nil {
+		t.Fatalf("ensure schema: %v", err)
+	}
+
+	now := time.Now()
+	insertVisits(dep, []hit{
+		{ID: 1, Slug: "aaaaaaaa", At: now.Add(-3 * time.Minute), IP: "10.0.0.*"},
+		{ID: 1, Slug: "aaaaaaaa", At: now.Add(-2 * time.Minute), IP: "10.0.1.*"},
+		{ID: 1, Slug: "aaaaaaaa", At: now.Add(-1 * time.Minute), IP: "10.0.2.*"},
+	})
+
+	items, err := ExportVisits(ctx, dep, VisitFilter{LinkID: 1}, 2)
+	if err != nil {
+		t.Fatalf("export visits: %v", err)
+	}
+	if len(items) != 2 {
+		t.Fatalf("expected the limit to be honoured, got %d rows", len(items))
+	}
+	if items[0].ID <= items[1].ID {
+		t.Fatalf("rows must stay newest first: %+v", items)
+	}
+}
