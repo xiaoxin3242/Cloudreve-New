@@ -113,6 +113,27 @@ const Realname = () => {
     return config?.template?.methods ?? [];
   }, [config]);
 
+  // The provider hands back a single-use code/token in the URL. Removing it after
+  // redemption stops a refresh (or a failed redemption) from querying a record
+  // that no longer exists and logging another 41007.
+  const stripReturnCode = () => {
+    try {
+      const url = new URL(window.location.href);
+      let changed = false;
+      for (const key of ["code", "token"]) {
+        if (url.searchParams.has(key)) {
+          url.searchParams.delete(key);
+          changed = true;
+        }
+      }
+      if (changed) {
+        window.history.replaceState(null, "", url.toString());
+      }
+    } catch {
+      // Ignore URL parsing failures, the page still works.
+    }
+  };
+
   useEffect(() => {
     // The price/currency shown here and in the purchase dialog come from the VAS
     // section, which this page never loaded before: the dialog could open with
@@ -188,6 +209,11 @@ const Realname = () => {
           }
         }
       } catch {
+        // The code may already have been redeemed (refresh, browser back) or
+        // belong to a record that no longer exists; stop retrying it.
+        if (!codeConsumed) {
+          stripReturnCode();
+        }
         codeConsumed = true;
         if (!stopped) timer = setTimeout(poll, 5000);
       }
@@ -758,23 +784,7 @@ const Realname = () => {
           onCompleted={() => {
             refreshVerification();
             // 认证已完成，去掉一次性的返回码，避免刷新后再次尝试兑换。
-            // The provider may return either "code" or "token"; both are
-            // single-use, and the reload below would try to redeem a second time.
-            try {
-              const url = new URL(window.location.href);
-              let changed = false;
-              for (const key of ["code", "token"]) {
-                if (url.searchParams.has(key)) {
-                  url.searchParams.delete(key);
-                  changed = true;
-                }
-              }
-              if (changed) {
-                window.history.replaceState(null, "", url.toString());
-              }
-            } catch {
-              // Ignore URL parsing failures, the reload still works.
-            }
+            stripReturnCode();
             // 实名通过后用户组可能已被自动升级，重新加载页面以刷新登录会话中的
             // 用户信息，否则前端仍按旧组渲染，看不到新权限。
             window.setTimeout(() => window.location.reload(), 800);
