@@ -19,6 +19,7 @@ import {
   Table,
   TableBody,
   TableCell,
+  TableContainer,
   TableHead,
   TableRow,
   TextField,
@@ -43,6 +44,7 @@ import {
 import { useAppDispatch } from "../../../redux/hooks.ts";
 import { copyToClipboard } from "../../../util";
 import TablePagination from "../Common/TablePagination";
+import { StyledTableContainerPaper } from "../../Common/StyledComponents";
 import PageContainer from "../../Pages/PageContainer";
 import TimeBadge from "../../Common/TimeBadge";
 import Broom from "../../Icons/Broom";
@@ -413,13 +415,12 @@ const ShortLinkList = () => {
           </Stack>
         </Paper>
 
-        <Paper variant="outlined" sx={{ p: 2 }}>
+        <Paper variant="outlined" sx={{ p: 2, mb: 2 }}>
           <Stack
             direction={isNarrow ? "column" : "row"}
             spacing={1}
             alignItems={isNarrow ? "stretch" : "center"}
             justifyContent="space-between"
-            sx={{ mb: 1 }}
           >
             <Typography variant="subtitle2">
               {selected.length > 0 ? t("shortlink.selected", { count: selected.length }) : t("shortlink.list")}
@@ -485,179 +486,176 @@ const ShortLinkList = () => {
               </Tooltip>
             </Stack>
           </Stack>
+        </Paper>
 
-          <Box sx={{ overflowX: "auto" }}>
-            <Table size="small" sx={{ minWidth: isNarrow ? 560 : 900 }}>
-              <TableHead>
-                <TableRow>
+        <TableContainer component={StyledTableContainerPaper}>
+          <Table size="small" stickyHeader sx={{ width: "100%", minWidth: isNarrow ? 560 : 900 }}>
+            <TableHead>
+              <TableRow>
+                <TableCell padding="checkbox">
+                  <Checkbox
+                    size="small"
+                    checked={allSelected}
+                    indeterminate={selected.length > 0 && !allSelected}
+                    onChange={toggleSelectAll}
+                  />
+                </TableCell>
+                <TableCell>{t("shortlink.colLink")}</TableCell>
+                <TableCell>{t("shortlink.colFile")}</TableCell>
+                {!isNarrow && <TableCell>{t("shortlink.colOwner")}</TableCell>}
+                <TableCell>{t("shortlink.colStatus")}</TableCell>
+                <TableCell
+                  sx={{ cursor: applied.visitRange ? "default" : "pointer", whiteSpace: "nowrap" }}
+                  onClick={applied.visitRange ? undefined : () => toggleSort("hits")}
+                >
+                  {applied.visitRange ? t("shortlink.visitsWindow", { range: rangeLabel }) : t("shortlink.colHits")}
+                  {orderBy === "hits" ? (orderDirection === "desc" ? " ↓" : " ↑") : ""}
+                </TableCell>
+                {!isNarrow && <TableCell>{t("shortlink.colLastAccess")}</TableCell>}
+                {!isNarrow && (
+                  <TableCell sx={{ cursor: "pointer", whiteSpace: "nowrap" }} onClick={() => toggleSort("created_at")}>
+                    {t("shortlink.colCreated")}
+                    {orderBy === "created_at" ? (orderDirection === "desc" ? " ↓" : " ↑") : ""}
+                  </TableCell>
+                )}
+                <TableCell align="right">{t("shortlink.colActions")}</TableCell>
+              </TableRow>
+            </TableHead>
+            <TableBody>
+              {items.map((link) => (
+                <TableRow key={link.id} hover selected={selected.includes(link.id)}>
                   <TableCell padding="checkbox">
                     <Checkbox
                       size="small"
-                      checked={allSelected}
-                      indeterminate={selected.length > 0 && !allSelected}
-                      onChange={toggleSelectAll}
+                      checked={selected.includes(link.id)}
+                      onChange={() =>
+                        setSelected((prev) =>
+                          prev.includes(link.id) ? prev.filter((id) => id !== link.id) : [...prev, link.id],
+                        )
+                      }
                     />
                   </TableCell>
-                  <TableCell>{t("shortlink.colLink")}</TableCell>
-                  <TableCell>{t("shortlink.colFile")}</TableCell>
-                  {!isNarrow && <TableCell>{t("shortlink.colOwner")}</TableCell>}
-                  <TableCell>{t("shortlink.colStatus")}</TableCell>
-                  <TableCell
-                    sx={{ cursor: applied.visitRange ? "default" : "pointer", whiteSpace: "nowrap" }}
-                    onClick={applied.visitRange ? undefined : () => toggleSort("hits")}
-                  >
-                    {applied.visitRange ? t("shortlink.visitsWindow", { range: rangeLabel }) : t("shortlink.colHits")}
-                    {orderBy === "hits" ? (orderDirection === "desc" ? " ↓" : " ↑") : ""}
-                  </TableCell>
-                  {!isNarrow && <TableCell>{t("shortlink.colLastAccess")}</TableCell>}
-                  {!isNarrow && (
-                    <TableCell
-                      sx={{ cursor: "pointer", whiteSpace: "nowrap" }}
-                      onClick={() => toggleSort("created_at")}
-                    >
-                      {t("shortlink.colCreated")}
-                      {orderBy === "created_at" ? (orderDirection === "desc" ? " ↓" : " ↑") : ""}
-                    </TableCell>
-                  )}
-                  <TableCell align="right">{t("shortlink.colActions")}</TableCell>
-                </TableRow>
-              </TableHead>
-              <TableBody>
-                {items.map((link) => (
-                  <TableRow key={link.id} hover selected={selected.includes(link.id)}>
-                    <TableCell padding="checkbox">
-                      <Checkbox
-                        size="small"
-                        checked={selected.includes(link.id)}
-                        onChange={() =>
-                          setSelected((prev) =>
-                            prev.includes(link.id) ? prev.filter((id) => id !== link.id) : [...prev, link.id],
-                          )
-                        }
-                      />
-                    </TableCell>
-                    <TableCell>
-                      <Stack direction="row" alignItems="center" spacing={0.5}>
-                        <Box sx={{ minWidth: 0 }}>
-                          <Typography variant="body2" sx={{ fontFamily: "monospace" }} noWrap>
-                            /{link.slug}
-                          </Typography>
-                          <Typography variant="caption" color="text.secondary" noWrap sx={{ display: "block" }}>
-                            {link.url}
-                          </Typography>
-                        </Box>
-                        <Tooltip title={t("shortlink.copy")}>
-                          <span>
-                            <Button
-                              size="small"
-                              sx={{ minWidth: 0, px: 0.5 }}
-                              onClick={() => copyToClipboard(link.url)}
-                            >
-                              <CopyOutlined fontSize="small" />
-                            </Button>
-                          </span>
-                        </Tooltip>
-                      </Stack>
-                    </TableCell>
-                    <TableCell>
-                      <Typography variant="body2" noWrap sx={{ maxWidth: 260 }}>
-                        {link.file_name_live || link.file_name || "-"}
-                      </Typography>
-                      {link.remark && (
+                  <TableCell>
+                    <Stack direction="row" alignItems="center" spacing={0.5}>
+                      <Box sx={{ minWidth: 0 }}>
+                        <Typography variant="body2" sx={{ fontFamily: "monospace" }} noWrap>
+                          /{link.slug}
+                        </Typography>
                         <Typography variant="caption" color="text.secondary" noWrap sx={{ display: "block" }}>
-                          {link.remark}
+                          {link.url}
                         </Typography>
-                      )}
-                    </TableCell>
-                    {!isNarrow && (
-                      <TableCell>
-                        <Typography variant="body2" noWrap>
-                          {link.owner_nick || link.owner_email || `#${link.owner_id}`}
-                        </Typography>
-                      </TableCell>
-                    )}
-                    <TableCell>
-                      <Stack direction="row" alignItems="center" spacing={1}>
-                        <Switch
-                          size="small"
-                          checked={link.enabled && !link.invalidated}
-                          disabled={link.invalidated || busy}
-                          onChange={() => toggleEnabled(link)}
-                        />
-                        <Typography variant="caption" color={link.invalidated ? "error.main" : "text.secondary"}>
-                          {link.invalidated
-                            ? t("shortlink.statusInvalid")
-                            : link.enabled
-                              ? t("shortlink.statusEnabled")
-                              : t("shortlink.statusDisabled")}
-                        </Typography>
-                      </Stack>
-                    </TableCell>
-                    <TableCell>
-                      <Typography variant="body2">
-                        {applied.visitRange ? (link.visits_window ?? 0) : link.hits}
-                      </Typography>
-                    </TableCell>
-                    {!isNarrow && (
-                      <TableCell>
-                        {link.last_access_at ? (
-                          <TimeBadge datetime={link.last_access_at} variant="inherit" timeAgoThreshold={0} />
-                        ) : (
-                          "-"
-                        )}
-                      </TableCell>
-                    )}
-                    {!isNarrow && (
-                      <TableCell>
-                        <TimeBadge datetime={link.created_at} variant="inherit" timeAgoThreshold={0} />
-                      </TableCell>
-                    )}
-                    <TableCell align="right">
-                      <Tooltip title={t("shortlink.detail")}>
-                        <Button size="small" sx={{ minWidth: 0, px: 0.5 }} onClick={() => setDetail(link)}>
-                          <Open fontSize="small" />
-                        </Button>
-                      </Tooltip>
-                      <Tooltip title={t("shortlink.delete")}>
+                      </Box>
+                      <Tooltip title={t("shortlink.copy")}>
                         <span>
-                          <Button
-                            size="small"
-                            color="error"
-                            sx={{ minWidth: 0, px: 0.5 }}
-                            onClick={() => requestDelete([link.id])}
-                          >
-                            <Delete fontSize="small" />
+                          <Button size="small" sx={{ minWidth: 0, px: 0.5 }} onClick={() => copyToClipboard(link.url)}>
+                            <CopyOutlined fontSize="small" />
                           </Button>
                         </span>
                       </Tooltip>
-                    </TableCell>
-                  </TableRow>
-                ))}
-                {items.length === 0 && (
-                  <TableRow>
-                    <TableCell colSpan={9} align="center" sx={{ py: 4 }}>
-                      <Typography variant="body2" color="text.secondary">
-                        {loading ? t("shortlink.loading") : t("shortlink.empty")}
+                    </Stack>
+                  </TableCell>
+                  <TableCell>
+                    <Typography variant="body2" noWrap sx={{ maxWidth: 260 }}>
+                      {link.file_name_live || link.file_name || "-"}
+                    </Typography>
+                    {link.remark && (
+                      <Typography variant="caption" color="text.secondary" noWrap sx={{ display: "block" }}>
+                        {link.remark}
+                      </Typography>
+                    )}
+                  </TableCell>
+                  {!isNarrow && (
+                    <TableCell>
+                      <Typography variant="body2" noWrap>
+                        {link.owner_nick || link.owner_email || `#${link.owner_id}`}
                       </Typography>
                     </TableCell>
-                  </TableRow>
-                )}
-              </TableBody>
-            </Table>
-          </Box>
+                  )}
+                  <TableCell>
+                    <Stack direction="row" alignItems="center" spacing={1}>
+                      <Switch
+                        size="small"
+                        checked={link.enabled && !link.invalidated}
+                        disabled={link.invalidated || busy}
+                        onChange={() => toggleEnabled(link)}
+                      />
+                      <Typography variant="caption" color={link.invalidated ? "error.main" : "text.secondary"}>
+                        {link.invalidated
+                          ? t("shortlink.statusInvalid")
+                          : link.enabled
+                            ? t("shortlink.statusEnabled")
+                            : t("shortlink.statusDisabled")}
+                      </Typography>
+                    </Stack>
+                  </TableCell>
+                  <TableCell>
+                    <Typography variant="body2">
+                      {applied.visitRange ? (link.visits_window ?? 0) : link.hits}
+                    </Typography>
+                  </TableCell>
+                  {!isNarrow && (
+                    <TableCell>
+                      {link.last_access_at ? (
+                        <TimeBadge datetime={link.last_access_at} variant="inherit" timeAgoThreshold={0} />
+                      ) : (
+                        "-"
+                      )}
+                    </TableCell>
+                  )}
+                  {!isNarrow && (
+                    <TableCell>
+                      <TimeBadge datetime={link.created_at} variant="inherit" timeAgoThreshold={0} />
+                    </TableCell>
+                  )}
+                  <TableCell align="right">
+                    <Tooltip title={t("shortlink.detail")}>
+                      <Button size="small" sx={{ minWidth: 0, px: 0.5 }} onClick={() => setDetail(link)}>
+                        <Open fontSize="small" />
+                      </Button>
+                    </Tooltip>
+                    <Tooltip title={t("shortlink.delete")}>
+                      <span>
+                        <Button
+                          size="small"
+                          color="error"
+                          sx={{ minWidth: 0, px: 0.5 }}
+                          onClick={() => requestDelete([link.id])}
+                        >
+                          <Delete fontSize="small" />
+                        </Button>
+                      </span>
+                    </Tooltip>
+                  </TableCell>
+                </TableRow>
+              ))}
+              {items.length === 0 && (
+                <TableRow>
+                  <TableCell colSpan={9} align="center" sx={{ py: 4 }}>
+                    <Typography variant="body2" color="text.secondary">
+                      {loading ? t("shortlink.loading") : t("shortlink.empty")}
+                    </Typography>
+                  </TableCell>
+                </TableRow>
+              )}
+            </TableBody>
+          </Table>
+        </TableContainer>
 
-          <TablePagination
-            page={page}
-            totalItems={total}
-            rowsPerPage={pageSize}
-            rowsPerPageOptions={[10, 20, 50, 100]}
-            onRowsPerPageChange={(size) => {
-              setPageSize(size);
-              setPage(1);
-            }}
-            onChange={(_event, value) => setPage(value)}
-          />
-        </Paper>
+        {total > 0 && (
+          <Box sx={{ mt: 1 }}>
+            <TablePagination
+              page={page}
+              totalItems={total}
+              rowsPerPage={pageSize}
+              rowsPerPageOptions={[10, 20, 50, 100]}
+              onRowsPerPageChange={(size) => {
+                setPageSize(size);
+                setPage(1);
+              }}
+              onChange={(_event, value) => setPage(value)}
+            />
+          </Box>
+        )}
 
         {detail && (
           <ShortLinkDetailDialog

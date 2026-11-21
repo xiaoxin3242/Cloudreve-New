@@ -18,6 +18,7 @@ import {
   Table,
   TableBody,
   TableCell,
+  TableContainer,
   TableHead,
   TableRow,
   TextField,
@@ -40,6 +41,7 @@ import { useAppDispatch } from "../../../redux/hooks.ts";
 import { copyToClipboard } from "../../../util";
 import { buildSlugRegex, clampRemark, formatSymbols } from "../../../util/shortlink.ts";
 import TablePagination from "../../Admin/Common/TablePagination";
+import { StyledTableContainerPaper } from "../../Common/StyledComponents";
 import PageContainer from "../PageContainer";
 import ShortLinkStatsPanel from "../../ShortLink/ShortLinkStatsPanel";
 import TimeBadge from "../../Common/TimeBadge";
@@ -292,122 +294,124 @@ const MyShortLink = () => {
           </Stack>
         </Paper>
 
-        <Paper variant="outlined" sx={{ p: 2 }}>
-          <Box sx={{ overflowX: "auto" }}>
-            <Table size="small" sx={{ minWidth: isNarrow ? 620 : 900 }}>
-              <TableHead>
-                <TableRow>
-                  <TableCell>{t("shortlink.colLink")}</TableCell>
-                  <TableCell>{t("shortlink.colFile")}</TableCell>
-                  <TableCell>{t("shortlink.colStatus")}</TableCell>
-                  <TableCell>{t("shortlink.visitsWindow", { range: rangeLabel })}</TableCell>
-                  {!isNarrow && <TableCell>{t("shortlink.colCreated")}</TableCell>}
-                  <TableCell align="right">{t("shortlink.colActions")}</TableCell>
-                </TableRow>
-              </TableHead>
-              <TableBody>
-                {items.map((link) => (
-                  <TableRow key={link.id} hover>
-                    <TableCell>
-                      <Stack direction="row" alignItems="center" spacing={0.5}>
-                        <Typography variant="body2" sx={{ fontFamily: "monospace" }} noWrap>
-                          /{link.slug}
-                        </Typography>
-                        <Tooltip title={t("shortlink.copy")}>
-                          <Button size="small" sx={{ minWidth: 0, px: 0.5 }} onClick={() => copyToClipboard(link.url)}>
-                            <CopyOutlined fontSize="small" />
-                          </Button>
-                        </Tooltip>
-                      </Stack>
-                    </TableCell>
-                    <TableCell>
-                      <Typography variant="body2" noWrap sx={{ maxWidth: 260 }}>
-                        {link.file_name_live || link.file_name || "-"}
+        <TableContainer component={StyledTableContainerPaper}>
+          <Table size="small" stickyHeader sx={{ width: "100%", minWidth: isNarrow ? 620 : 900 }}>
+            <TableHead>
+              <TableRow>
+                <TableCell>{t("shortlink.colLink")}</TableCell>
+                <TableCell>{t("shortlink.colFile")}</TableCell>
+                <TableCell>{t("shortlink.colStatus")}</TableCell>
+                <TableCell>{t("shortlink.visitsWindow", { range: rangeLabel })}</TableCell>
+                {!isNarrow && <TableCell>{t("shortlink.colCreated")}</TableCell>}
+                <TableCell align="right">{t("shortlink.colActions")}</TableCell>
+              </TableRow>
+            </TableHead>
+            <TableBody>
+              {items.map((link) => (
+                <TableRow key={link.id} hover>
+                  <TableCell>
+                    <Stack direction="row" alignItems="center" spacing={0.5}>
+                      <Typography variant="body2" sx={{ fontFamily: "monospace" }} noWrap>
+                        /{link.slug}
                       </Typography>
-                      {link.remark && (
-                        <Typography variant="caption" color="text.secondary" noWrap sx={{ display: "block" }}>
-                          {link.remark}
-                        </Typography>
-                      )}
-                    </TableCell>
-                    <TableCell>
-                      <Stack direction="row" alignItems="center" spacing={0.5}>
-                        <Switch
-                          size="small"
-                          checked={link.enabled && !link.invalidated}
-                          disabled={link.invalidated || busy}
-                          onChange={() => toggleEnabled(link)}
-                        />
-                        <Typography variant="caption" color={link.invalidated ? "error.main" : "text.secondary"}>
-                          {link.invalidated
-                            ? t("shortlink.statusInvalid")
-                            : link.enabled
-                              ? t("shortlink.statusEnabled")
-                              : t("shortlink.statusDisabled")}
-                        </Typography>
-                      </Stack>
-                    </TableCell>
-                    <TableCell>
-                      <Stack direction="row" spacing={0.75} alignItems="baseline">
-                        <Typography variant="body2">{link.visits_window ?? 0}</Typography>
-                        <Typography variant="caption" color="text.secondary">
-                          {t("shortlink.totalHits")} {link.hits}
-                        </Typography>
-                      </Stack>
-                    </TableCell>
-                    {!isNarrow && (
-                      <TableCell>
-                        <TimeBadge datetime={link.created_at} variant="inherit" timeAgoThreshold={0} />
-                      </TableCell>
+                      <Tooltip title={t("shortlink.copy")}>
+                        <Button size="small" sx={{ minWidth: 0, px: 0.5 }} onClick={() => copyToClipboard(link.url)}>
+                          <CopyOutlined fontSize="small" />
+                        </Button>
+                      </Tooltip>
+                    </Stack>
+                  </TableCell>
+                  <TableCell>
+                    <Typography variant="body2" noWrap sx={{ maxWidth: 260 }}>
+                      {link.file_name_live || link.file_name || "-"}
+                    </Typography>
+                    {link.remark && (
+                      <Typography variant="caption" color="text.secondary" noWrap sx={{ display: "block" }}>
+                        {link.remark}
+                      </Typography>
                     )}
-                    <TableCell align="right">
-                      <Tooltip title={t("shortlink.viewStats")}>
-                        <Button size="small" sx={{ minWidth: 0, px: 0.5 }} onClick={() => setStatsTarget(link)}>
-                          <DataHistogram fontSize="small" />
-                        </Button>
-                      </Tooltip>
-                      <Tooltip title={t("shortlink.edit")}>
-                        <Button size="small" sx={{ minWidth: 0, px: 0.5 }} onClick={() => openEdit(link)}>
-                          <Open fontSize="small" />
-                        </Button>
-                      </Tooltip>
-                      <Tooltip title={t("shortlink.delete")}>
-                        <Button
-                          size="small"
-                          color="error"
-                          sx={{ minWidth: 0, px: 0.5 }}
-                          onClick={() => setDeleteTarget(link)}
-                        >
-                          <Delete fontSize="small" />
-                        </Button>
-                      </Tooltip>
-                    </TableCell>
-                  </TableRow>
-                ))}
-                {items.length === 0 && (
-                  <TableRow>
-                    <TableCell colSpan={isNarrow ? 5 : 6} align="center" sx={{ py: 4 }}>
-                      <Typography variant="body2" color="text.secondary">
-                        {loading ? t("shortlink.loading") : t("shortlink.empty")}
+                  </TableCell>
+                  <TableCell>
+                    <Stack direction="row" alignItems="center" spacing={0.5}>
+                      <Switch
+                        size="small"
+                        checked={link.enabled && !link.invalidated}
+                        disabled={link.invalidated || busy}
+                        onChange={() => toggleEnabled(link)}
+                      />
+                      <Typography variant="caption" color={link.invalidated ? "error.main" : "text.secondary"}>
+                        {link.invalidated
+                          ? t("shortlink.statusInvalid")
+                          : link.enabled
+                            ? t("shortlink.statusEnabled")
+                            : t("shortlink.statusDisabled")}
                       </Typography>
+                    </Stack>
+                  </TableCell>
+                  <TableCell>
+                    <Stack direction="row" spacing={0.75} alignItems="baseline">
+                      <Typography variant="body2">{link.visits_window ?? 0}</Typography>
+                      <Typography variant="caption" color="text.secondary">
+                        {t("shortlink.totalHits")} {link.hits}
+                      </Typography>
+                    </Stack>
+                  </TableCell>
+                  {!isNarrow && (
+                    <TableCell>
+                      <TimeBadge datetime={link.created_at} variant="inherit" timeAgoThreshold={0} />
                     </TableCell>
-                  </TableRow>
-                )}
-              </TableBody>
-            </Table>
+                  )}
+                  <TableCell align="right">
+                    <Tooltip title={t("shortlink.viewStats")}>
+                      <Button size="small" sx={{ minWidth: 0, px: 0.5 }} onClick={() => setStatsTarget(link)}>
+                        <DataHistogram fontSize="small" />
+                      </Button>
+                    </Tooltip>
+                    <Tooltip title={t("shortlink.edit")}>
+                      <Button size="small" sx={{ minWidth: 0, px: 0.5 }} onClick={() => openEdit(link)}>
+                        <Open fontSize="small" />
+                      </Button>
+                    </Tooltip>
+                    <Tooltip title={t("shortlink.delete")}>
+                      <Button
+                        size="small"
+                        color="error"
+                        sx={{ minWidth: 0, px: 0.5 }}
+                        onClick={() => setDeleteTarget(link)}
+                      >
+                        <Delete fontSize="small" />
+                      </Button>
+                    </Tooltip>
+                  </TableCell>
+                </TableRow>
+              ))}
+              {items.length === 0 && (
+                <TableRow>
+                  <TableCell colSpan={isNarrow ? 5 : 6} align="center" sx={{ py: 4 }}>
+                    <Typography variant="body2" color="text.secondary">
+                      {loading ? t("shortlink.loading") : t("shortlink.empty")}
+                    </Typography>
+                  </TableCell>
+                </TableRow>
+              )}
+            </TableBody>
+          </Table>
+        </TableContainer>
+        {total > 0 && (
+          <Box sx={{ mt: 1 }}>
+            <TablePagination
+              page={page}
+              totalItems={total}
+              rowsPerPage={pageSize}
+              rowsPerPageOptions={[10, 20, 50]}
+              onRowsPerPageChange={(size) => {
+                setPageSize(size);
+                setPage(1);
+              }}
+              onChange={(_event, value) => setPage(value)}
+            />
           </Box>
-          <TablePagination
-            page={page}
-            totalItems={total}
-            rowsPerPage={pageSize}
-            rowsPerPageOptions={[10, 20, 50]}
-            onRowsPerPageChange={(size) => {
-              setPageSize(size);
-              setPage(1);
-            }}
-            onChange={(_event, value) => setPage(value)}
-          />
-        </Paper>
+        )}
 
         <Dialog open={Boolean(editing)} onClose={() => setEditing(null)} maxWidth="sm" fullWidth>
           <DialogTitle>{t("shortlink.editTitle", { slug: editing?.link.slug ?? "" })}</DialogTitle>
