@@ -330,8 +330,6 @@ const ShortLinkSettingsDialog = ({ open, onClose, onSaved }: ShortLinkSettingsDi
                 {t("shortlink.symbolsHint")}
               </Typography>
             </Box>
-
-            {!settings.ready && <Alert severity="warning">{t("shortlink.notReady")}</Alert>}
           </Stack>
         )}
 

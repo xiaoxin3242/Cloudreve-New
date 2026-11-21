@@ -666,6 +666,8 @@
     "shortLinkCopied": "Short link copied",
     "shortLinkFailed": "Failed to create the short link",
     "shortLinkDelete": "Delete short link",
+    "shortLinkDeleteConfirm": "The link stops working immediately and every copy that was shared will no longer open.",
+    "shortLinkCancel": "Cancel",
     "shortLinkScan": "Scan to open",
     "shortLinkSlugHint": "Use 4-32 letters or digits",
     "shortLinkSlugHintDynamic": "{{min}}-{{max}} characters: letters, digits and {{symbols}}",

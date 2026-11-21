@@ -666,6 +666,8 @@
     "shortLinkCopied": "短链接已复制",
     "shortLinkFailed": "生成短链接失败",
     "shortLinkDelete": "删除短链接",
+    "shortLinkDeleteConfirm": "删除后该短链会立即失效，已经分享出去的链接将无法再访问。",
+    "shortLinkCancel": "取消",
     "shortLinkScan": "扫码访问",
     "shortLinkSlugHint": "只能使用 4-32 位英文或数字",
     "shortLinkSlugHintDynamic": "{{min}}-{{max}} 位，可用字母、数字以及 {{symbols}}",

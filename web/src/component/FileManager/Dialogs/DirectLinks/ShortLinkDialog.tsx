@@ -1,4 +1,16 @@
-import { Alert, Box, Button, DialogContent, FormControlLabel, Stack, TextField, Typography } from "@mui/material";
+import {
+  Alert,
+  Box,
+  Button,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogTitle,
+  FormControlLabel,
+  Stack,
+  TextField,
+  Typography,
+} from "@mui/material";
 import { QRCodeSVG } from "qrcode.react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -40,6 +52,7 @@ const ShortLinkDialog = ({ open, uri, fileName, onClose }: ShortLinkDialogProps)
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [pendingDelete, setPendingDelete] = useState<number | null>(null);
 
   // The punctuation allowed in a slug comes from the admin settings; the hint
   // and the client-side check mirror the server rules.
@@ -108,6 +121,7 @@ const ShortLinkDialog = ({ open, uri, fileName, onClose }: ShortLinkDialogProps)
   };
 
   const remove = (id: number) => {
+    setPendingDelete(null);
     dispatch(deleteFileShortLink(id))
       .then(() => {
         setItems((prev) => prev.filter((item) => item.id !== id));
@@ -119,148 +133,162 @@ const ShortLinkDialog = ({ open, uri, fileName, onClose }: ShortLinkDialogProps)
   };
 
   return (
-    <DraggableDialog
-      title={t("application:modals.shortLinkTitle")}
-      dialogProps={{ open, onClose, maxWidth: "sm", fullWidth: true }}
-      showActions
-      hideOk
-      secondaryAction={<Button onClick={onClose}>{t("application:modals.shortLinkClose")}</Button>}
-    >
-      <DialogContent>
-        <Stack spacing={2}>
-          {fileName && (
-            <Typography variant="body2" color="text.secondary" noWrap>
-              {fileName}
+    <>
+      <DraggableDialog
+        title={t("application:modals.shortLinkTitle")}
+        dialogProps={{ open, onClose, maxWidth: "sm", fullWidth: true }}
+        showActions
+        hideOk
+        secondaryAction={<Button onClick={onClose}>{t("application:modals.shortLinkClose")}</Button>}
+      >
+        <DialogContent>
+          <Stack spacing={2}>
+            {fileName && (
+              <Typography variant="body2" color="text.secondary" noWrap>
+                {fileName}
+              </Typography>
+            )}
+            <Typography variant="body2" color="text.secondary">
+              {t("application:modals.shortLinkHint")}
             </Typography>
-          )}
-          <Typography variant="body2" color="text.secondary">
-            {t("application:modals.shortLinkHint")}
-          </Typography>
-          {policy?.enabled === false && <Alert severity="warning">{t("application:modals.shortLinkDisabled")}</Alert>}
+            {policy?.enabled === false && <Alert severity="warning">{t("application:modals.shortLinkDisabled")}</Alert>}
 
-          {error && (
-            <Alert severity="error" onClose={() => setError("")}>
-              {error}
-            </Alert>
-          )}
-          {notice && (
-            <Alert severity="success" onClose={() => setNotice("")}>
-              {notice}
-            </Alert>
-          )}
+            {error && (
+              <Alert severity="error" onClose={() => setError("")}>
+                {error}
+              </Alert>
+            )}
+            {notice && (
+              <Alert severity="success" onClose={() => setNotice("")}>
+                {notice}
+              </Alert>
+            )}
 
-          <Stack direction={{ xs: "column", sm: "row" }} spacing={1.5} alignItems={{ sm: "center" }}>
+            <Stack direction={{ xs: "column", sm: "row" }} spacing={1.5} alignItems={{ sm: "center" }}>
+              <TextField
+                size="small"
+                label={t("application:modals.shortLinkSlug")}
+                value={slug}
+                onChange={(e) => setSlug(e.target.value)}
+                disabled={policy?.allow_custom === false}
+                error={Boolean(slug) && !slugRegex.test(slug.trim())}
+                helperText={policy?.allow_custom === false ? t("application:modals.shortLinkCustomDisabled") : slugHint}
+                sx={{ flex: 1 }}
+              />
+              <Button variant="contained" onClick={create} disabled={creating || !uri || policy?.enabled === false}>
+                {t("application:modals.shortLinkGenerate")}
+              </Button>
+            </Stack>
+
             <TextField
               size="small"
-              label={t("application:modals.shortLinkSlug")}
-              value={slug}
-              onChange={(e) => setSlug(e.target.value)}
-              disabled={policy?.allow_custom === false}
-              error={Boolean(slug) && !slugRegex.test(slug.trim())}
-              helperText={policy?.allow_custom === false ? t("application:modals.shortLinkCustomDisabled") : slugHint}
-              sx={{ flex: 1 }}
+              label={t("application:modals.shortLinkRemark")}
+              value={remark}
+              onChange={(e) => setRemark(clampRemark(e.target.value, policy?.remark_max ?? 15))}
+              helperText={t("application:modals.shortLinkRemarkHint", { max: policy?.remark_max ?? 15 })}
+              fullWidth
             />
-            <Button variant="contained" onClick={create} disabled={creating || !uri || policy?.enabled === false}>
-              {t("application:modals.shortLinkGenerate")}
-            </Button>
-          </Stack>
 
-          <TextField
-            size="small"
-            label={t("application:modals.shortLinkRemark")}
-            value={remark}
-            onChange={(e) => setRemark(clampRemark(e.target.value, policy?.remark_max ?? 15))}
-            helperText={t("application:modals.shortLinkRemarkHint", { max: policy?.remark_max ?? 15 })}
-            fullWidth
-          />
+            <FormControlLabel
+              sx={{ ml: 0 }}
+              control={
+                <StyledCheckbox
+                  size="small"
+                  checked={forceDownload}
+                  onChange={() => setForceDownload(!forceDownload)}
+                  disableRipple
+                />
+              }
+              label={
+                <Typography variant="body2" color="text.secondary" pl={1}>
+                  {t("application:modals.shortLinkForceDownload")}
+                </Typography>
+              }
+            />
 
-          <FormControlLabel
-            sx={{ ml: 0 }}
-            control={
-              <StyledCheckbox
-                size="small"
-                checked={forceDownload}
-                onChange={() => setForceDownload(!forceDownload)}
-                disableRipple
-              />
-            }
-            label={
-              <Typography variant="body2" color="text.secondary" pl={1}>
-                {t("application:modals.shortLinkForceDownload")}
+            {created && (
+              <Box sx={{ p: 2, borderRadius: 1, border: "1px solid", borderColor: "divider" }}>
+                <Typography variant="caption" color="text.secondary">
+                  {t("application:modals.shortLinkResult")}
+                </Typography>
+                <Stack direction={{ xs: "column", sm: "row" }} spacing={2} alignItems="center" sx={{ mt: 1 }}>
+                  <Box sx={{ p: 1, bgcolor: "background.paper" }}>
+                    <QRCodeSVG value={created.url} size={132} />
+                  </Box>
+                  <Box sx={{ minWidth: 0, flex: 1 }}>
+                    <Typography variant="body2" sx={{ fontFamily: "monospace", wordBreak: "break-all" }}>
+                      {created.url}
+                    </Typography>
+                    <Typography variant="caption" color="text.secondary">
+                      {t("application:modals.shortLinkScan")}
+                    </Typography>
+                    <Stack direction="row" spacing={1} sx={{ mt: 1 }}>
+                      <Button size="small" variant="outlined" onClick={() => copyToClipboard(created.url)}>
+                        {t("application:fileManager.copy")}
+                      </Button>
+                    </Stack>
+                  </Box>
+                </Stack>
+              </Box>
+            )}
+
+            <Box>
+              <Typography variant="subtitle2" sx={{ mb: 1 }}>
+                {items.length > 0 ? t("application:modals.shortLinkExisting") : t("application:modals.shortLinkEmpty")}
               </Typography>
-            }
-          />
-
-          {created && (
-            <Box sx={{ p: 2, borderRadius: 1, border: "1px solid", borderColor: "divider" }}>
-              <Typography variant="caption" color="text.secondary">
-                {t("application:modals.shortLinkResult")}
-              </Typography>
-              <Stack direction={{ xs: "column", sm: "row" }} spacing={2} alignItems="center" sx={{ mt: 1 }}>
-                <Box sx={{ p: 1, bgcolor: "background.paper" }}>
-                  <QRCodeSVG value={created.url} size={132} />
-                </Box>
-                <Box sx={{ minWidth: 0, flex: 1 }}>
-                  <Typography variant="body2" sx={{ fontFamily: "monospace", wordBreak: "break-all" }}>
-                    {created.url}
-                  </Typography>
-                  <Typography variant="caption" color="text.secondary">
-                    {t("application:modals.shortLinkScan")}
-                  </Typography>
-                  <Stack direction="row" spacing={1} sx={{ mt: 1 }}>
-                    <Button size="small" variant="outlined" onClick={() => copyToClipboard(created.url)}>
+              <Stack spacing={1}>
+                {items.map((item) => (
+                  <Stack
+                    key={item.id}
+                    direction="row"
+                    alignItems="center"
+                    spacing={1}
+                    sx={{ p: 1, border: "1px solid", borderColor: "divider", borderRadius: 1 }}
+                  >
+                    <Box sx={{ minWidth: 0, flex: 1 }}>
+                      <Typography variant="body2" sx={{ fontFamily: "monospace" }} noWrap>
+                        {item.url}
+                      </Typography>
+                      {item.remark && (
+                        <Typography variant="caption" color="text.secondary" noWrap sx={{ display: "block" }}>
+                          {item.remark}
+                        </Typography>
+                      )}
+                      <Typography variant="caption" color="text.secondary">
+                        {item.hits} · {item.force_download ? t("application:modals.forceDownload") : ""}
+                      </Typography>
+                    </Box>
+                    <Button size="small" onClick={() => copyToClipboard(item.url)}>
                       {t("application:fileManager.copy")}
                     </Button>
+                    <Button size="small" color="error" onClick={() => setPendingDelete(item.id)}>
+                      {t("application:modals.shortLinkDelete")}
+                    </Button>
                   </Stack>
-                </Box>
+                ))}
+                {items.length === 0 && loading && (
+                  <Typography variant="body2" color="text.secondary">
+                    {t("application:modals.shortLinkLoading")}
+                  </Typography>
+                )}
               </Stack>
             </Box>
-          )}
-
-          <Box>
-            <Typography variant="subtitle2" sx={{ mb: 1 }}>
-              {items.length > 0 ? t("application:modals.shortLinkExisting") : t("application:modals.shortLinkEmpty")}
-            </Typography>
-            <Stack spacing={1}>
-              {items.map((item) => (
-                <Stack
-                  key={item.id}
-                  direction="row"
-                  alignItems="center"
-                  spacing={1}
-                  sx={{ p: 1, border: "1px solid", borderColor: "divider", borderRadius: 1 }}
-                >
-                  <Box sx={{ minWidth: 0, flex: 1 }}>
-                    <Typography variant="body2" sx={{ fontFamily: "monospace" }} noWrap>
-                      {item.url}
-                    </Typography>
-                    {item.remark && (
-                      <Typography variant="caption" color="text.secondary" noWrap sx={{ display: "block" }}>
-                        {item.remark}
-                      </Typography>
-                    )}
-                    <Typography variant="caption" color="text.secondary">
-                      {item.hits} · {item.force_download ? t("application:modals.forceDownload") : ""}
-                    </Typography>
-                  </Box>
-                  <Button size="small" onClick={() => copyToClipboard(item.url)}>
-                    {t("application:fileManager.copy")}
-                  </Button>
-                  <Button size="small" color="error" onClick={() => remove(item.id)}>
-                    {t("application:modals.shortLinkDelete")}
-                  </Button>
-                </Stack>
-              ))}
-              {items.length === 0 && loading && (
-                <Typography variant="body2" color="text.secondary">
-                  {t("application:modals.shortLinkLoading")}
-                </Typography>
-              )}
-            </Stack>
-          </Box>
-        </Stack>
-      </DialogContent>
-    </DraggableDialog>
+          </Stack>
+        </DialogContent>
+      </DraggableDialog>
+      <Dialog open={pendingDelete !== null} onClose={() => setPendingDelete(null)} maxWidth="xs" fullWidth>
+        <DialogTitle>{t("application:modals.shortLinkDelete")}</DialogTitle>
+        <DialogContent>
+          <Typography variant="body2">{t("application:modals.shortLinkDeleteConfirm")}</Typography>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setPendingDelete(null)}>{t("application:modals.shortLinkCancel")}</Button>
+          <Button color="error" variant="contained" onClick={() => pendingDelete !== null && remove(pendingDelete)}>
+            {t("application:modals.shortLinkDelete")}
+          </Button>
+        </DialogActions>
+      </Dialog>
+    </>
   );
 };
 
