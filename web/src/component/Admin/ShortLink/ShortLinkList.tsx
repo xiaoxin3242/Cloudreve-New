@@ -75,6 +75,7 @@ const ShortLinkList = () => {
   const [stats, setStats] = useState<ShortLinkStats | null>(null);
   const [collectVisits, setCollectVisits] = useState(true);
   const loadSeq = useRef(0);
+  const statsSeq = useRef(0);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(20);
@@ -145,8 +146,13 @@ const ShortLinkList = () => {
   }, [dispatch, page, pageSize, buildParams, t]);
 
   const loadStats = useCallback(() => {
+    // Refreshes can overlap (manual refresh plus the one after a batch action);
+    // only the newest summary may replace the cards.
+    const seq = ++statsSeq.current;
     dispatch(getShortLinkStats())
-      .then((res) => setStats(res ?? null))
+      .then((res) => {
+        if (seq === statsSeq.current) setStats(res ?? null);
+      })
       .catch(() => undefined);
   }, [dispatch]);
 
