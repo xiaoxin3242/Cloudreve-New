@@ -226,7 +226,12 @@ const ShortLinkList = () => {
   const purgeVisits = () => {
     setBusy(true);
     dispatch(purgeShortLinkVisits())
-      .then((res) => setNotice(t("shortlink.purged", { count: res?.affected ?? 0 })))
+      .then((res) => {
+        setNotice(t("shortlink.purged", { count: res?.affected ?? 0 }));
+        // The purge removes rows the window counters and the trend are built
+        // from, so both halves must be reloaded to match the new state.
+        refresh();
+      })
       .catch((e) => setError(e instanceof Error ? e.message : t("shortlink.actionFailed")))
       .finally(() => setBusy(false));
   };

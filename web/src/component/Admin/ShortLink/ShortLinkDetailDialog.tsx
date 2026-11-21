@@ -207,6 +207,9 @@ const ShortLinkDetailDialog = ({ link, open, onClose, onChanged, visitRange }: S
       .then((res) => {
         setNotice(t("shortlink.clearedVisits", { count: res?.affected ?? 0 }));
         loadVisits();
+        // The list window counters and the summary cards are built from the same
+        // rows, so the parent must reload them too.
+        onChanged();
       })
       .catch((e) => setError(e instanceof Error ? e.message : t("shortlink.actionFailed")))
       .finally(() => setBusy(false));
