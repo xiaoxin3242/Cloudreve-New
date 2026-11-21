@@ -196,10 +196,17 @@ func UserListMyShortLinks(c *gin.Context) {
 		return
 	}
 
+	// Newest first by default: a link that was just created has no hits yet, so
+	// the global default (most visited) would hide it behind older links.
+	orderBy := strings.TrimSpace(c.Query("order_by"))
+	if orderBy == "" {
+		orderBy = "created_at"
+	}
+
 	f := shortlink.Filter{
 		Keyword:        strings.TrimSpace(c.Query("keyword")),
 		Status:         strings.TrimSpace(c.Query("status")),
-		OrderBy:        strings.TrimSpace(c.Query("order_by")),
+		OrderBy:        orderBy,
 		OrderDirection: strings.TrimSpace(c.Query("order_direction")),
 		Page:           queryInt(c, "page", 1),
 		PageSize:       queryInt(c, "page_size", 20),
@@ -618,6 +625,23 @@ func AdminShortLinkStatus(c *gin.Context) {
 	}
 	if err := c.ShouldBindJSON(&s); err != nil {
 		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeParamErr, "invalid request", err)))
+		return
+	}
+	link, err := shortlink.Get(c, dep, id, "")
+	if err != nil {
+		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeDBError, "failed to read short link", err)))
+		return
+	}
+	if link == nil {
+		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeNotFound, "short link not found", nil)))
+		return
+	}
+	// Checked up front instead of through the affected count: MySQL reports zero
+	// affected rows when the value does not change, which would misreport a
+	// repeated enable as a missing target.
+	if s.Enabled && link.Invalidated {
+		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeParamErr,
+			"the target of this short link no longer exists, it cannot be enabled", nil)))
 		return
 	}
 	if _, err := shortlink.SetEnabled(c, dep, []int{id}, s.Enabled); err != nil {
