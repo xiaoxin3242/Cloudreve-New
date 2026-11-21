@@ -97,7 +97,11 @@ func TryServe(c *gin.Context, dep dependency.Dep) bool {
 	loadCtx = context.WithValue(loadCtx, inventory.LoadFileUser{}, true)
 	loadCtx = context.WithValue(loadCtx, inventory.LoadUserGroup{}, true)
 
-	dl, err := dep.DirectLinkClient().GetByNameID(loadCtx, rec.DirectLinkID, rec.FileName)
+	// Look the direct link up by id only. The name stored in the short link table
+	// is a snapshot from creation time: renaming the file would make the lookup fail
+	// and permanently invalidate a perfectly healthy short link. Looking it up by id
+	// also avoids the download counter increment that GetByNameID performs.
+	dl, err := dep.DirectLinkClient().GetByID(loadCtx, rec.DirectLinkID)
 	if err != nil {
 		// Only a genuinely missing direct link may disable the short link. A
 		// timeout or a transient database error would otherwise permanently
@@ -131,8 +135,12 @@ func TryServe(c *gin.Context, dep dependency.Dep) bool {
 	if linkType, typeErr := dep.DirectLinkClient().GetType(c.Request.Context(), dl.ID); typeErr == nil &&
 		linkType == inventory.DirectLinkTypeFolder {
 		hasher := dep.HashIDEncoder()
+		name := dl.Name
+		if dl.Edges.File != nil && dl.Edges.File.Name != "" {
+			name = dl.Edges.File.Name
+		}
 		target := routes.MasterFolderDirectLink(dep.SettingProvider().SiteURL(c),
-			hashid.EncodeSourceLinkID(hasher, dl.ID), dl.Name)
+			hashid.EncodeSourceLinkID(hasher, dl.ID), name)
 		redirectTo(c, target.String())
 		return true
 	}
