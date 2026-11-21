@@ -240,6 +240,90 @@ func TestShortLinkLifecycleSQLite(t *testing.T) {
 	}
 }
 
+func TestCacheAndMaintenanceSQLite(t *testing.T) {
+	ctx := context.Background()
+	dep := newShortLinkTestDep(t)
+	InvalidateSettings()
+	InvalidateSlugCache()
+	defer InvalidateSettings()
+	defer InvalidateSlugCache()
+
+	if err := EnsureSchema(ctx, dep, dep.Logger()); err != nil {
+		t.Fatalf("ensure schema: %v", err)
+	}
+
+	const siteBase = "https://pan.example.com"
+	settings := Settings{Enabled: true, AllowCustom: true, Length: 8}
+
+	link, err := Create(ctx, dep, CreateInput{
+		Slug: "cachelink1", DirectLinkID: 11, FileID: 6, FileName: "a.zip", OwnerID: 2, CreatedBy: 2,
+	}, settings, siteBase)
+	if err != nil {
+		t.Fatalf("create short link: %v", err)
+	}
+
+	// The first lookup fills the cache.
+	rec, err := lookupRecord(ctx, dep, link.Slug)
+	if err != nil || rec == nil || rec.DirectLinkID != 11 {
+		t.Fatalf("lookup record: rec=%+v err=%v", rec, err)
+	}
+
+	// A write must invalidate the cached copy, otherwise a disabled link would
+	// keep redirecting for up to the cache TTL.
+	if _, err := SetEnabled(ctx, dep, []int{link.ID}, false); err != nil {
+		t.Fatalf("disable: %v", err)
+	}
+	rec, _ = lookupRecord(ctx, dep, link.Slug)
+	if rec == nil || rec.Enabled {
+		t.Fatalf("cache was not invalidated after disabling: %+v", rec)
+	}
+
+	// Point the link at another file: the stale "invalid" flag is cleared and
+	// the link is re-enabled.
+	if err := ReplaceTarget(ctx, dep, link.ID, 12, 7, "b.zip"); err != nil {
+		t.Fatalf("replace target: %v", err)
+	}
+	replaced, _ := Get(ctx, dep, link.ID, siteBase)
+	if replaced == nil || replaced.DirectLinkID != 12 || replaced.FileNameLive != "" || !replaced.Enabled {
+		t.Fatalf("unexpected link after replace: %+v", replaced)
+	}
+	if replaced.FileName != "b.zip" {
+		t.Fatalf("file name snapshot was not updated: %q", replaced.FileName)
+	}
+
+	// Second link, then mark both invalid directly in the database (the
+	// redirect path does this when the direct link disappears).
+	second, err := Create(ctx, dep, CreateInput{
+		Slug: "cachelink2", DirectLinkID: 13, FileID: 8, FileName: "c.zip", OwnerID: 2, CreatedBy: 2,
+	}, settings, siteBase)
+	if err != nil {
+		t.Fatalf("create second short link: %v", err)
+	}
+	for _, stmt := range []string{
+		`UPDATE short_links SET invalidated = 1, enabled = 0 WHERE id = ` + itoa(link.ID),
+		`UPDATE short_links SET invalidated = 1, enabled = 0 WHERE id = ` + itoa(second.ID),
+	} {
+		var res sql.Result
+		if err := dep.client.Driver().Exec(ctx, stmt, []any{}, &res); err != nil {
+			t.Fatalf("mark invalid: %v", err)
+		}
+	}
+
+	exported, err := ExportList(ctx, dep, Filter{}, siteBase, 100)
+	if err != nil || len(exported) != 2 {
+		t.Fatalf("export list: len=%d err=%v", len(exported), err)
+	}
+
+	removed, err := DeleteInvalid(ctx, dep)
+	if err != nil || removed != 2 {
+		t.Fatalf("delete invalid: removed=%d err=%v", removed, err)
+	}
+	after, _ := List(ctx, dep, Filter{}, siteBase)
+	if after.Total != 0 {
+		t.Fatalf("invalid links were not deleted, total=%d", after.Total)
+	}
+}
+
 func TestMatchPathAndMaskIP(t *testing.T) {
 	if _, ok := MatchPath("/l/abc123", "l"); !ok {
 		t.Fatal("expected a match for /l/abc123")
