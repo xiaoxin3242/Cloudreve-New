@@ -416,7 +416,7 @@ func AllIDs(ctx context.Context, dep dependency.Dep) ([]int, error) {
 // ReplaceTarget points an existing short link at another direct link. The link
 // is re-enabled and its stale "target removed" flag is cleared, which is what
 // the user page does when the original file was deleted or replaced.
-func ReplaceTarget(ctx context.Context, dep dependency.Dep, id, directLinkID, fileID int, fileName string) error {
+func ReplaceTarget(ctx context.Context, dep dependency.Dep, id, directLinkID, fileID, ownerID int, fileName string) error {
 	if directLinkID <= 0 {
 		return fmt.Errorf("direct link is required")
 	}
@@ -426,10 +426,14 @@ func ReplaceTarget(ctx context.Context, dep dependency.Dep, id, directLinkID, fi
 	}
 
 	var res sql.Result
+	// owner_id is only overwritten when the new owner is known; replacing the
+	// target of a link whose file edge could not be read keeps the old value.
 	query := rebind(drv.Dialect(), `UPDATE short_links
-SET direct_link_id = ?, file_id = ?, file_name = ?, invalidated = 0, enabled = 1, updated_at = ?
+SET direct_link_id = ?, file_id = ?, file_name = ?,
+owner_id = CASE WHEN ? > 0 THEN ? ELSE owner_id END,
+invalidated = 0, enabled = 1, updated_at = ?
 WHERE id = ?`)
-	if err := drv.Exec(ctx, query, []any{directLinkID, fileID, fileName, time.Now(), id}, &res); err != nil {
+	if err := drv.Exec(ctx, query, []any{directLinkID, fileID, fileName, ownerID, ownerID, time.Now(), id}, &res); err != nil {
 		return fmt.Errorf("failed to replace the short link target: %w", err)
 	}
 	InvalidateSlugCache()

@@ -142,12 +142,59 @@ func SlugTakenExcept(ctx context.Context, dep dependency.Dep, slug string, exclu
 	return count > 0, nil
 }
 
-// UniqueSlug returns a random slug that is not used yet.
+func isASCIISlugWord(word string) bool {
+	if word == "" {
+		return false
+	}
+	for _, r := range word {
+		if !(r >= 'a' && r <= 'z') && !(r >= 'A' && r <= 'Z') && !(r >= '0' && r <= '9') {
+			return false
+		}
+	}
+	return true
+}
+
+// UniqueSlug returns a random slug that is not used yet. A non-empty whitelist
+// applies to generated slugs as well, so one of its words is used as prefix.
 func UniqueSlug(ctx context.Context, dep dependency.Dep, settings Settings) (string, error) {
+	keywords := LoadKeywords(ctx, dep)
+	// Only ASCII words can be used as a prefix: a Chinese keyword would generate
+	// a slug that ValidateSlug rejects.
+	usableWhitelist := make([]string, 0, len(keywords.White))
+	for _, word := range keywords.White {
+		if len(word) <= maxSlugLen-minLength && isASCIISlugWord(word) {
+			usableWhitelist = append(usableWhitelist, word)
+		}
+	}
+	if len(keywords.White) > 0 && len(usableWhitelist) == 0 {
+		return "", fmt.Errorf("the whitelist needs at least one word made of letters or digits")
+	}
+
 	for attempt := 0; attempt < 8; attempt++ {
 		slug, err := GenerateSlug(settings.Length)
 		if err != nil {
 			return "", err
+		}
+		if len(usableWhitelist) > 0 {
+			word := usableWhitelist[attempt%len(usableWhitelist)]
+			suffixLen := settings.Length - len(word)
+			if suffixLen < minLength {
+				suffixLen = minLength
+			}
+			if len(word)+suffixLen > maxSlugLen {
+				suffixLen = maxSlugLen - len(word)
+			}
+			if suffixLen < 1 {
+				continue
+			}
+			suffix, err := GenerateSlug(suffixLen)
+			if err != nil {
+				return "", err
+			}
+			slug = word + suffix
+		}
+		if err := ValidateSlug(ctx, dep, slug, settings); err != nil {
+			continue
 		}
 		taken, err := SlugTaken(ctx, dep, slug)
 		if err != nil {

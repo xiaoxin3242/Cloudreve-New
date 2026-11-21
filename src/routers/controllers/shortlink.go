@@ -253,8 +253,8 @@ func UserUpdateShortLink(c *gin.Context) {
 			c.JSON(200, serializer.Err(c, err))
 			return
 		}
-		fileID, _ := directLinkMeta(c, dep, directLinkID)
-		if err := shortlink.ReplaceTarget(c, dep, id, directLinkID, fileID, fileName); err != nil {
+		fileID, ownerID := directLinkMeta(c, dep, directLinkID)
+		if err := shortlink.ReplaceTarget(c, dep, id, directLinkID, fileID, ownerID, fileName); err != nil {
 			c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeDBError, err.Error(), err)))
 			return
 		}

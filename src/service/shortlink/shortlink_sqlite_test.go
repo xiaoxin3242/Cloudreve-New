@@ -119,6 +119,16 @@ func TestSlugSyntaxAndKeywords(t *testing.T) {
 	if err := ValidateSlug(ctx, dep, "promo123", settings); err != nil {
 		t.Fatalf("slug matching the whitelist rejected: %v", err)
 	}
+
+	// Generated slugs must honour the whitelist as well, otherwise enabling it
+	// would only restrict custom keywords.
+	generated, err := UniqueSlug(ctx, dep, Settings{Length: 8})
+	if err != nil {
+		t.Fatalf("generate whitelisted slug: %v", err)
+	}
+	if !strings.Contains(generated, "promo") {
+		t.Fatalf("generated slug %q does not contain a whitelisted word", generated)
+	}
 }
 
 func TestShortLinkLifecycleSQLite(t *testing.T) {
@@ -280,7 +290,7 @@ func TestCacheAndMaintenanceSQLite(t *testing.T) {
 
 	// Point the link at another file: the stale "invalid" flag is cleared and
 	// the link is re-enabled.
-	if err := ReplaceTarget(ctx, dep, link.ID, 12, 7, "b.zip"); err != nil {
+	if err := ReplaceTarget(ctx, dep, link.ID, 12, 7, 2, "b.zip"); err != nil {
 		t.Fatalf("replace target: %v", err)
 	}
 	replaced, _ := Get(ctx, dep, link.ID, siteBase)

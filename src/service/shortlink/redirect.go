@@ -11,6 +11,7 @@ import (
 
 	entsql "entgo.io/ent/dialect/sql"
 	"github.com/cloudreve/Cloudreve/v4/application/dependency"
+	"github.com/cloudreve/Cloudreve/v4/ent"
 	"github.com/cloudreve/Cloudreve/v4/inventory"
 	"github.com/cloudreve/Cloudreve/v4/pkg/cluster/routes"
 	"github.com/cloudreve/Cloudreve/v4/pkg/filemanager/fs"
@@ -76,7 +77,13 @@ func TryServe(c *gin.Context, dep dependency.Dep) bool {
 	}
 
 	rec, err := lookupRecord(c.Request.Context(), dep, slug)
-	if err != nil || rec == nil {
+	if err != nil {
+		// A database outage must not look like a missing link: the operator has to
+		// see the failure in the logs instead of every short link silently 404ing.
+		serverError(c)
+		return true
+	}
+	if rec == nil {
 		notFound(c)
 		return true
 	}
@@ -92,8 +99,21 @@ func TryServe(c *gin.Context, dep dependency.Dep) bool {
 
 	dl, err := dep.DirectLinkClient().GetByNameID(loadCtx, rec.DirectLinkID, rec.FileName)
 	if err != nil {
-		markInvalid(dep, rec.ID)
-		notFound(c)
+		// Only a genuinely missing direct link may disable the short link. A
+		// timeout or a transient database error would otherwise permanently
+		// switch off a perfectly valid link.
+		if ent.IsNotFound(err) {
+			markInvalid(dep, rec.ID)
+			notFound(c)
+		} else {
+			serverError(c)
+		}
+		return true
+	}
+	if dl.Edges.File == nil || dl.Edges.File.Edges.Owner == nil {
+		// The eager loading above should always fill this in; treat a missing
+		// edge as a server-side inconsistency rather than disabling the link.
+		serverError(c)
 		return true
 	}
 
@@ -113,9 +133,7 @@ func TryServe(c *gin.Context, dep dependency.Dep) bool {
 		hasher := dep.HashIDEncoder()
 		target := routes.MasterFolderDirectLink(dep.SettingProvider().SiteURL(c),
 			hashid.EncodeSourceLinkID(hasher, dl.ID), dl.Name)
-		c.Header("Cache-Control", "no-store")
-		c.Redirect(302, target.String())
-		c.Abort()
+		redirectTo(c, target.String())
 		return true
 	}
 
@@ -137,10 +155,21 @@ func TryServe(c *gin.Context, dep dependency.Dep) bool {
 
 	// A short link can be disabled at any moment, so the redirect itself must not
 	// be cached by the browser or a CDN.
-	c.Header("Cache-Control", "no-store")
-	c.Redirect(302, res)
-	c.Abort()
+	redirectTo(c, res)
 	return true
+}
+
+// redirectTo answers with a 302. HEAD requests get the same headers without a
+// body, which the default gin redirect renderer would otherwise send.
+func redirectTo(c *gin.Context, target string) {
+	c.Header("Cache-Control", "no-store")
+	c.Header("Location", target)
+	if c.Request.Method == "HEAD" {
+		c.Status(302)
+	} else {
+		c.Redirect(302, target)
+	}
+	c.Abort()
 }
 
 func lookupRecord(ctx context.Context, dep dependency.Dep, slug string) (*redirectRecord, error) {
@@ -193,6 +222,12 @@ func markInvalid(dep dependency.Dep, id int) {
 func notFound(c *gin.Context) {
 	c.Header("Cache-Control", "no-store")
 	c.String(404, "short link not found")
+	c.Abort()
+}
+
+func serverError(c *gin.Context) {
+	c.Header("Cache-Control", "no-store")
+	c.String(500, "short link temporarily unavailable")
 	c.Abort()
 }
 
