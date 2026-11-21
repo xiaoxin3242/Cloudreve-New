@@ -157,7 +157,7 @@ const ShortLinkStatsPanel = ({ linkId, admin, ns = "dashboard" }: ShortLinkStats
                     {t("shortlink.statsEmpty")}
                   </Typography>
                 ) : (
-                  <ResponsiveContainer width="100%" height={220}>
+                  <ResponsiveContainer width="100%" height={260}>
                     <PieChart>
                       <Pie
                         data={items}
@@ -173,7 +173,7 @@ const ShortLinkStatsPanel = ({ linkId, admin, ns = "dashboard" }: ShortLinkStats
                         ))}
                       </Pie>
                       <Tooltip formatter={(value: number, name: string) => [`${value}`, name]} />
-                      <Legend />
+                      <Legend wrapperStyle={{ fontSize: 12 }} />
                     </PieChart>
                   </ResponsiveContainer>
                 )}

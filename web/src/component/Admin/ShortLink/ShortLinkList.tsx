@@ -345,13 +345,20 @@ const ShortLinkList = () => {
         )}
 
         <Paper variant="outlined" sx={{ p: 2, mb: 2 }}>
-          <Stack direction={isNarrow ? "column" : "row"} spacing={1.5} alignItems={isNarrow ? "stretch" : "center"}>
+          <Stack
+            direction={isNarrow ? "column" : "row"}
+            spacing={1.5}
+            alignItems={isNarrow ? "stretch" : "center"}
+            flexWrap="wrap"
+            useFlexGap
+          >
             <TextField
               size="small"
               label={t("shortlink.filterKeyword")}
               value={filters.keyword}
               onChange={(e) => setFilters({ ...filters, keyword: e.target.value })}
               onKeyDown={(e) => e.key === "Enter" && applyFilters()}
+              sx={{ flex: 1, minWidth: 180 }}
             />
             <FormControl size="small" sx={{ minWidth: 140 }}>
               <InputLabel>{t("shortlink.status")}</InputLabel>
