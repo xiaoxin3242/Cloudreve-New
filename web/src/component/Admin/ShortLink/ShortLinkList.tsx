@@ -313,18 +313,24 @@ const ShortLinkList = () => {
               {t("shortlink.trend")}
             </Typography>
             <Stack direction="row" alignItems="flex-end" spacing={0.5} sx={{ height: 40, mt: 0.5 }}>
-              {(stats?.trend ?? []).map((point) => (
-                <Tooltip key={point.date} title={t("shortlink.trendPoint", { date: point.date, count: point.count })}>
-                  <Box
-                    sx={{
-                      width: 10,
-                      height: `${Math.max(6, (point.count / trendMax) * 100)}%`,
-                      bgcolor: point.count > 0 ? "primary.main" : "action.disabledBackground",
-                      borderRadius: 0.5,
-                    }}
-                  />
-                </Tooltip>
-              ))}
+              {stats && !stats.collect_visits ? (
+                <Typography variant="caption" color="text.secondary">
+                  {t("shortlink.statsUnavailable")}
+                </Typography>
+              ) : (
+                (stats?.trend ?? []).map((point) => (
+                  <Tooltip key={point.date} title={t("shortlink.trendPoint", { date: point.date, count: point.count })}>
+                    <Box
+                      sx={{
+                        width: 10,
+                        height: `${Math.max(6, (point.count / trendMax) * 100)}%`,
+                        bgcolor: point.count > 0 ? "primary.main" : "action.disabledBackground",
+                        borderRadius: 0.5,
+                      }}
+                    />
+                  </Tooltip>
+                ))
+              )}
             </Stack>
           </Paper>
         </Box>

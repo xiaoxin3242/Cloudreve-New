@@ -85,6 +85,9 @@ type StatsResult struct {
 	TodayHits   int          `json:"today_hits"`
 	Top         []*Link      `json:"top"`
 	Trend       []TrendPoint `json:"trend"`
+	// CollectVisits tells the dashboard whether the trend and the "today" counter
+	// can be non-zero at all.
+	CollectVisits bool `json:"collect_visits"`
 }
 
 // TrendPoint is one day of the seven-day visit chart.
@@ -229,6 +232,7 @@ FROM short_links`)
 			res.Trend, res.TodayHits = trend, today
 		}
 	}
+	res.CollectVisits = settings.CollectVisits
 	return res, nil
 }
 

@@ -80,6 +80,8 @@ export interface ShortLinkStats {
   today_hits: number;
   top: ShortLink[];
   trend: ShortLinkTrendPoint[];
+  /** False when the visit trail is disabled: trend and today count stay empty. */
+  collect_visits?: boolean;
 }
 
 export interface ShortLinkSettings {

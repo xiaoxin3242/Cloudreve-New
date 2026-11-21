@@ -161,14 +161,14 @@ const ShortLinkStatsPanel = ({ linkId, admin, ns = "dashboard", initialRange }: 
                     {t("shortlink.statsEmpty")}
                   </Typography>
                 ) : (
-                  <ResponsiveContainer width="100%" height={260}>
+                  <ResponsiveContainer width="100%" height={240}>
                     <PieChart>
                       <Pie
                         data={items}
                         dataKey="count"
                         nameKey="label"
-                        innerRadius={45}
-                        outerRadius={75}
+                        innerRadius={52}
+                        outerRadius={90}
                         paddingAngle={1}
                         isAnimationActive={false}
                       >
