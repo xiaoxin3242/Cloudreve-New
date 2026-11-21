@@ -422,16 +422,30 @@ func writeShortLinkCSV(c *gin.Context, items []*shortlink.Link) {
 			fileName = item.FileName
 		}
 		_ = writer.Write([]string{
-			item.Slug, item.URL, item.DirectLinkURL, fileName, item.Remark, owner,
+			csvSafe(item.Slug), csvSafe(item.URL), csvSafe(item.DirectLinkURL), csvSafe(fileName),
+			csvSafe(item.Remark), csvSafe(owner),
 			strconv.FormatBool(item.Enabled), strconv.FormatBool(item.Invalidated),
 			strconv.FormatInt(item.Hits, 10), item.CreatedAt.Format(time.RFC3339),
-			lastAccess, item.LastIP,
+			lastAccess, csvSafe(item.LastIP),
 		})
 	}
 	writer.Flush()
 
 	c.Header("Content-Disposition", `attachment; filename="shortlinks.csv"`)
 	c.Data(200, "text/csv; charset=utf-8", buf.Bytes())
+}
+
+// csvSafe prevents spreadsheet formula injection: a cell starting with =, +, -,
+// @, tab or CR is executed as a formula by Excel and Sheets.
+func csvSafe(value string) string {
+	if value == "" {
+		return value
+	}
+	switch value[0] {
+	case '=', '+', '-', '@', '\t', '\r':
+		return "'" + value
+	}
+	return value
 }
 
 // AdminShortLinkStats returns the counters used by the page header.

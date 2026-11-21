@@ -63,7 +63,7 @@
     "trend": "Last 7 days",
     "trendPoint": "{{date}}: {{count}}",
     "topLinks": "Most visited short links",
-    "filterKeyword": "Keyword / file name",
+    "filterKeyword": "Keyword / file name / note",
     "status": "Status",
     "statusAll": "All",
     "statusEnabled": "Enabled",

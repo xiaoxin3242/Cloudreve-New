@@ -63,7 +63,7 @@
     "trend": "近 7 天",
     "trendPoint": "{{date}}：{{count}} 次",
     "topLinks": "访问最多的短链",
-    "filterKeyword": "关键词 / 文件名",
+    "filterKeyword": "关键词 / 文件名 / 备注",
     "status": "状态",
     "statusAll": "全部",
     "statusEnabled": "启用",

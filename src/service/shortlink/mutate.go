@@ -168,6 +168,9 @@ func UpdateSlug(ctx context.Context, dep dependency.Dep, id int, slug string, se
 
 // SetRemark stores the note shown next to a link. An empty value clears it.
 func SetRemark(ctx context.Context, dep dependency.Dep, id int, remark string) error {
+	if err := ValidateRemark(remark); err != nil {
+		return err
+	}
 	drv := dep.DBClient().Driver()
 	if drv == nil {
 		return fmt.Errorf("database driver is unavailable")

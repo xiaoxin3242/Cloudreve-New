@@ -549,7 +549,7 @@
   "shortlink": {
     "title": "我的短链接",
     "description": "管理你为文件直链生成的短链接：可以修改关键词、启用或停用、删除，也可以把短链改为指向另一个文件。",
-    "searchPlaceholder": "搜索关键词或文件名",
+    "searchPlaceholder": "搜索关键词、文件名或备注",
     "status": "状态",
     "statusAll": "全部",
     "statusEnabled": "启用",

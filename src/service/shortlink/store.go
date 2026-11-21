@@ -272,8 +272,8 @@ func buildWhere(f Filter) (string, []any) {
 			kw = kw[:200]
 		}
 		like := "%" + kw + "%"
-		cond = append(cond, "(s.slug LIKE ? OR s.file_name LIKE ? OR d.name LIKE ?)")
-		args = append(args, like, like, like)
+		cond = append(cond, "(s.slug LIKE ? OR s.file_name LIKE ? OR d.name LIKE ? OR s.remark LIKE ?)")
+		args = append(args, like, like, like, like)
 	}
 	switch f.Status {
 	case "invalid":

@@ -549,7 +549,7 @@
   "shortlink": {
     "title": "My short links",
     "description": "Manage the short links you created for file direct links: rename them, switch them on or off, delete them, or point one at another file.",
-    "searchPlaceholder": "Search keyword or file name",
+    "searchPlaceholder": "Search keyword, file name or note",
     "status": "Status",
     "statusAll": "All",
     "statusEnabled": "Enabled",

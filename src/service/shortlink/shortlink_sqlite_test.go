@@ -172,6 +172,7 @@ func TestShortLinkLifecycleSQLite(t *testing.T) {
 		FileName:      "archive.zip",
 		OwnerID:       1,
 		CreatedBy:     1,
+		Remark:        "季度归档",
 		ForceDownload: true,
 	}, settings, siteBase)
 	if err != nil {
@@ -209,6 +210,16 @@ func TestShortLinkLifecycleSQLite(t *testing.T) {
 	}
 	if list.Items[0].Hits != 2 {
 		t.Fatalf("expected 2 hits, got %d", list.Items[0].Hits)
+	}
+	if list.Items[0].Remark != "季度归档" {
+		t.Fatalf("remark was not stored: %q", list.Items[0].Remark)
+	}
+
+	// The keyword filter also searches the remark, so an operator can find a
+	// link by what it is used for.
+	byRemark, err := List(ctx, dep, Filter{Keyword: "季度"}, siteBase)
+	if err != nil || byRemark.Total != 1 {
+		t.Fatalf("keyword search must match the remark: total=%d err=%v", byRemark.Total, err)
 	}
 
 	stats, err := Stats(ctx, dep, siteBase)
