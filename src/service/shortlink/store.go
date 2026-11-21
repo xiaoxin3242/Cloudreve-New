@@ -62,6 +62,10 @@ type Filter struct {
 	OrderDirection string
 	Page           int
 	PageSize       int
+	// Limit switches List to a single unpaged read with that many rows. The
+	// export uses it: paging with OFFSET while links are created or deleted can
+	// repeat and skip rows and costs one round trip per page.
+	Limit int
 }
 
 // ListResult is the paginated short link payload.
@@ -99,6 +103,7 @@ type TrendPoint struct {
 const (
 	defaultPageSize = 20
 	maxPageSize     = 100
+	maxExportLinks  = 10000
 )
 
 const linkColumns = `s.id, s.slug, s.direct_link_id, s.file_id, s.file_name, s.owner_id, s.created_by,
@@ -118,6 +123,13 @@ func List(ctx context.Context, dep dependency.Dep, f Filter, siteBase string) (*
 	}
 
 	page, pageSize := normalizePage(f.Page, f.PageSize)
+	if f.Limit > 0 {
+		page = 1
+		pageSize = f.Limit
+		if pageSize > maxExportLinks {
+			pageSize = maxExportLinks
+		}
+	}
 	where, args := buildWhere(f)
 
 	var rows entsql.Rows

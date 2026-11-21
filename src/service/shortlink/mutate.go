@@ -509,44 +509,27 @@ func DeleteInvalid(ctx context.Context, dep dependency.Dep) (int64, error) {
 
 // ExportList collects up to limit links with the same filter as the list page.
 func ExportList(ctx context.Context, dep dependency.Dep, f Filter, siteBase string, limit int) ([]*Link, error) {
-	if limit <= 0 || limit > 10000 {
-		limit = 10000
+	if limit <= 0 || limit > maxExportLinks {
+		limit = maxExportLinks
 	}
 
-	out := make([]*Link, 0, 256)
 	visitRange := f.VisitRange
-	f.Page = 1
-	f.PageSize = maxPageSize
-	// Attaching the window statistics inside the paging loop would multiply the
-	// query count by the number of pages, so it is done once over the collected
-	// rows instead. Without this the exported JSON would claim zero visits.
+	// One unpaged read: walking pages with OFFSET while links are created or
+	// deleted can repeat and skip rows, and it costs a round trip per page.
+	f.Page, f.PageSize, f.Limit = 1, limit, limit
+	// The window counters are attached once below instead of inside the query.
 	f.VisitRange = ""
 
-	finish := func() ([]*Link, error) {
-		if visitRange != "" && len(out) > 0 && LoadSettings(ctx, dep).CollectVisits {
-			if err := AttachVisitWindows(ctx, dep, out, visitRange); err != nil {
-				// Same degradation as the list: a missing statistics table must
-				// not turn the whole export into an error.
-				dep.Logger().Debug("Failed to attach short link visit windows to export: %s", err)
-			}
-		}
-		return out, nil
+	res, err := List(ctx, dep, f, siteBase)
+	if err != nil {
+		return nil, err
 	}
-
-	for {
-		res, err := List(ctx, dep, f, siteBase)
-		if err != nil {
-			return nil, err
+	if visitRange != "" && len(res.Items) > 0 && LoadSettings(ctx, dep).CollectVisits {
+		if err := AttachVisitWindows(ctx, dep, res.Items, visitRange); err != nil {
+			// Same degradation as the list: a missing statistics table must not
+			// turn the whole export into an error.
+			dep.Logger().Debug("Failed to attach short link visit windows to export: %s", err)
 		}
-		for _, item := range res.Items {
-			out = append(out, item)
-			if len(out) >= limit {
-				return finish()
-			}
-		}
-		if len(res.Items) == 0 || len(out) >= res.Total {
-			return finish()
-		}
-		f.Page++
 	}
+	return res.Items, nil
 }

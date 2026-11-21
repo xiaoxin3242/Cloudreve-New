@@ -812,3 +812,45 @@ func TestExportVisitsSingleQuery(t *testing.T) {
 		t.Fatalf("rows must stay newest first: %+v", items)
 	}
 }
+
+func TestExportListHonoursLimit(t *testing.T) {
+	ctx := context.Background()
+	dep := newShortLinkTestDep(t)
+	InvalidateSettings()
+	InvalidateSlugCache()
+	defer InvalidateSettings()
+	defer InvalidateSlugCache()
+
+	if err := EnsureSchema(ctx, dep, dep.Logger()); err != nil {
+		t.Fatalf("ensure schema: %v", err)
+	}
+
+	settings := Settings{Enabled: true, AllowCustom: true, Length: 8, CollectVisits: true, RetentionDays: 31}
+	for i := 0; i < 3; i++ {
+		if _, err := Create(ctx, dep, CreateInput{
+			DirectLinkID: i + 1,
+			FileID:       i + 1,
+			FileName:     "file",
+			OwnerID:      1,
+			CreatedBy:    1,
+		}, settings, "https://example.com"); err != nil {
+			t.Fatalf("create: %v", err)
+		}
+	}
+
+	items, err := ExportList(ctx, dep, Filter{}, "https://example.com", 2)
+	if err != nil {
+		t.Fatalf("export list: %v", err)
+	}
+	if len(items) != 2 {
+		t.Fatalf("expected the limit to be honoured, got %d rows", len(items))
+	}
+
+	all, err := ExportList(ctx, dep, Filter{}, "https://example.com", 10)
+	if err != nil {
+		t.Fatalf("export list: %v", err)
+	}
+	if len(all) != 3 {
+		t.Fatalf("expected every link in one read, got %d rows", len(all))
+	}
+}
