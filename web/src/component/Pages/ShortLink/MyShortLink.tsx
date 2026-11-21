@@ -2,6 +2,7 @@ import {
   Alert,
   Box,
   Button,
+  Container,
   Dialog,
   DialogActions,
   DialogContent,
@@ -39,6 +40,7 @@ import { useAppDispatch } from "../../../redux/hooks.ts";
 import { copyToClipboard } from "../../../util";
 import { buildSlugRegex, clampRemark, formatSymbols } from "../../../util/shortlink.ts";
 import TablePagination from "../../Admin/Common/TablePagination";
+import PageContainer from "../PageContainer";
 import TimeBadge from "../../Common/TimeBadge";
 import { PathSelectorForm } from "../../Common/Form/PathSelectorForm.tsx";
 import CopyOutlined from "../../Icons/CopyOutlined";
@@ -195,263 +197,265 @@ const MyShortLink = () => {
   const slugBlocksSave = slugEditable && !slugValid;
 
   return (
-    <Box sx={{ p: { xs: 2, md: 3 }, maxWidth: 1200, mx: "auto" }}>
-      <Typography variant="h5" fontWeight={600}>
-        {t("shortlink.title")}
-      </Typography>
-      <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-        {t("shortlink.description")}
-      </Typography>
+    <PageContainer>
+      <Container maxWidth="lg">
+        <Typography variant="h4" fontWeight={600}>
+          {t("shortlink.title")}
+        </Typography>
+        <Typography variant="body2" color="text.secondary" sx={{ mb: 4 }}>
+          {t("shortlink.description")}
+        </Typography>
 
-      {error && (
-        <Alert severity="error" sx={{ mb: 2 }} onClose={() => setError("")}>
-          {error}
-        </Alert>
-      )}
-      {notice && (
-        <Alert severity="success" sx={{ mb: 2 }} onClose={() => setNotice("")}>
-          {notice}
-        </Alert>
-      )}
+        {error && (
+          <Alert severity="error" sx={{ mb: 2 }} onClose={() => setError("")}>
+            {error}
+          </Alert>
+        )}
+        {notice && (
+          <Alert severity="success" sx={{ mb: 2 }} onClose={() => setNotice("")}>
+            {notice}
+          </Alert>
+        )}
 
-      <Paper variant="outlined" sx={{ p: 2, mb: 2 }}>
-        <Stack direction={isNarrow ? "column" : "row"} spacing={1.5} alignItems={isNarrow ? "stretch" : "center"}>
-          <TextField
-            size="small"
-            label={t("shortlink.searchPlaceholder")}
-            value={keyword}
-            onChange={(e) => setKeyword(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") {
+        <Paper variant="outlined" sx={{ p: 2, mb: 2 }}>
+          <Stack direction={isNarrow ? "column" : "row"} spacing={1.5} alignItems={isNarrow ? "stretch" : "center"}>
+            <TextField
+              size="small"
+              label={t("shortlink.searchPlaceholder")}
+              value={keyword}
+              onChange={(e) => setKeyword(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  setPage(1);
+                  setApplied({ ...applied, keyword });
+                }
+              }}
+              sx={{ flex: 1 }}
+            />
+            <FormControl size="small" sx={{ minWidth: 160 }}>
+              <InputLabel>{t("shortlink.status")}</InputLabel>
+              <Select
+                label={t("shortlink.status")}
+                value={status}
+                onChange={(e) => {
+                  const value = String(e.target.value);
+                  setStatus(value);
+                  setPage(1);
+                  setApplied({ ...applied, status: value });
+                }}
+              >
+                <MenuItem value="">{t("shortlink.statusAll")}</MenuItem>
+                <MenuItem value="enabled">{t("shortlink.statusEnabled")}</MenuItem>
+                <MenuItem value="disabled">{t("shortlink.statusDisabled")}</MenuItem>
+                <MenuItem value="invalid">{t("shortlink.statusInvalid")}</MenuItem>
+              </Select>
+            </FormControl>
+            <Button
+              variant="contained"
+              size="small"
+              onClick={() => {
                 setPage(1);
-                setApplied({ ...applied, keyword });
-              }
-            }}
-            sx={{ flex: 1 }}
-          />
-          <FormControl size="small" sx={{ minWidth: 160 }}>
-            <InputLabel>{t("shortlink.status")}</InputLabel>
-            <Select
-              label={t("shortlink.status")}
-              value={status}
-              onChange={(e) => {
-                const value = String(e.target.value);
-                setStatus(value);
-                setPage(1);
-                setApplied({ ...applied, status: value });
+                setApplied({ keyword, status });
               }}
             >
-              <MenuItem value="">{t("shortlink.statusAll")}</MenuItem>
-              <MenuItem value="enabled">{t("shortlink.statusEnabled")}</MenuItem>
-              <MenuItem value="disabled">{t("shortlink.statusDisabled")}</MenuItem>
-              <MenuItem value="invalid">{t("shortlink.statusInvalid")}</MenuItem>
-            </Select>
-          </FormControl>
-          <Button
-            variant="contained"
-            size="small"
-            onClick={() => {
-              setPage(1);
-              setApplied({ keyword, status });
-            }}
-          >
-            {t("shortlink.apply")}
-          </Button>
-        </Stack>
-      </Paper>
+              {t("shortlink.apply")}
+            </Button>
+          </Stack>
+        </Paper>
 
-      <Paper variant="outlined" sx={{ p: 2 }}>
-        <Box sx={{ overflowX: "auto" }}>
-          <Table size="small" sx={{ minWidth: isNarrow ? 560 : 820 }}>
-            <TableHead>
-              <TableRow>
-                <TableCell>{t("shortlink.colLink")}</TableCell>
-                <TableCell>{t("shortlink.colFile")}</TableCell>
-                <TableCell>{t("shortlink.colStatus")}</TableCell>
-                <TableCell>{t("shortlink.colHits")}</TableCell>
-                {!isNarrow && <TableCell>{t("shortlink.colCreated")}</TableCell>}
-                <TableCell align="right">{t("shortlink.colActions")}</TableCell>
-              </TableRow>
-            </TableHead>
-            <TableBody>
-              {items.map((link) => (
-                <TableRow key={link.id} hover>
-                  <TableCell>
-                    <Stack direction="row" alignItems="center" spacing={0.5}>
-                      <Typography variant="body2" sx={{ fontFamily: "monospace" }} noWrap>
-                        /{link.slug}
+        <Paper variant="outlined" sx={{ p: 2 }}>
+          <Box sx={{ overflowX: "auto" }}>
+            <Table size="small" sx={{ minWidth: isNarrow ? 560 : 820 }}>
+              <TableHead>
+                <TableRow>
+                  <TableCell>{t("shortlink.colLink")}</TableCell>
+                  <TableCell>{t("shortlink.colFile")}</TableCell>
+                  <TableCell>{t("shortlink.colStatus")}</TableCell>
+                  <TableCell>{t("shortlink.colHits")}</TableCell>
+                  {!isNarrow && <TableCell>{t("shortlink.colCreated")}</TableCell>}
+                  <TableCell align="right">{t("shortlink.colActions")}</TableCell>
+                </TableRow>
+              </TableHead>
+              <TableBody>
+                {items.map((link) => (
+                  <TableRow key={link.id} hover>
+                    <TableCell>
+                      <Stack direction="row" alignItems="center" spacing={0.5}>
+                        <Typography variant="body2" sx={{ fontFamily: "monospace" }} noWrap>
+                          /{link.slug}
+                        </Typography>
+                        <Tooltip title={t("shortlink.copy")}>
+                          <Button size="small" sx={{ minWidth: 0, px: 0.5 }} onClick={() => copyToClipboard(link.url)}>
+                            <CopyOutlined fontSize="small" />
+                          </Button>
+                        </Tooltip>
+                      </Stack>
+                    </TableCell>
+                    <TableCell>
+                      <Typography variant="body2" noWrap sx={{ maxWidth: 260 }}>
+                        {link.file_name_live || link.file_name || "-"}
                       </Typography>
-                      <Tooltip title={t("shortlink.copy")}>
-                        <Button size="small" sx={{ minWidth: 0, px: 0.5 }} onClick={() => copyToClipboard(link.url)}>
-                          <CopyOutlined fontSize="small" />
+                      {link.remark && (
+                        <Typography variant="caption" color="text.secondary" noWrap sx={{ display: "block" }}>
+                          {link.remark}
+                        </Typography>
+                      )}
+                    </TableCell>
+                    <TableCell>
+                      <Stack direction="row" alignItems="center" spacing={0.5}>
+                        <Switch
+                          size="small"
+                          checked={link.enabled && !link.invalidated}
+                          disabled={link.invalidated || busy}
+                          onChange={() => toggleEnabled(link)}
+                        />
+                        <Typography variant="caption" color={link.invalidated ? "error.main" : "text.secondary"}>
+                          {link.invalidated
+                            ? t("shortlink.statusInvalid")
+                            : link.enabled
+                              ? t("shortlink.statusEnabled")
+                              : t("shortlink.statusDisabled")}
+                        </Typography>
+                      </Stack>
+                    </TableCell>
+                    <TableCell>{link.hits}</TableCell>
+                    {!isNarrow && (
+                      <TableCell>
+                        <TimeBadge datetime={link.created_at} variant="inherit" timeAgoThreshold={0} />
+                      </TableCell>
+                    )}
+                    <TableCell align="right">
+                      <Tooltip title={t("shortlink.edit")}>
+                        <Button size="small" sx={{ minWidth: 0, px: 0.5 }} onClick={() => openEdit(link)}>
+                          <Open fontSize="small" />
                         </Button>
                       </Tooltip>
-                    </Stack>
-                  </TableCell>
-                  <TableCell>
-                    <Typography variant="body2" noWrap sx={{ maxWidth: 260 }}>
-                      {link.file_name_live || link.file_name || "-"}
-                    </Typography>
-                    {link.remark && (
-                      <Typography variant="caption" color="text.secondary" noWrap sx={{ display: "block" }}>
-                        {link.remark}
-                      </Typography>
-                    )}
-                  </TableCell>
-                  <TableCell>
-                    <Stack direction="row" alignItems="center" spacing={0.5}>
-                      <Switch
-                        size="small"
-                        checked={link.enabled && !link.invalidated}
-                        disabled={link.invalidated || busy}
-                        onChange={() => toggleEnabled(link)}
-                      />
-                      <Typography variant="caption" color={link.invalidated ? "error.main" : "text.secondary"}>
-                        {link.invalidated
-                          ? t("shortlink.statusInvalid")
-                          : link.enabled
-                            ? t("shortlink.statusEnabled")
-                            : t("shortlink.statusDisabled")}
-                      </Typography>
-                    </Stack>
-                  </TableCell>
-                  <TableCell>{link.hits}</TableCell>
-                  {!isNarrow && (
-                    <TableCell>
-                      <TimeBadge datetime={link.created_at} variant="inherit" timeAgoThreshold={0} />
+                      <Tooltip title={t("shortlink.delete")}>
+                        <Button
+                          size="small"
+                          color="error"
+                          sx={{ minWidth: 0, px: 0.5 }}
+                          onClick={() => setDeleteTarget(link)}
+                        >
+                          <Delete fontSize="small" />
+                        </Button>
+                      </Tooltip>
                     </TableCell>
-                  )}
-                  <TableCell align="right">
-                    <Tooltip title={t("shortlink.edit")}>
-                      <Button size="small" sx={{ minWidth: 0, px: 0.5 }} onClick={() => openEdit(link)}>
-                        <Open fontSize="small" />
-                      </Button>
-                    </Tooltip>
-                    <Tooltip title={t("shortlink.delete")}>
-                      <Button
-                        size="small"
-                        color="error"
-                        sx={{ minWidth: 0, px: 0.5 }}
-                        onClick={() => setDeleteTarget(link)}
-                      >
-                        <Delete fontSize="small" />
-                      </Button>
-                    </Tooltip>
-                  </TableCell>
-                </TableRow>
-              ))}
-              {items.length === 0 && (
-                <TableRow>
-                  <TableCell colSpan={isNarrow ? 5 : 6} align="center" sx={{ py: 4 }}>
-                    <Typography variant="body2" color="text.secondary">
-                      {loading ? t("shortlink.loading") : t("shortlink.empty")}
-                    </Typography>
-                  </TableCell>
-                </TableRow>
-              )}
-            </TableBody>
-          </Table>
-        </Box>
-        <TablePagination
-          page={page}
-          totalItems={total}
-          rowsPerPage={pageSize}
-          rowsPerPageOptions={[10, 20, 50]}
-          onRowsPerPageChange={(size) => {
-            setPageSize(size);
-            setPage(1);
-          }}
-          onChange={(_event, value) => setPage(value)}
-        />
-      </Paper>
+                  </TableRow>
+                ))}
+                {items.length === 0 && (
+                  <TableRow>
+                    <TableCell colSpan={isNarrow ? 5 : 6} align="center" sx={{ py: 4 }}>
+                      <Typography variant="body2" color="text.secondary">
+                        {loading ? t("shortlink.loading") : t("shortlink.empty")}
+                      </Typography>
+                    </TableCell>
+                  </TableRow>
+                )}
+              </TableBody>
+            </Table>
+          </Box>
+          <TablePagination
+            page={page}
+            totalItems={total}
+            rowsPerPage={pageSize}
+            rowsPerPageOptions={[10, 20, 50]}
+            onRowsPerPageChange={(size) => {
+              setPageSize(size);
+              setPage(1);
+            }}
+            onChange={(_event, value) => setPage(value)}
+          />
+        </Paper>
 
-      <Dialog open={Boolean(editing)} onClose={() => setEditing(null)} maxWidth="sm" fullWidth>
-        <DialogTitle>{t("shortlink.editTitle", { slug: editing?.link.slug ?? "" })}</DialogTitle>
-        <DialogContent>
-          <Stack spacing={2} sx={{ pt: 1 }}>
-            {editing?.link.invalidated && <Alert severity="warning">{t("shortlink.invalidHint")}</Alert>}
-            <TextField
-              size="small"
-              label={t("shortlink.slug")}
-              value={editing?.slug ?? ""}
-              onChange={(e) => editing && setEditing({ ...editing, slug: e.target.value })}
-              disabled={policy?.allow_custom === false}
-              error={slugEditable && !slugValid}
-              helperText={
-                policy?.allow_custom === false
-                  ? t("shortlink.customDisabled")
-                  : slugValid
-                    ? slugHint
-                    : t("shortlink.slugInvalid")
-              }
-            />
-            <TextField
-              size="small"
-              label={t("shortlink.remark")}
-              value={editing?.remark ?? ""}
-              onChange={(e) =>
-                editing && setEditing({ ...editing, remark: clampRemark(e.target.value, policy?.remark_max ?? 15) })
-              }
-              helperText={t("shortlink.remarkHint", { max: policy?.remark_max ?? 15 })}
-            />
-            <FormControlLabel
-              control={
-                <Switch
-                  checked={editing?.enabled ?? false}
-                  disabled={editing?.link.invalidated}
-                  onChange={(e) => editing && setEditing({ ...editing, enabled: e.target.checked })}
-                />
-              }
-              label={t("shortlink.enabledLabel")}
-            />
-            <FormControlLabel
-              control={
-                <Switch
-                  checked={editing?.forceDownload ?? false}
-                  onChange={(e) => editing && setEditing({ ...editing, forceDownload: e.target.checked })}
-                />
-              }
-              label={t("shortlink.forceDownload")}
-            />
-
-            <Box>
-              <Typography variant="subtitle2" sx={{ mb: 1 }}>
-                {t("shortlink.replaceTarget")}
-              </Typography>
-              <Typography variant="caption" color="text.secondary" sx={{ display: "block", mb: 1 }}>
-                {t("shortlink.replaceTargetHint")}
-              </Typography>
-              <PathSelectorForm
-                variant="shortlinkTarget"
-                path={editing?.targetPath ?? ""}
-                label={t("shortlink.pickFile")}
-                textFieldProps={{ placeholder: t("shortlink.pickFile") }}
-                onChange={(path) => editing && setEditing({ ...editing, targetPath: path, targetPicked: true })}
+        <Dialog open={Boolean(editing)} onClose={() => setEditing(null)} maxWidth="sm" fullWidth>
+          <DialogTitle>{t("shortlink.editTitle", { slug: editing?.link.slug ?? "" })}</DialogTitle>
+          <DialogContent>
+            <Stack spacing={2} sx={{ pt: 1 }}>
+              {editing?.link.invalidated && <Alert severity="warning">{t("shortlink.invalidHint")}</Alert>}
+              <TextField
+                size="small"
+                label={t("shortlink.slug")}
+                value={editing?.slug ?? ""}
+                onChange={(e) => editing && setEditing({ ...editing, slug: e.target.value })}
+                disabled={policy?.allow_custom === false}
+                error={slugEditable && !slugValid}
+                helperText={
+                  policy?.allow_custom === false
+                    ? t("shortlink.customDisabled")
+                    : slugValid
+                      ? slugHint
+                      : t("shortlink.slugInvalid")
+                }
               />
-            </Box>
-          </Stack>
-        </DialogContent>
-        <DialogActions>
-          <Button onClick={() => setEditing(null)}>{t("shortlink.cancel")}</Button>
-          <Button variant="contained" disabled={saving || slugBlocksSave} onClick={saveEdit}>
-            {t("shortlink.save")}
-          </Button>
-        </DialogActions>
-      </Dialog>
+              <TextField
+                size="small"
+                label={t("shortlink.remark")}
+                value={editing?.remark ?? ""}
+                onChange={(e) =>
+                  editing && setEditing({ ...editing, remark: clampRemark(e.target.value, policy?.remark_max ?? 15) })
+                }
+                helperText={t("shortlink.remarkHint", { max: policy?.remark_max ?? 15 })}
+              />
+              <FormControlLabel
+                control={
+                  <Switch
+                    checked={editing?.enabled ?? false}
+                    disabled={editing?.link.invalidated}
+                    onChange={(e) => editing && setEditing({ ...editing, enabled: e.target.checked })}
+                  />
+                }
+                label={t("shortlink.enabledLabel")}
+              />
+              <FormControlLabel
+                control={
+                  <Switch
+                    checked={editing?.forceDownload ?? false}
+                    onChange={(e) => editing && setEditing({ ...editing, forceDownload: e.target.checked })}
+                  />
+                }
+                label={t("shortlink.forceDownload")}
+              />
 
-      <Dialog open={Boolean(deleteTarget)} onClose={() => setDeleteTarget(null)} maxWidth="xs" fullWidth>
-        <DialogTitle>{t("shortlink.deleteTitle")}</DialogTitle>
-        <DialogContent>
-          <Typography variant="body2">{t("shortlink.deleteConfirm", { slug: deleteTarget?.slug ?? "" })}</Typography>
-        </DialogContent>
-        <DialogActions>
-          <Button onClick={() => setDeleteTarget(null)}>{t("shortlink.cancel")}</Button>
-          <Button color="error" variant="contained" onClick={remove}>
-            {t("shortlink.delete")}
-          </Button>
-        </DialogActions>
-      </Dialog>
-    </Box>
+              <Box>
+                <Typography variant="subtitle2" sx={{ mb: 1 }}>
+                  {t("shortlink.replaceTarget")}
+                </Typography>
+                <Typography variant="caption" color="text.secondary" sx={{ display: "block", mb: 1 }}>
+                  {t("shortlink.replaceTargetHint")}
+                </Typography>
+                <PathSelectorForm
+                  variant="shortlinkTarget"
+                  path={editing?.targetPath ?? ""}
+                  label={t("shortlink.pickFile")}
+                  textFieldProps={{ placeholder: t("shortlink.pickFile") }}
+                  onChange={(path) => editing && setEditing({ ...editing, targetPath: path, targetPicked: true })}
+                />
+              </Box>
+            </Stack>
+          </DialogContent>
+          <DialogActions>
+            <Button onClick={() => setEditing(null)}>{t("shortlink.cancel")}</Button>
+            <Button variant="contained" disabled={saving || slugBlocksSave} onClick={saveEdit}>
+              {t("shortlink.save")}
+            </Button>
+          </DialogActions>
+        </Dialog>
+
+        <Dialog open={Boolean(deleteTarget)} onClose={() => setDeleteTarget(null)} maxWidth="xs" fullWidth>
+          <DialogTitle>{t("shortlink.deleteTitle")}</DialogTitle>
+          <DialogContent>
+            <Typography variant="body2">{t("shortlink.deleteConfirm", { slug: deleteTarget?.slug ?? "" })}</Typography>
+          </DialogContent>
+          <DialogActions>
+            <Button onClick={() => setDeleteTarget(null)}>{t("shortlink.cancel")}</Button>
+            <Button color="error" variant="contained" onClick={remove}>
+              {t("shortlink.delete")}
+            </Button>
+          </DialogActions>
+        </Dialog>
+      </Container>
+    </PageContainer>
   );
 };
 
