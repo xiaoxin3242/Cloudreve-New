@@ -40,32 +40,47 @@ type VisitResult struct {
 	PageSize int      `json:"page_size"`
 }
 
+// maxVisitBatch bounds one multi-value INSERT: 200 rows x 6 columns stays below
+// the bind-parameter limit of every supported driver.
 const (
-	maxVisitInsert  = 800
+	maxVisitBatch   = 200
 	maxVisitPage    = 200
 	defaultVisitCap = 50
 )
 
 // insertVisits appends the detailed rows. The hit counters are already updated,
 // so a failure here only loses the forensic trail and never the statistics.
+// Rows are written in multi-value batches: one statement per row would cost a
+// round trip per visit, and the old code also silently dropped everything past
+// the 800th hit of a flush.
 func insertVisits(dep dependency.Dep, batch []hit) {
 	drv := dep.DBClient().Driver()
-	if drv == nil {
+	if drv == nil || len(batch) == 0 {
 		return
 	}
 
-	limit := maxVisitInsert
-	if len(batch) < limit {
-		limit = len(batch)
-	}
-	query := rebind(drv.Dialect(), `INSERT INTO short_link_visits
-(short_link_id, slug, created_at, ip, user_agent, referer) VALUES (?, ?, ?, ?, ?, ?)`)
-	for i := 0; i < limit; i++ {
-		h := batch[i]
+	for start := 0; start < len(batch); start += maxVisitBatch {
+		end := start + maxVisitBatch
+		if end > len(batch) {
+			end = len(batch)
+		}
+		chunk := batch[start:end]
+
+		var query strings.Builder
+		query.WriteString(`INSERT INTO short_link_visits
+(short_link_id, slug, created_at, ip, user_agent, referer) VALUES `)
+		args := make([]any, 0, len(chunk)*6)
+		for i, h := range chunk {
+			if i > 0 {
+				query.WriteString(",")
+			}
+			query.WriteString("(?, ?, ?, ?, ?, ?)")
+			args = append(args, h.ID, h.Slug, h.At, h.IP, h.UA, h.Ref)
+		}
+
 		var res sql.Result
-		if err := drv.Exec(context.Background(), query,
-			[]any{h.ID, h.Slug, h.At, h.IP, h.UA, h.Ref}, &res); err != nil {
-			dep.Logger().Debug("Failed to insert short link visit: %s", err)
+		if err := drv.Exec(context.Background(), rebind(drv.Dialect(), query.String()), args, &res); err != nil {
+			dep.Logger().Debug("Failed to insert short link visits: %s", err)
 			return
 		}
 	}

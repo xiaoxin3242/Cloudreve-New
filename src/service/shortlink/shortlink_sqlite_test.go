@@ -499,6 +499,43 @@ func TestStatsWindowsAndBreakdown(t *testing.T) {
 	}
 }
 
+func TestVisitBatchInsert(t *testing.T) {
+	ctx := context.Background()
+	dep := newShortLinkTestDep(t)
+	InvalidateSettings()
+	InvalidateSlugCache()
+	defer InvalidateSettings()
+	defer InvalidateSlugCache()
+
+	if err := EnsureSchema(ctx, dep, dep.Logger()); err != nil {
+		t.Fatalf("ensure schema: %v", err)
+	}
+
+	const siteBase = "https://pan.example.com"
+	settings := Settings{Enabled: true, AllowCustom: true, Length: 8}
+	link, err := Create(ctx, dep, CreateInput{
+		Slug: "batchlink1", DirectLinkID: 51, FileName: "batch.zip", OwnerID: 7, CreatedBy: 7,
+	}, settings, siteBase)
+	if err != nil {
+		t.Fatalf("create short link: %v", err)
+	}
+
+	now := time.Now()
+	batch := make([]hit, 0, 450)
+	for i := 0; i < 450; i++ {
+		batch = append(batch, hit{ID: link.ID, Slug: link.Slug, At: now, IP: "1.1.1.*", UA: "Mozilla/5.0"})
+	}
+	insertVisits(dep, batch)
+
+	visits, err := ListVisits(ctx, dep, VisitFilter{LinkID: link.ID, Page: 1, PageSize: 200})
+	if err != nil {
+		t.Fatalf("list visits: %v", err)
+	}
+	if visits.Total != len(batch) {
+		t.Fatalf("expected all %d visits to be stored, got %d", len(batch), visits.Total)
+	}
+}
+
 func TestCacheAndMaintenanceSQLite(t *testing.T) {
 	ctx := context.Background()
 	dep := newShortLinkTestDep(t)
