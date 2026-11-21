@@ -1031,7 +1031,7 @@ func AdminShortLinkSaveSettings(c *gin.Context) {
 		updates[shortlink.SettingCollectVisits] = boolString(*s.CollectVisits)
 	}
 	if s.RetentionDays != nil {
-		updates[shortlink.SettingVisitRetentionDays] = strconv.Itoa(clamp(*s.RetentionDays, 1, 365))
+		updates[shortlink.SettingVisitRetentionDays] = strconv.Itoa(clamp(*s.RetentionDays, 31, 365))
 	}
 	if s.RateLimit != nil {
 		updates[shortlink.SettingRateLimit] = strconv.Itoa(clamp(*s.RateLimit, 0, 1000))

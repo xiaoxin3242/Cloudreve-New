@@ -264,7 +264,7 @@ const ShortLinkSettingsDialog = ({ open, onClose, onSaved }: ShortLinkSettingsDi
                 label={t("shortlink.retentionDays")}
                 value={settings.retention_days}
                 onChange={(e) => patchSettings({ retention_days: Number(e.target.value) })}
-                slotProps={{ htmlInput: { min: 1, max: 365 } }}
+                slotProps={{ htmlInput: { min: 31, max: 365 } }}
                 sx={{ flex: 1 }}
               />
               <TextField

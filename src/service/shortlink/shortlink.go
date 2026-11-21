@@ -202,7 +202,7 @@ func readSettings(ctx context.Context, dep dependency.Dep) Settings {
 		Symbols:       symbols,
 	}
 	s.Length = atoi(SettingLength, defaultLength, minLength, maxLength)
-	s.RetentionDays = atoi(SettingVisitRetentionDays, defaultRetentionDays, 1, 365)
+	s.RetentionDays = atoi(SettingVisitRetentionDays, defaultRetentionDays, 31, 365)
 	s.UserRateLimit = atoi(SettingRateLimit, defaultUserRateLimit, 0, 1000)
 	s.IPRateLimit = atoi(SettingIPRateLimit, defaultIPRateLimit, 0, 100000)
 	return s
