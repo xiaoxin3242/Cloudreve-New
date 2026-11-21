@@ -39,6 +39,7 @@ import { useAppDispatch } from "../../../redux/hooks.ts";
 import { copyToClipboard } from "../../../util";
 import { buildSlugRegex, clampRemark, formatSymbols } from "../../../util/shortlink.ts";
 import TimeBadge from "../../Common/TimeBadge";
+import ShortLinkStatsPanel from "../../ShortLink/ShortLinkStatsPanel";
 import DraggableDialog from "../../Dialogs/DraggableDialog";
 
 interface ShortLinkDetailDialogProps {
@@ -230,6 +231,7 @@ const ShortLinkDetailDialog = ({ link, open, onClose, onChanged }: ShortLinkDeta
           <Tab label={t("shortlink.tabOverview")} />
           <Tab label={t("shortlink.tabVisits")} />
           <Tab label={t("shortlink.tabSettings")} />
+          <Tab label={t("shortlink.tabStats")} />
         </Tabs>
 
         {tab === 0 && (
@@ -481,6 +483,12 @@ const ShortLinkDetailDialog = ({ link, open, onClose, onChanged }: ShortLinkDeta
               </Button>
             </Stack>
           </Stack>
+        )}
+
+        {tab === 3 && (
+          <Box>
+            <ShortLinkStatsPanel linkId={link.id} admin ns="dashboard" />
+          </Box>
         )}
       </DialogContent>
 

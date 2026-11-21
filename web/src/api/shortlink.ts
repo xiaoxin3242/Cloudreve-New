@@ -21,6 +21,12 @@ export interface ShortLink {
   /** The direct link behind the short link no longer exists. */
   invalidated: boolean;
   hits: number;
+  /** Visits inside the statistics window requested by the list call. */
+  visits_window?: number;
+  /** Current size of the target file in bytes, 0 when unknown. */
+  file_size?: number;
+  /** file_size × visits_window: the estimated downloaded bytes. */
+  estimated_traffic?: number;
   last_access_at?: string;
   last_ip?: string;
   last_user_agent?: string;
@@ -39,6 +45,28 @@ export interface ShortLinkList {
 export interface ShortLinkTrendPoint {
   date: string;
   count: number;
+}
+
+/** One slice of the device or browser pie chart. */
+export interface ShortLinkStatBucket {
+  key: string;
+  count: number;
+}
+
+/** Per-link statistics for the selected window. */
+export interface ShortLinkStatsOfLink {
+  range: string;
+  since: string;
+  visits: number;
+  hits: number;
+  collect_visits: boolean;
+  retention_days: number;
+  file_size: number;
+  estimated_traffic: number;
+  estimate_from_hits: boolean;
+  devices: ShortLinkStatBucket[];
+  browsers: ShortLinkStatBucket[];
+  truncated: boolean;
 }
 
 export interface ShortLinkStats {
@@ -115,6 +143,8 @@ export interface ShortLinkFilterParams {
   until?: string;
   order_by?: string;
   order_direction?: string;
+  /** 24h / 7d / 31d asks the list to fill the window counters. */
+  visit_range?: string;
 }
 
 export type ShortLinkBatchAction =
@@ -130,6 +160,30 @@ export function listShortLinks(params: ShortLinkFilterParams): ThunkResponse<Sho
 export function getShortLinkStats(): ThunkResponse<ShortLinkStats> {
   return async (dispatch) =>
     await dispatch(send("/admin/shortlink/stats", { method: "GET" }, { ...defaultOpts, bypassSnackbar: () => true }));
+}
+
+/** Per-link statistics panel, admin side. */
+export function getShortLinkLinkStats(id: number, range: string): ThunkResponse<ShortLinkStatsOfLink> {
+  return async (dispatch) =>
+    await dispatch(
+      send(
+        `/admin/shortlink/${id}/stats`,
+        { method: "GET", params: { range } },
+        { ...defaultOpts, bypassSnackbar: () => true },
+      ),
+    );
+}
+
+/** Per-link statistics panel, user side. */
+export function getFileShortLinkStats(id: number, range: string): ThunkResponse<ShortLinkStatsOfLink> {
+  return async (dispatch) =>
+    await dispatch(
+      send(
+        `/file/shortlink/stats/${id}`,
+        { method: "GET", params: { range } },
+        { ...defaultOpts, bypassSnackbar: () => true },
+      ),
+    );
 }
 
 export function getShortLink(id: number): ThunkResponse<ShortLink> {
@@ -247,6 +301,7 @@ export function listMyShortLinks(params: {
   page_size?: number;
   keyword?: string;
   status?: string;
+  visit_range?: string;
 }): ThunkResponse<ShortLinkList> {
   return async (dispatch) =>
     await dispatch(

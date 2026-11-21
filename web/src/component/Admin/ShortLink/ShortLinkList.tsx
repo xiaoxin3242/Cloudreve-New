@@ -58,9 +58,10 @@ interface AppliedFilters {
   status: string;
   since: string;
   until: string;
+  visitRange: string;
 }
 
-const emptyFilters: AppliedFilters = { keyword: "", status: "", since: "", until: "" };
+const emptyFilters: AppliedFilters = { keyword: "", status: "", since: "", until: "", visitRange: "7d" };
 
 const ShortLinkList = () => {
   const dispatch = useAppDispatch();
@@ -107,6 +108,7 @@ const ShortLinkList = () => {
       until: toIso(applied.until, true),
       order_by: orderBy,
       order_direction: orderDirection,
+      visit_range: applied.visitRange || undefined,
     };
   }, [applied, orderBy, orderDirection]);
 
@@ -224,6 +226,13 @@ const ShortLinkList = () => {
   };
 
   const trendMax = useMemo(() => Math.max(1, ...(stats?.trend ?? []).map((point) => point.count)), [stats?.trend]);
+  const rangeLabel = t(
+    applied.visitRange === "24h"
+      ? "shortlink.range24h"
+      : applied.visitRange === "31d"
+        ? "shortlink.range31d"
+        : "shortlink.range7d",
+  );
 
   return (
     <PageContainer>
@@ -357,6 +366,18 @@ const ShortLinkList = () => {
                 <MenuItem value="invalid">{t("shortlink.statusInvalid")}</MenuItem>
               </Select>
             </FormControl>
+            <FormControl size="small" sx={{ minWidth: 150 }}>
+              <InputLabel>{t("shortlink.visitRange")}</InputLabel>
+              <Select
+                label={t("shortlink.visitRange")}
+                value={filters.visitRange}
+                onChange={(e) => setFilters({ ...filters, visitRange: String(e.target.value) })}
+              >
+                <MenuItem value="24h">{t("shortlink.range24h")}</MenuItem>
+                <MenuItem value="7d">{t("shortlink.range7d")}</MenuItem>
+                <MenuItem value="31d">{t("shortlink.range31d")}</MenuItem>
+              </Select>
+            </FormControl>
             <TextField
               size="small"
               type="datetime-local"
@@ -473,8 +494,11 @@ const ShortLinkList = () => {
                   <TableCell>{t("shortlink.colFile")}</TableCell>
                   {!isNarrow && <TableCell>{t("shortlink.colOwner")}</TableCell>}
                   <TableCell>{t("shortlink.colStatus")}</TableCell>
-                  <TableCell sx={{ cursor: "pointer", whiteSpace: "nowrap" }} onClick={() => toggleSort("hits")}>
-                    {t("shortlink.colHits")}
+                  <TableCell
+                    sx={{ cursor: applied.visitRange ? "default" : "pointer", whiteSpace: "nowrap" }}
+                    onClick={applied.visitRange ? undefined : () => toggleSort("hits")}
+                  >
+                    {applied.visitRange ? t("shortlink.visitsWindow", { range: rangeLabel }) : t("shortlink.colHits")}
                     {orderBy === "hits" ? (orderDirection === "desc" ? " ↓" : " ↑") : ""}
                   </TableCell>
                   {!isNarrow && <TableCell>{t("shortlink.colLastAccess")}</TableCell>}
@@ -562,7 +586,9 @@ const ShortLinkList = () => {
                       </Stack>
                     </TableCell>
                     <TableCell>
-                      <Typography variant="body2">{link.hits}</Typography>
+                      <Typography variant="body2">
+                        {applied.visitRange ? (link.visits_window ?? 0) : link.hits}
+                      </Typography>
                     </TableCell>
                     {!isNarrow && (
                       <TableCell>

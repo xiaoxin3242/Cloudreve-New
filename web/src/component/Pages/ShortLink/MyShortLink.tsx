@@ -41,9 +41,11 @@ import { copyToClipboard } from "../../../util";
 import { buildSlugRegex, clampRemark, formatSymbols } from "../../../util/shortlink.ts";
 import TablePagination from "../../Admin/Common/TablePagination";
 import PageContainer from "../PageContainer";
+import ShortLinkStatsPanel from "../../ShortLink/ShortLinkStatsPanel";
 import TimeBadge from "../../Common/TimeBadge";
 import { PathSelectorForm } from "../../Common/Form/PathSelectorForm.tsx";
 import CopyOutlined from "../../Icons/CopyOutlined";
+import DataHistogram from "../../Icons/DataHistogram";
 import Delete from "../../Icons/Delete";
 import Open from "../../Icons/Open";
 
@@ -78,6 +80,8 @@ const MyShortLink = () => {
   const [deleteTarget, setDeleteTarget] = useState<ShortLink | null>(null);
   const [busy, setBusy] = useState(false);
   const [policy, setPolicy] = useState<ShortLinkPolicy | null>(null);
+  const [visitRange, setVisitRange] = useState("7d");
+  const [statsTarget, setStatsTarget] = useState<ShortLink | null>(null);
 
   useEffect(() => {
     dispatch(getShortLinkPolicy())
@@ -94,6 +98,7 @@ const MyShortLink = () => {
         page_size: pageSize,
         keyword: applied.keyword.trim() || undefined,
         status: applied.status || undefined,
+        visit_range: visitRange,
       }),
     )
       .then((res) => {
@@ -107,7 +112,7 @@ const MyShortLink = () => {
       })
       .catch((e) => setError(e instanceof Error ? e.message : t("shortlink.loadFailed")))
       .finally(() => setLoading(false));
-  }, [dispatch, page, pageSize, applied, t]);
+  }, [dispatch, page, pageSize, applied, visitRange, t]);
 
   useEffect(load, [load]);
 
@@ -190,6 +195,9 @@ const MyShortLink = () => {
     const symbols = formatSymbols(allowedSymbols);
     return symbols ? t("shortlink.slugHintDynamic", { min, max, symbols }) : t("shortlink.slugHintPlain", { min, max });
   }, [allowedSymbols, policy, t]);
+  const rangeLabel = t(
+    visitRange === "24h" ? "shortlink.range24h" : visitRange === "31d" ? "shortlink.range31d" : "shortlink.range7d",
+  );
   const slugEditable = policy?.allow_custom !== false;
   const slugValid = slugRegex.test(editing?.slug.trim() ?? "");
   // A slug that was valid when it was created must not block editing the other
@@ -250,6 +258,21 @@ const MyShortLink = () => {
                 <MenuItem value="invalid">{t("shortlink.statusInvalid")}</MenuItem>
               </Select>
             </FormControl>
+            <FormControl size="small" sx={{ minWidth: 160 }}>
+              <InputLabel>{t("shortlink.visitRange")}</InputLabel>
+              <Select
+                label={t("shortlink.visitRange")}
+                value={visitRange}
+                onChange={(e) => {
+                  setVisitRange(String(e.target.value));
+                  setPage(1);
+                }}
+              >
+                <MenuItem value="24h">{t("shortlink.range24h")}</MenuItem>
+                <MenuItem value="7d">{t("shortlink.range7d")}</MenuItem>
+                <MenuItem value="31d">{t("shortlink.range31d")}</MenuItem>
+              </Select>
+            </FormControl>
             <Button
               variant="contained"
               size="small"
@@ -271,7 +294,7 @@ const MyShortLink = () => {
                   <TableCell>{t("shortlink.colLink")}</TableCell>
                   <TableCell>{t("shortlink.colFile")}</TableCell>
                   <TableCell>{t("shortlink.colStatus")}</TableCell>
-                  <TableCell>{t("shortlink.colHits")}</TableCell>
+                  <TableCell>{t("shortlink.visitsWindow", { range: rangeLabel })}</TableCell>
                   {!isNarrow && <TableCell>{t("shortlink.colCreated")}</TableCell>}
                   <TableCell align="right">{t("shortlink.colActions")}</TableCell>
                 </TableRow>
@@ -318,13 +341,23 @@ const MyShortLink = () => {
                         </Typography>
                       </Stack>
                     </TableCell>
-                    <TableCell>{link.hits}</TableCell>
+                    <TableCell>
+                      <Typography variant="body2">{link.visits_window ?? 0}</Typography>
+                      <Typography variant="caption" color="text.secondary">
+                        {t("shortlink.totalHits")} {link.hits}
+                      </Typography>
+                    </TableCell>
                     {!isNarrow && (
                       <TableCell>
                         <TimeBadge datetime={link.created_at} variant="inherit" timeAgoThreshold={0} />
                       </TableCell>
                     )}
                     <TableCell align="right">
+                      <Tooltip title={t("shortlink.viewStats")}>
+                        <Button size="small" sx={{ minWidth: 0, px: 0.5 }} onClick={() => setStatsTarget(link)}>
+                          <DataHistogram fontSize="small" />
+                        </Button>
+                      </Tooltip>
                       <Tooltip title={t("shortlink.edit")}>
                         <Button size="small" sx={{ minWidth: 0, px: 0.5 }} onClick={() => openEdit(link)}>
                           <Open fontSize="small" />
@@ -439,6 +472,18 @@ const MyShortLink = () => {
             <Button variant="contained" disabled={saving || slugBlocksSave} onClick={saveEdit}>
               {t("shortlink.save")}
             </Button>
+          </DialogActions>
+        </Dialog>
+
+        <Dialog open={Boolean(statsTarget)} onClose={() => setStatsTarget(null)} maxWidth="md" fullWidth>
+          <DialogTitle>
+            {t("shortlink.statistics")} · /{statsTarget?.slug ?? ""}
+          </DialogTitle>
+          <DialogContent>
+            {statsTarget && <ShortLinkStatsPanel linkId={statsTarget.id} ns="application" />}
+          </DialogContent>
+          <DialogActions>
+            <Button onClick={() => setStatsTarget(null)}>{t("shortlink.cancel")}</Button>
           </DialogActions>
         </Dialog>
 

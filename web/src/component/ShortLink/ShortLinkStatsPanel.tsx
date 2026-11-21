@@ -1,0 +1,185 @@
+import { Alert, Box, Stack, ToggleButton, ToggleButtonGroup, Typography } from "@mui/material";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
+import { Cell, Legend, Pie, PieChart, ResponsiveContainer, Tooltip } from "recharts";
+import {
+  getFileShortLinkStats,
+  getShortLinkLinkStats,
+  ShortLinkStatBucket,
+  ShortLinkStatsOfLink,
+} from "../../api/shortlink.ts";
+import { useAppDispatch } from "../../redux/hooks.ts";
+import { sizeToString } from "../../util";
+
+const RANGES = ["24h", "7d", "31d"] as const;
+type StatsRange = (typeof RANGES)[number];
+
+const RANGE_DAYS: Record<StatsRange, number> = { "24h": 1, "7d": 7, "31d": 31 };
+
+const RANGE_LABEL: Record<StatsRange, string> = {
+  "24h": "shortlink.range24h",
+  "7d": "shortlink.range7d",
+  "31d": "shortlink.range31d",
+};
+
+const PALETTE = ["#1f6feb", "#2da44e", "#d29922", "#8250df", "#cf222e", "#0969da", "#6e7781"];
+
+export interface ShortLinkStatsPanelProps {
+  linkId: number;
+  /** Use the admin endpoint; the user endpoint is scoped to the creator. */
+  admin?: boolean;
+  /** i18n namespace, dashboard for the admin pages and application for users. */
+  ns?: "dashboard" | "application";
+}
+
+const ShortLinkStatsPanel = ({ linkId, admin, ns = "dashboard" }: ShortLinkStatsPanelProps) => {
+  const { t } = useTranslation(ns);
+  const dispatch = useAppDispatch();
+
+  const [range, setRange] = useState<StatsRange>("7d");
+  const [data, setData] = useState<ShortLinkStatsOfLink | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+
+  const load = useCallback(() => {
+    setLoading(true);
+    setError("");
+    const request = admin ? getShortLinkLinkStats : getFileShortLinkStats;
+    dispatch(request(linkId, range))
+      .then((res) => setData(res ?? null))
+      .catch((e) => setError(e instanceof Error ? e.message : t("shortlink.loadFailed")))
+      .finally(() => setLoading(false));
+  }, [admin, dispatch, linkId, range, t]);
+
+  useEffect(load, [load]);
+
+  const labelFor = useCallback((prefix: "device" | "browser", key: string) => t(`shortlink.${prefix}_${key}`), [t]);
+
+  const slices = (buckets: ShortLinkStatBucket[], prefix: "device" | "browser") =>
+    buckets.map((bucket) => ({ ...bucket, label: labelFor(prefix, bucket.key) }));
+
+  const devices = useMemo(() => (data ? slices(data.devices, "device") : []), [data, labelFor]);
+  const browsers = useMemo(() => (data ? slices(data.browsers, "browser") : []), [data, labelFor]);
+
+  const retentionWarning = data ? RANGE_DAYS[range] > data.retention_days : false;
+
+  return (
+    <Stack spacing={2}>
+      <Stack direction="row" alignItems="center" spacing={1} flexWrap="wrap" useFlexGap>
+        <Typography variant="body2" color="text.secondary">
+          {t("shortlink.visitRange")}
+        </Typography>
+        <ToggleButtonGroup
+          size="small"
+          exclusive
+          value={range}
+          onChange={(_e, value: StatsRange | null) => value && setRange(value)}
+        >
+          {RANGES.map((item) => (
+            <ToggleButton key={item} value={item} sx={{ px: 1.5, py: 0.25 }}>
+              {t(RANGE_LABEL[item])}
+            </ToggleButton>
+          ))}
+        </ToggleButtonGroup>
+        {data && (
+          <Typography variant="caption" color="text.secondary">
+            {t("shortlink.rangeSince", { date: new Date(data.since).toLocaleString() })}
+          </Typography>
+        )}
+      </Stack>
+
+      {error && <Alert severity="error">{error}</Alert>}
+      {data && !data.collect_visits && <Alert severity="warning">{t("shortlink.statsUnavailable")}</Alert>}
+
+      {data && (
+        <>
+          <Box
+            sx={{
+              display: "grid",
+              gridTemplateColumns: { xs: "repeat(2, 1fr)", md: "repeat(3, 1fr)" },
+              gap: 1.5,
+            }}
+          >
+            <Box sx={{ p: 1.5, border: "1px solid", borderColor: "divider", borderRadius: 1 }}>
+              <Typography variant="caption" color="text.secondary">
+                {t("shortlink.visitsWindow", { range: t(RANGE_LABEL[range]) })}
+              </Typography>
+              <Typography variant="h6">{loading ? "…" : data.visits}</Typography>
+            </Box>
+            <Box sx={{ p: 1.5, border: "1px solid", borderColor: "divider", borderRadius: 1 }}>
+              <Typography variant="caption" color="text.secondary">
+                {t("shortlink.estimatedTraffic")}
+              </Typography>
+              <Typography variant="h6">{sizeToString(data.estimated_traffic)}</Typography>
+              <Typography variant="caption" color="text.secondary">
+                {data.estimate_from_hits ? t("shortlink.trafficFromHits") : t("shortlink.trafficHint")}
+              </Typography>
+            </Box>
+            <Box sx={{ p: 1.5, border: "1px solid", borderColor: "divider", borderRadius: 1 }}>
+              <Typography variant="caption" color="text.secondary">
+                {t("shortlink.fileSize")}
+              </Typography>
+              <Typography variant="h6">{sizeToString(data.file_size)}</Typography>
+              <Typography variant="caption" color="text.secondary">
+                {t("shortlink.totalHits")}: {data.hits}
+              </Typography>
+            </Box>
+          </Box>
+
+          {retentionWarning && (
+            <Typography variant="caption" color="warning.main">
+              {t("shortlink.retentionLimit", { days: data.retention_days })}
+            </Typography>
+          )}
+          {data.truncated && (
+            <Typography variant="caption" color="warning.main">
+              {t("shortlink.statsTruncated")}
+            </Typography>
+          )}
+
+          <Stack direction={{ xs: "column", md: "row" }} spacing={2}>
+            {(
+              [
+                ["device", t("shortlink.deviceStats"), devices],
+                ["browser", t("shortlink.browserStats"), browsers],
+              ] as const
+            ).map(([kind, title, items]) => (
+              <Box key={kind} sx={{ flex: 1, p: 1.5, border: "1px solid", borderColor: "divider", borderRadius: 1 }}>
+                <Typography variant="subtitle2" sx={{ mb: 1 }}>
+                  {title}
+                </Typography>
+                {items.length === 0 ? (
+                  <Typography variant="body2" color="text.secondary" sx={{ py: 3, textAlign: "center" }}>
+                    {t("shortlink.statsEmpty")}
+                  </Typography>
+                ) : (
+                  <ResponsiveContainer width="100%" height={220}>
+                    <PieChart>
+                      <Pie
+                        data={items}
+                        dataKey="count"
+                        nameKey="label"
+                        innerRadius={45}
+                        outerRadius={75}
+                        paddingAngle={1}
+                        isAnimationActive={false}
+                      >
+                        {items.map((item, index) => (
+                          <Cell key={item.key} fill={PALETTE[index % PALETTE.length]} />
+                        ))}
+                      </Pie>
+                      <Tooltip formatter={(value: number, name: string) => [`${value}`, name]} />
+                      <Legend />
+                    </PieChart>
+                  </ResponsiveContainer>
+                )}
+              </Box>
+            ))}
+          </Stack>
+        </>
+      )}
+    </Stack>
+  );
+};
+
+export default ShortLinkStatsPanel;
