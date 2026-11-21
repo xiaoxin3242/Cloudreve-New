@@ -361,7 +361,8 @@ func visitTrend(ctx context.Context, dep dependency.Dep) ([]TrendPoint, int, err
 
 	now := time.Now()
 	start := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location()).AddDate(0, 0, -6)
-	query := rebind(drv.Dialect(), `SELECT created_at FROM short_link_visits WHERE created_at >= ? LIMIT 100000`)
+	query := rebind(drv.Dialect(), `SELECT created_at FROM short_link_visits
+WHERE created_at >= ? ORDER BY created_at DESC LIMIT 100000`)
 
 	var rows entsql.Rows
 	if err := drv.Query(ctx, query, []any{start}, &rows); err != nil {
@@ -375,7 +376,9 @@ func visitTrend(ctx context.Context, dep dependency.Dep) ([]TrendPoint, int, err
 		if err := rows.Scan(&at); err != nil {
 			return nil, 0, fmt.Errorf("failed to scan visit time: %w", err)
 		}
-		buckets[at.Format("2006-01-02")]++
+		// The driver returns UTC timestamps while the buckets below are built in the
+		// server zone; converting first keeps "today" aligned with the local date.
+		buckets[at.In(now.Location()).Format("2006-01-02")]++
 	}
 
 	points := make([]TrendPoint, 0, 7)
