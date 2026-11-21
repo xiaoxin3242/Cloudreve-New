@@ -271,9 +271,19 @@ func LoadKeywords(ctx context.Context, dep dependency.Dep) Keywords {
 
 	var res Keywords
 	if dep != nil {
-		if loaded, err := queryKeywords(ctx, dep); err == nil {
-			res = loaded
+		loaded, err := queryKeywords(ctx, dep)
+		if err != nil {
+			// Never cache a failed read: an empty list would silently switch the
+			// blacklist off for a whole TTL. Keep the previous copy instead and
+			// retry on the next call.
+			keywordsMu.RLock()
+			if keywordsCache != nil {
+				res = *keywordsCache
+			}
+			keywordsMu.RUnlock()
+			return res
 		}
+		res = loaded
 	}
 
 	keywordsMu.Lock()
