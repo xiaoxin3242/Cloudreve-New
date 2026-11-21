@@ -889,3 +889,64 @@ func TestListWithWindowSQLite(t *testing.T) {
 		t.Fatalf("unexpected window counters: %+v", res.Items[0])
 	}
 }
+
+func TestDeleteChunksLargeIDList(t *testing.T) {
+	ctx := context.Background()
+	dep := newShortLinkTestDep(t)
+	InvalidateSettings()
+	InvalidateSlugCache()
+	defer InvalidateSettings()
+	defer InvalidateSlugCache()
+
+	if err := EnsureSchema(ctx, dep, dep.Logger()); err != nil {
+		t.Fatalf("ensure schema: %v", err)
+	}
+
+	// "Delete all invalid" can hand thousands of ids to Delete, which must not
+	// build one oversized IN list.
+	ids := make([]int, 0, 1200)
+	for i := 0; i < 1200; i++ {
+		ids = append(ids, 10000+i)
+	}
+	affected, err := Delete(ctx, dep, ids)
+	if err != nil {
+		t.Fatalf("bulk delete must be chunked: %v", err)
+	}
+	if affected != 0 {
+		t.Fatalf("unknown ids must delete nothing, got %d", affected)
+	}
+}
+
+func TestReadsDegradeWhenSchemaIsNotReady(t *testing.T) {
+	ctx := context.Background()
+	dep := newShortLinkTestDep(t)
+	if err := EnsureSchema(ctx, dep, dep.Logger()); err != nil {
+		t.Fatalf("ensure schema: %v", err)
+	}
+
+	// Simulate a bootstrap that never ran (or failed before the core table
+	// existed): reads must answer with empty results, not a missing-table error.
+	inited.Store(false)
+	defer inited.Store(true)
+
+	res, err := List(ctx, dep, Filter{VisitRange: "7d"}, "https://example.com")
+	if err != nil {
+		t.Fatalf("list must not fail when the schema is missing: %v", err)
+	}
+	if res == nil || len(res.Items) != 0 || res.CollectVisits {
+		t.Fatalf("unexpected list result: %+v", res)
+	}
+
+	stats, err := Stats(ctx, dep, "https://example.com")
+	if err != nil {
+		t.Fatalf("summary must not fail when the schema is missing: %v", err)
+	}
+	if stats == nil || len(stats.Top) != 0 || len(stats.Trend) != 0 || stats.CollectVisits {
+		t.Fatalf("unexpected summary: %+v", stats)
+	}
+
+	link, err := Get(ctx, dep, 1, "")
+	if err != nil || link != nil {
+		t.Fatalf("a link read must report not found: link=%+v err=%v", link, err)
+	}
+}

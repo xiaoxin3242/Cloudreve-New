@@ -245,7 +245,8 @@ func SetEnabled(ctx context.Context, dep dependency.Dep, ids []int, enabled bool
 	return affected, nil
 }
 
-// Delete removes links and their visit history.
+// Delete removes links and their visit history in chunks so a bulk cleanup
+// ("delete invalid") never builds one oversized IN list.
 func Delete(ctx context.Context, dep dependency.Dep, ids []int) (int64, error) {
 	drv := dep.DBClient().Driver()
 	if drv == nil {
@@ -256,23 +257,34 @@ func Delete(ctx context.Context, dep dependency.Dep, ids []int) (int64, error) {
 		return 0, nil
 	}
 
-	args := make([]any, 0, len(ids))
-	for _, id := range ids {
-		args = append(args, id)
-	}
+	var affected int64
+	for start := 0; start < len(ids); start += maxDeleteChunk {
+		end := start + maxDeleteChunk
+		if end > len(ids) {
+			end = len(ids)
+		}
+		chunk := ids[start:end]
 
-	var res sql.Result
-	visitQuery := rebind(drv.Dialect(), `DELETE FROM short_link_visits WHERE short_link_id IN (`+placeholders(len(ids))+`)`)
-	if err := drv.Exec(ctx, visitQuery, args, &res); err != nil {
-		dep.Logger().Debug("Failed to delete short link visits: %s", err)
-	}
+		args := make([]any, 0, len(chunk))
+		for _, id := range chunk {
+			args = append(args, id)
+		}
 
-	deleteQuery := rebind(drv.Dialect(), `DELETE FROM short_links WHERE id IN (`+placeholders(len(ids))+`)`)
-	if err := drv.Exec(ctx, deleteQuery, args, &res); err != nil {
-		return 0, fmt.Errorf("failed to delete short links: %w", err)
+		var res sql.Result
+		visitQuery := rebind(drv.Dialect(), `DELETE FROM short_link_visits WHERE short_link_id IN (`+placeholders(len(chunk))+`)`)
+		if err := drv.Exec(ctx, visitQuery, args, &res); err != nil {
+			dep.Logger().Debug("Failed to delete short link visits: %s", err)
+		}
+
+		deleteQuery := rebind(drv.Dialect(), `DELETE FROM short_links WHERE id IN (`+placeholders(len(chunk))+`)`)
+		if err := drv.Exec(ctx, deleteQuery, args, &res); err != nil {
+			return affected, fmt.Errorf("failed to delete short links: %w", err)
+		}
+		if n, err := res.RowsAffected(); err == nil {
+			affected += n
+		}
 	}
 	InvalidateSlugCache()
-	affected, _ := res.RowsAffected()
 	return affected, nil
 }
 

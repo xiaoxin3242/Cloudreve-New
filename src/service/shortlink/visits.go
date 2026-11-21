@@ -50,6 +50,9 @@ const (
 	maxVisitPage    = 200
 	defaultVisitCap = 50
 	maxVisitExport  = 10000
+	// maxDeleteChunk bounds one IN (...) list for the bulk deletes: "delete all
+	// invalid" can select thousands of links at once.
+	maxDeleteChunk = 400
 )
 
 // insertVisits appends the detailed rows. The hit counters are already updated,

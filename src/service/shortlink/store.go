@@ -130,6 +130,11 @@ func List(ctx context.Context, dep dependency.Dep, f Filter, siteBase string) (*
 			pageSize = maxExportLinks
 		}
 	}
+	if !Ready() {
+		// The tables do not exist yet (a failed bootstrap): an empty page is the
+		// honest answer, querying here would surface as a 500 in both UIs.
+		return &ListResult{Items: []*Link{}, Page: page, PageSize: pageSize}, nil
+	}
 	where, args := buildWhere(f)
 
 	var rows entsql.Rows
@@ -202,6 +207,9 @@ func Get(ctx context.Context, dep dependency.Dep, id int, siteBase string) (*Lin
 	if drv == nil {
 		return nil, fmt.Errorf("database driver is unavailable")
 	}
+	if !Ready() {
+		return nil, nil
+	}
 
 	query := rebind(drv.Dialect(), `SELECT `+linkColumns+linkFrom+` WHERE s.id = ? LIMIT 1`)
 	var rows entsql.Rows
@@ -221,6 +229,9 @@ func Stats(ctx context.Context, dep dependency.Dep, siteBase string) (*StatsResu
 	drv := dep.DBClient().Driver()
 	if drv == nil {
 		return nil, fmt.Errorf("database driver is unavailable")
+	}
+	if !Ready() {
+		return &StatsResult{Top: []*Link{}, Trend: []TrendPoint{}}, nil
 	}
 
 	res := &StatsResult{Top: []*Link{}, Trend: []TrendPoint{}}
