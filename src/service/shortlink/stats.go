@@ -300,6 +300,10 @@ func ClassifyDevice(ua string) string {
 		}
 		// Most Android tablets omit "Mobile" from their user agent.
 		return "tablet"
+	case strings.Contains(s, "macintosh") && strings.Contains(s, "mobile"):
+		// iPadOS 13+ reports a desktop Safari user agent: only the Mobile token
+		// distinguishes it from a Mac.
+		return "tablet"
 	case strings.Contains(s, "windows"):
 		return "windows"
 	case strings.Contains(s, "mac os"), strings.Contains(s, "macintosh"):
@@ -320,11 +324,15 @@ func ClassifyBrowser(ua string) string {
 	switch {
 	case strings.Contains(s, "micromessenger"):
 		return "wechat"
-	case strings.Contains(s, "edg/"), strings.Contains(s, "edga/"), strings.Contains(s, "edgios"):
+	case strings.Contains(s, "edg/"), strings.Contains(s, "edga/"), strings.Contains(s, "edgios"),
+		// Legacy EdgeHTML reported itself as "Edge/18.19041".
+		strings.Contains(s, "edge/"):
 		return "edge"
 	case strings.Contains(s, "opr/"), strings.Contains(s, "opera"):
 		return "opera"
-	case strings.Contains(s, "firefox"):
+	case strings.Contains(s, "firefox"),
+		// iOS Firefox keeps Gecko but renames the token.
+		strings.Contains(s, "fxios"):
 		return "firefox"
 	// Chrome must be checked before Safari: its user agent contains both.
 	case strings.Contains(s, "chrome"), strings.Contains(s, "crios"):

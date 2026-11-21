@@ -507,6 +507,21 @@ func TestStatsWindowsAndBreakdown(t *testing.T) {
 	if ClassifyDevice("") != "other" || ClassifyBrowser("") != "other" {
 		t.Fatal("an empty user agent must be classified as other")
 	}
+	// iPadOS 13+ sends a desktop Safari user agent; only the Mobile token tells
+	// it apart from a real Mac, which must stay macos.
+	if ClassifyDevice("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 Version/17.0 Mobile/15E148 Safari/604.1") != "tablet" {
+		t.Fatal("iPadOS desktop user agent must be classified as tablet")
+	}
+	if ClassifyDevice("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 Version/17.0 Safari/605.1.15") != "macos" {
+		t.Fatal("a Mac user agent must stay macos")
+	}
+	// iOS browsers keep the Gecko/Chromium engines under their own tokens.
+	if ClassifyBrowser("Mozilla/5.0 (iPhone) FxiOS/120.0 Mobile/15E148 Safari/605.1") != "firefox" {
+		t.Fatal("Firefox on iOS must be classified as firefox")
+	}
+	if ClassifyBrowser("Mozilla/5.0 (Windows NT 10.0) AppleWebKit/537.36 Edge/18.19041") != "edge" {
+		t.Fatal("legacy Edge must be classified as edge")
+	}
 }
 
 func TestAttachVisitWindowsToleratesMissingFileTable(t *testing.T) {
