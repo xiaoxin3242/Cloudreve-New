@@ -172,7 +172,7 @@ func visitAgents(ctx context.Context, dep dependency.Dep, linkID int, since time
 	}
 
 	query := rebind(drv.Dialect(), `SELECT user_agent FROM short_link_visits
-WHERE short_link_id = ? AND created_at >= ? LIMIT ?`)
+WHERE short_link_id = ? AND created_at >= ? ORDER BY created_at DESC LIMIT ?`)
 	var rows entsql.Rows
 	if err := drv.Query(ctx, query, []any{linkID, since, maxStatRows + 1}, &rows); err != nil {
 		return nil, false, fmt.Errorf("failed to query visits: %w", err)
