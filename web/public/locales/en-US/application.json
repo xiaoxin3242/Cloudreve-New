@@ -583,7 +583,8 @@
     "save": "Save",
     "cancel": "Cancel",
     "deleteTitle": "Delete short link",
-    "deleteConfirm": "Delete the short link /{{slug}}? Its visit history is removed too and this cannot be undone."
+    "deleteConfirm": "Delete the short link /{{slug}}? Its visit history is removed too and this cannot be undone.",
+    "invalidHint": "The target file was deleted, so this short link is invalid. Pick a new file below and save to restore it."
   },
   "modals": {
     "includePasswordInShareLink": "Include password in share link",

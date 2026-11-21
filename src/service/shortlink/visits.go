@@ -210,9 +210,8 @@ func startVisitWriter(dep dependency.Dep) {
 		defer ticker.Stop()
 		for range ticker.C {
 			settings := LoadSettings(context.Background(), dep)
-			if !settings.CollectVisits {
-				continue
-			}
+			// Old rows must still expire after the operator turns collection off,
+			// otherwise the table keeps whatever was recorded before.
 			if n, err := PurgeVisits(context.Background(), dep); err == nil && n > 0 {
 				dep.Logger().Info("Purged %d short link visit(s) older than %d days.", n, settings.RetentionDays)
 			}

@@ -98,6 +98,7 @@
     "loadFailed": "加载短链接失败",
     "actionFailed": "操作失败",
     "batchDone": "已处理 {{count}} 条",
+    "batchDoneWith": "{{message}}（{{count}} 条）",
     "deleted": "已删除",
     "enabledDone": "已启用",
     "disabledDone": "已停用",

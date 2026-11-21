@@ -291,6 +291,19 @@ func TestCacheAndMaintenanceSQLite(t *testing.T) {
 		t.Fatalf("file name snapshot was not updated: %q", replaced.FileName)
 	}
 
+	// Changing only the case of a slug must not be reported as a conflict with
+	// the link itself.
+	if err := UpdateSlug(ctx, dep, link.ID, "CACHELINK1", settings); err != nil {
+		t.Fatalf("case-only rename should be allowed: %v", err)
+	}
+	renamed, _ := Get(ctx, dep, link.ID, siteBase)
+	if renamed == nil || renamed.Slug != "CACHELINK1" {
+		t.Fatalf("slug was not renamed: %+v", renamed)
+	}
+	if err := UpdateSlug(ctx, dep, link.ID, "CACHELINK1", settings); err != nil {
+		t.Fatalf("renaming to the current slug must not conflict: %v", err)
+	}
+
 	// Second link, then mark both invalid directly in the database (the
 	// redirect path does this when the direct link disappears).
 	second, err := Create(ctx, dep, CreateInput{

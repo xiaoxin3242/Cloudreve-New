@@ -583,7 +583,8 @@
     "save": "保存",
     "cancel": "取消",
     "deleteTitle": "删除短链接",
-    "deleteConfirm": "确定删除短链接 /{{slug}}？访问记录也会一并删除，此操作不可恢复。"
+    "deleteConfirm": "确定删除短链接 /{{slug}}？访问记录也会一并删除，此操作不可恢复。",
+    "invalidHint": "目标文件已被删除，该短链已失效。请在下方选择新的文件并保存，短链会自动恢复。"
   },
   "modals": {
     "includePasswordInShareLink": "在链接中包含密码",

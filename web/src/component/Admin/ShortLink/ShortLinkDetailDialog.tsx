@@ -71,16 +71,17 @@ const ShortLinkDetailDialog = ({ link, open, onClose, onChanged }: ShortLinkDeta
     setNotice("");
   }, [link.id, link.slug]);
 
+  const toIso = (value: string, endOfMinute: boolean) => {
+    if (!value) return undefined;
+    const parsed = new Date(value);
+    if (Number.isNaN(parsed.getTime())) return undefined;
+    return endOfMinute && value.length === 16
+      ? new Date(parsed.getTime() + 59_999).toISOString()
+      : parsed.toISOString();
+  };
+
   const loadVisits = useCallback(() => {
     if (!link.id) return;
-    const toIso = (value: string, endOfMinute: boolean) => {
-      if (!value) return undefined;
-      const parsed = new Date(value);
-      if (Number.isNaN(parsed.getTime())) return undefined;
-      return endOfMinute && value.length === 16
-        ? new Date(parsed.getTime() + 59_999).toISOString()
-        : parsed.toISOString();
-    };
 
     setVisitLoading(true);
     dispatch(
@@ -147,8 +148,10 @@ const ShortLinkDetailDialog = ({ link, open, onClose, onChanged }: ShortLinkDeta
 
   const exportVisits = () => {
     const params = new URLSearchParams();
-    if (visitSince) params.set("since", new Date(visitSince).toISOString());
-    if (visitUntil) params.set("until", new Date(visitUntil).toISOString());
+    const since = toIso(visitSince, false);
+    const until = toIso(visitUntil, true);
+    if (since) params.set("since", since);
+    if (until) params.set("until", until);
     const query = params.toString();
     window.open(
       `${ApiPrefix}/admin/shortlink/${link.id}/visits/export${query ? `?${query}` : ""}`,

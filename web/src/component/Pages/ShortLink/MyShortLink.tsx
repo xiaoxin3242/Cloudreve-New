@@ -113,7 +113,9 @@ const MyShortLink = () => {
     dispatch(
       updateFileShortLink(editing.link.id, {
         slug: editing.slug.trim() !== editing.link.slug ? editing.slug.trim() : undefined,
-        enabled: editing.enabled !== editing.link.enabled ? editing.enabled : undefined,
+        // An invalid link cannot be switched on: the target no longer exists.
+        // Picking a new file below is what restores it.
+        enabled: editing.link.invalidated || editing.enabled === editing.link.enabled ? undefined : editing.enabled,
         force_download: editing.forceDownload !== editing.link.force_download ? editing.forceDownload : undefined,
         uri: editing.targetPicked ? editing.targetPath : undefined,
       }),
@@ -323,6 +325,7 @@ const MyShortLink = () => {
         <DialogTitle>{t("shortlink.editTitle", { slug: editing?.link.slug ?? "" })}</DialogTitle>
         <DialogContent>
           <Stack spacing={2} sx={{ pt: 1 }}>
+            {editing?.link.invalidated && <Alert severity="warning">{t("shortlink.invalidHint")}</Alert>}
             <TextField
               size="small"
               label={t("shortlink.slug")}
@@ -335,6 +338,7 @@ const MyShortLink = () => {
               control={
                 <Switch
                   checked={editing?.enabled ?? false}
+                  disabled={editing?.link.invalidated}
                   onChange={(e) => editing && setEditing({ ...editing, enabled: e.target.checked })}
                 />
               }

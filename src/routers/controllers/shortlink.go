@@ -402,6 +402,9 @@ func AdminShortLinkCreate(c *gin.Context) {
 	}
 
 	settings := shortlink.LoadSettings(c, dep)
+	// Admins may always choose a custom keyword, even when the option is off for
+	// regular users.
+	settings.AllowCustom = true
 	directLinkID, fileName, err := resolveDirectLinkByID(c, dep, s.DirectLinkID)
 	if err != nil {
 		c.JSON(200, serializer.Err(c, err))
@@ -457,11 +460,10 @@ func AdminShortLinkUpdate(c *gin.Context) {
 	}
 
 	settings := shortlink.LoadSettings(c, dep)
+	// Admins may always choose a custom keyword, even when the option is off for
+	// regular users.
+	settings.AllowCustom = true
 	if s.Slug != nil {
-		if !settings.AllowCustom {
-			c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeGroupNotAllowed, "custom keywords are disabled", nil)))
-			return
-		}
 		if err := shortlink.UpdateSlug(c, dep, id, *s.Slug, settings); err != nil {
 			c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeParamErr, err.Error(), err)))
 			return
@@ -558,11 +560,14 @@ func resolveOwnedDirectLink(c *gin.Context, dep dependency.Dep, user *entUser, s
 		if err != nil {
 			return 0, "", err
 		}
-		dl, dlErr := dep.DirectLinkClient().GetByID(c, id)
-		if dlErr != nil || dl == nil {
+		// Load the file edge: without it the owner check below would be skipped
+		// and any user could attach a short link to somebody else's direct link.
+		dlCtx := context.WithValue(c, inventory.LoadDirectLinkFile{}, true)
+		dl, dlErr := dep.DirectLinkClient().GetByID(dlCtx, id)
+		if dlErr != nil || dl == nil || dl.Edges.File == nil {
 			return 0, "", serializer.NewError(serializer.CodeNotFound, "direct link not found", dlErr)
 		}
-		if dl.Edges.File != nil && !canAccessFile(user, dl.Edges.File.OwnerID) {
+		if !canAccessFile(user, dl.Edges.File.OwnerID) {
 			return 0, "", serializer.NewError(serializer.CodeNotFound, "direct link not found", nil)
 		}
 		return id, name, nil
@@ -928,7 +933,12 @@ func AdminShortLinkVisitsExport(c *gin.Context) {
 // AdminShortLinkVisitsClear deletes the visits of one link (all when id is 0).
 func AdminShortLinkVisitsClear(c *gin.Context) {
 	dep := dependency.FromContext(c)
-	id, _ := strconv.Atoi(c.Param("id"))
+	// A malformed id must never be treated as "clear everything".
+	id, err := strconv.Atoi(c.Param("id"))
+	if err != nil || id <= 0 {
+		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeParamErr, "invalid id", err)))
+		return
+	}
 	affected, err := shortlink.ClearVisits(c, dep, id)
 	if err != nil {
 		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeDBError, "failed to clear visits", err)))

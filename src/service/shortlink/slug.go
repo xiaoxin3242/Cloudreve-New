@@ -116,6 +116,32 @@ func SlugTaken(ctx context.Context, dep dependency.Dep, slug string) (bool, erro
 	return count > 0, nil
 }
 
+// SlugTakenExcept is SlugTaken for updates: the link being renamed must not
+// count as a conflict with itself, otherwise changing only the case of a slug
+// would be reported as "already in use".
+func SlugTakenExcept(ctx context.Context, dep dependency.Dep, slug string, excludeID int) (bool, error) {
+	drv := dep.DBClient().Driver()
+	if drv == nil {
+		return false, fmt.Errorf("database driver is unavailable")
+	}
+
+	query := rebind(drv.Dialect(), `SELECT COUNT(*) FROM short_links WHERE LOWER(slug) = LOWER(?) AND id <> ?`)
+	var rows entsql.Rows
+	if err := drv.Query(ctx, query, []any{slug, excludeID}, &rows); err != nil {
+		return false, fmt.Errorf("failed to check slug: %w", err)
+	}
+	defer rows.Close()
+
+	if !rows.Next() {
+		return false, nil
+	}
+	var count int
+	if err := rows.Scan(&count); err != nil {
+		return false, fmt.Errorf("failed to scan slug count: %w", err)
+	}
+	return count > 0, nil
+}
+
 // UniqueSlug returns a random slug that is not used yet.
 func UniqueSlug(ctx context.Context, dep dependency.Dep, settings Settings) (string, error) {
 	for attempt := 0; attempt < 8; attempt++ {

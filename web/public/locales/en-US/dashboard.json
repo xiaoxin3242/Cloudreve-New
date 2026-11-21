@@ -98,6 +98,7 @@
     "loadFailed": "Failed to load short links",
     "actionFailed": "Action failed",
     "batchDone": "{{count}} processed",
+    "batchDoneWith": "{{message}} ({{count}})",
     "deleted": "Deleted",
     "enabledDone": "Enabled",
     "disabledDone": "Disabled",

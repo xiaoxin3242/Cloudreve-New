@@ -147,7 +147,7 @@ func UpdateSlug(ctx context.Context, dep dependency.Dep, id int, slug string, se
 		return fmt.Errorf("short link not found")
 	}
 	if current.Slug != slug {
-		taken, err := SlugTaken(ctx, dep, slug)
+		taken, err := SlugTakenExcept(ctx, dep, slug, id)
 		if err != nil {
 			return err
 		}

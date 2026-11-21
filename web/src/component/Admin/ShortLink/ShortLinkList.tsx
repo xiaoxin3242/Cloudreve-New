@@ -166,7 +166,7 @@ const ShortLinkList = () => {
     setError("");
     dispatch(batchShortLinks(ids, action))
       .then((res) => {
-        setNotice(t("shortlink.batchDone", { count: res?.affected ?? 0 }) || doneMessage);
+        setNotice(t("shortlink.batchDoneWith", { message: doneMessage, count: res?.affected ?? 0 }));
         setSelected([]);
         refresh();
       })
