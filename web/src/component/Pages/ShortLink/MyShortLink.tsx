@@ -37,6 +37,7 @@ import {
 } from "../../../api/shortlink.ts";
 import { useAppDispatch } from "../../../redux/hooks.ts";
 import { copyToClipboard } from "../../../util";
+import { buildSlugRegex, clampRemark, formatSymbols } from "../../../util/shortlink.ts";
 import TablePagination from "../../Admin/Common/TablePagination";
 import TimeBadge from "../../Common/TimeBadge";
 import { PathSelectorForm } from "../../Common/Form/PathSelectorForm.tsx";
@@ -128,7 +129,12 @@ const MyShortLink = () => {
     setError("");
     dispatch(
       updateFileShortLink(editing.link.id, {
-        slug: editing.slug.trim() !== editing.link.slug ? editing.slug.trim() : undefined,
+        slug:
+          policy?.allow_custom === false
+            ? undefined
+            : editing.slug.trim() !== editing.link.slug
+              ? editing.slug.trim()
+              : undefined,
         // An invalid link cannot be switched on: the target no longer exists.
         // Picking a new file below is what restores it.
         enabled: editing.link.invalidated || editing.enabled === editing.link.enabled ? undefined : editing.enabled,
@@ -171,14 +177,11 @@ const MyShortLink = () => {
   };
 
   const allowedSymbols = policy?.symbols ?? "-_.";
-  const slugRegex = useMemo(() => {
-    const escaped = allowedSymbols.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    return new RegExp(`^[A-Za-z0-9][A-Za-z0-9${escaped}]{2,30}[A-Za-z0-9]$`);
-  }, [allowedSymbols]);
+  const slugRegex = useMemo(() => buildSlugRegex(allowedSymbols), [allowedSymbols]);
   const slugHint = useMemo(() => {
     const min = policy?.min_length ?? 4;
     const max = policy?.max_length ?? 32;
-    const symbols = allowedSymbols.split("").join(" ");
+    const symbols = formatSymbols(allowedSymbols);
     return symbols ? t("shortlink.slugHintDynamic", { min, max, symbols }) : t("shortlink.slugHintPlain", { min, max });
   }, [allowedSymbols, policy, t]);
   const slugValid = slugRegex.test(editing?.slug.trim() ?? "");
@@ -364,15 +367,22 @@ const MyShortLink = () => {
               label={t("shortlink.slug")}
               value={editing?.slug ?? ""}
               onChange={(e) => editing && setEditing({ ...editing, slug: e.target.value })}
+              disabled={policy?.allow_custom === false}
               error={!slugValid}
-              helperText={slugValid ? slugHint : t("shortlink.slugInvalid")}
+              helperText={
+                policy?.allow_custom === false
+                  ? t("shortlink.customDisabled")
+                  : slugValid
+                    ? slugHint
+                    : t("shortlink.slugInvalid")
+              }
             />
             <TextField
               size="small"
               label={t("shortlink.remark")}
               value={editing?.remark ?? ""}
               onChange={(e) =>
-                editing && setEditing({ ...editing, remark: e.target.value.slice(0, policy?.remark_max ?? 15) })
+                editing && setEditing({ ...editing, remark: clampRemark(e.target.value, policy?.remark_max ?? 15) })
               }
               helperText={t("shortlink.remarkHint", { max: policy?.remark_max ?? 15 })}
             />

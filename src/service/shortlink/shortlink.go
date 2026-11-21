@@ -172,6 +172,15 @@ func readSettings(ctx context.Context, dep dependency.Dep) Settings {
 		return raw
 	}
 
+	// The symbol whitelist must accept an empty value: "no punctuation allowed"
+	// is a valid choice, while get() would turn it back into the default.
+	symbols := normalizeSymbols(defaultSymbols)
+	if client != nil {
+		if raw, err := client.Get(ctx, SettingSymbols); err == nil {
+			symbols = normalizeSymbols(raw)
+		}
+	}
+
 	s := Settings{
 		Enabled:       get(SettingEnabled, "1") == "1",
 		Prefix:        NormalizePrefix(get(SettingPrefix, defaultPrefix)),
@@ -180,7 +189,7 @@ func readSettings(ctx context.Context, dep dependency.Dep) Settings {
 		ForceDownload: get(SettingForceDownload, "0") == "1",
 		CollectVisits: get(SettingCollectVisits, "1") == "1",
 		ReservedWords: splitWords(get(SettingReservedWords, "")),
-		Symbols:       normalizeSymbols(get(SettingSymbols, defaultSymbols)),
+		Symbols:       symbols,
 	}
 	s.Length = atoi(SettingLength, defaultLength, minLength, maxLength)
 	s.RetentionDays = atoi(SettingVisitRetentionDays, defaultRetentionDays, 1, 365)

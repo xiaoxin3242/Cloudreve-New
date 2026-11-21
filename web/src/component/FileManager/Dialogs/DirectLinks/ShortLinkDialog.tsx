@@ -12,6 +12,7 @@ import {
 } from "../../../../api/shortlink.ts";
 import { useAppDispatch } from "../../../../redux/hooks.ts";
 import { copyToClipboard } from "../../../../util/index.ts";
+import { buildSlugRegex, clampRemark, formatSymbols } from "../../../../util/shortlink.ts";
 import { StyledCheckbox } from "../../../Common/StyledComponents.tsx";
 import DraggableDialog from "../../../Dialogs/DraggableDialog.tsx";
 
@@ -43,14 +44,11 @@ const ShortLinkDialog = ({ open, uri, fileName, onClose }: ShortLinkDialogProps)
   // The punctuation allowed in a slug comes from the admin settings; the hint
   // and the client-side check mirror the server rules.
   const allowedSymbols = policy?.symbols ?? "-_.";
-  const slugRegex = useMemo(() => {
-    const escaped = allowedSymbols.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    return new RegExp(`^[A-Za-z0-9][A-Za-z0-9${escaped}]{2,30}[A-Za-z0-9]$`);
-  }, [allowedSymbols]);
+  const slugRegex = useMemo(() => buildSlugRegex(allowedSymbols), [allowedSymbols]);
   const slugHint = useMemo(() => {
     const min = policy?.min_length ?? 4;
     const max = policy?.max_length ?? 32;
-    const symbols = allowedSymbols.split("").join(" ");
+    const symbols = formatSymbols(allowedSymbols);
     return symbols
       ? t("application:modals.shortLinkSlugHintDynamic", { min, max, symbols })
       : t("application:modals.shortLinkSlugHintPlain", { min, max });
@@ -87,7 +85,7 @@ const ShortLinkDialog = ({ open, uri, fileName, onClose }: ShortLinkDialogProps)
     dispatch(
       createFileShortLink({
         uri,
-        slug: slug.trim() || undefined,
+        slug: policy?.allow_custom === false ? undefined : slug.trim() || undefined,
         remark: remark.trim() || undefined,
         force_download: forceDownload,
       }),
@@ -151,8 +149,9 @@ const ShortLinkDialog = ({ open, uri, fileName, onClose }: ShortLinkDialogProps)
               label={t("application:modals.shortLinkSlug")}
               value={slug}
               onChange={(e) => setSlug(e.target.value)}
+              disabled={policy?.allow_custom === false}
               error={Boolean(slug) && !slugRegex.test(slug.trim())}
-              helperText={slugHint}
+              helperText={policy?.allow_custom === false ? t("application:modals.shortLinkCustomDisabled") : slugHint}
               sx={{ flex: 1 }}
             />
             <Button variant="contained" onClick={create} disabled={creating || !uri}>
@@ -164,7 +163,7 @@ const ShortLinkDialog = ({ open, uri, fileName, onClose }: ShortLinkDialogProps)
             size="small"
             label={t("application:modals.shortLinkRemark")}
             value={remark}
-            onChange={(e) => setRemark(e.target.value.slice(0, policy?.remark_max ?? 15))}
+            onChange={(e) => setRemark(clampRemark(e.target.value, policy?.remark_max ?? 15))}
             helperText={t("application:modals.shortLinkRemarkHint", { max: policy?.remark_max ?? 15 })}
             fullWidth
           />

@@ -37,6 +37,7 @@ import {
 } from "../../../api/shortlink.ts";
 import { useAppDispatch } from "../../../redux/hooks.ts";
 import { copyToClipboard } from "../../../util";
+import { buildSlugRegex, clampRemark, formatSymbols } from "../../../util/shortlink.ts";
 import TimeBadge from "../../Common/TimeBadge";
 import DraggableDialog from "../../Dialogs/DraggableDialog";
 
@@ -84,14 +85,11 @@ const ShortLinkDetailDialog = ({ link, open, onClose, onChanged }: ShortLinkDeta
   }, [dispatch, open]);
 
   const allowedSymbols = policy?.symbols ?? "-_.";
-  const slugRegex = useMemo(() => {
-    const escaped = allowedSymbols.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    return new RegExp(`^[A-Za-z0-9][A-Za-z0-9${escaped}]{2,30}[A-Za-z0-9]$`);
-  }, [allowedSymbols]);
+  const slugRegex = useMemo(() => buildSlugRegex(allowedSymbols), [allowedSymbols]);
   const slugHint = useMemo(() => {
     const min = policy?.min_length ?? 4;
     const max = policy?.max_length ?? 32;
-    const symbols = allowedSymbols.split("").join(" ");
+    const symbols = formatSymbols(allowedSymbols);
     return symbols ? t("shortlink.slugHintDynamic", { min, max, symbols }) : t("shortlink.slugHintPlain", { min, max });
   }, [allowedSymbols, policy, t]);
 
@@ -433,7 +431,7 @@ const ShortLinkDetailDialog = ({ link, open, onClose, onChanged }: ShortLinkDeta
                 size="small"
                 label={t("shortlink.remark")}
                 value={remark}
-                onChange={(e) => setRemark(e.target.value.slice(0, 15))}
+                onChange={(e) => setRemark(clampRemark(e.target.value, 15))}
                 helperText={t("shortlink.remarkHint", { max: 15 })}
                 sx={{ flex: 1 }}
               />
