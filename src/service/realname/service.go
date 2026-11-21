@@ -492,6 +492,18 @@ func lockUserSubmit(userID int) func() {
 	return mu.Unlock
 }
 
+// providerCallTimeout bounds the detached provider request.
+const providerCallTimeout = 30 * time.Second
+
+// detachedProviderContext detaches the provider call from the client connection.
+// A browser that reloads, closes the tab or switches networks cancels the
+// request context; used directly, that aborted an already-sent provider call and
+// surfaced as a 50001 with no local record. The provider still needs an upper
+// bound, hence the timeout.
+func detachedProviderContext(ctx context.Context) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.WithoutCancel(ctx), providerCallTimeout)
+}
+
 // Submit starts a verification session.
 func Submit(c *gin.Context, req *SubmitRequest) (*SubmitResponse, error) {
 	ctx := c.Request.Context()
@@ -756,7 +768,9 @@ func Submit(c *gin.Context, req *SubmitRequest) (*SubmitResponse, error) {
 
 	// Prefer the configured site URL; requestBase trusts the Host header.
 	base := realnameBaseURL(c, dep)
-	submit, err := provider.Submit(ctx, cfg.providerConfigFor(tpl.Provider), realnamepkg.SubmitRequest{
+	callCtx, cancelCall := detachedProviderContext(ctx)
+	defer cancelCall()
+	submit, err := provider.Submit(callCtx, cfg.providerConfigFor(tpl.Provider), realnamepkg.SubmitRequest{
 		Method:    req.Method,
 		Name:      name,
 		IDCard:    idCard,
@@ -795,7 +809,7 @@ func Submit(c *gin.Context, req *SubmitRequest) (*SubmitResponse, error) {
 		// where the payment came from.
 		verification.Extra = prepaidExtraJSON(prepaidFee, prepaidOrderID)
 	}
-	if _, err := client.CreateVerification(ctx, verification); err != nil {
+	if _, err := client.CreateVerification(callCtx, verification); err != nil {
 		dep.Logger().Warning("Failed to create realname verification: %s", err)
 		refundCredit(ctx, dep, u.ID, charged, tpl.Name)
 		return nil, serializer.NewError(serializer.CodeDBError, "创建实名认证记录失败，请稍后重试", err)
@@ -1578,7 +1592,9 @@ func resumePaidVerification(c *gin.Context, dep dependency.Dep, client inventory
 		method = req.Method
 	}
 	base := realnameBaseURL(c, dep)
-	submit, err := provider.Submit(ctx, cfg.providerConfigFor(v.Provider), realnamepkg.SubmitRequest{
+	callCtx, cancelCall := detachedProviderContext(ctx)
+	defer cancelCall()
+	submit, err := provider.Submit(callCtx, cfg.providerConfigFor(v.Provider), realnamepkg.SubmitRequest{
 		Method:    method,
 		Name:      name,
 		IDCard:    idCard,
@@ -1596,7 +1612,7 @@ func resumePaidVerification(c *gin.Context, dep dependency.Dep, client inventory
 	// admin decision taken meanwhile (revoke / reject / reset) is not overwritten,
 	// no stale field is written back, and a concurrent resume that already attached
 	// a session is not replaced by a second one.
-	current, err := client.GetVerification(ctx, v.ID)
+	current, err := client.GetVerification(callCtx, v.ID)
 	if err != nil {
 		return nil, ErrNotFound
 	}
@@ -1624,10 +1640,10 @@ func resumePaidVerification(c *gin.Context, dep dependency.Dep, client inventory
 		v.IDCardEnc = idCardEnc
 		v.IDCardMask = realnamepkg.MaskIDCard(idCard)
 	}
-	if err := client.UpdateVerification(ctx, v); err != nil {
+	if err := client.UpdateVerification(callCtx, v); err != nil {
 		return nil, err
 	}
-	_ = client.AddLog(ctx, v.ID, v.UserID, 0, "submit", "resumed after payment")
+	_ = client.AddLog(callCtx, v.ID, v.UserID, 0, "submit", "resumed after payment")
 
 	return &SubmitResponse{
 		Token:     submit.Token,
