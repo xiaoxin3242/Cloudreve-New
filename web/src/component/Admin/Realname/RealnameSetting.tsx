@@ -229,6 +229,7 @@ const SettingTab = () => {
                 ? t("realname.htmlSupported")
                 : undefined
           }
+          placeholder={key === "realname_in_progress_html" ? t("application:realname.inProgressFallback") : undefined}
         />
       ))}
       <TextField

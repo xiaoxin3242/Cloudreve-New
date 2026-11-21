@@ -2066,7 +2066,7 @@
     "logRetentionDays": "Operation log retention (days, 0 = keep forever)",
     "sessionTtl": "In-progress session TTL (minutes)",
     "inProgressHtml": "In-progress notice (HTML)",
-    "inProgressHtmlHint": "HTML is supported; use {倒计时} (or {countdown}) as the countdown placeholder.",
+    "inProgressHtmlHint": "HTML is supported; {倒计时} (or {countdown}) is replaced with the countdown. Leave it empty to use the default text.",
     "detailTitle": "Verification details",
     "detailBasic": "Basics",
     "detailId": "Record ID",

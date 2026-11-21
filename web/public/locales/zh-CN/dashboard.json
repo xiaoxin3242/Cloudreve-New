@@ -2066,7 +2066,7 @@
     "logRetentionDays": "操作日志保留天数（0 = 永久保留）",
     "sessionTtl": "进行中认证有效期（分钟）",
     "inProgressHtml": "进行中提示文案（HTML）",
-    "inProgressHtmlHint": "支持 HTML，使用 {倒计时}（或 {countdown}）作为倒计时占位符。",
+    "inProgressHtmlHint": "支持 HTML，可用 {倒计时}（或 {countdown}）作为倒计时占位符；不需要可留空，留空时使用默认文案。",
     "detailTitle": "实名认证详情",
     "detailBasic": "基础信息",
     "detailId": "记录 ID",
