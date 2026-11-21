@@ -20,6 +20,11 @@ const (
 
 	defaultRange = Range7d
 	maxStatRows  = 100000
+
+	// statsChunkSize bounds the number of ids in one IN (...) list: SQLite
+	// rejects statements with more than 999 bound parameters, and an export can
+	// carry thousands of links.
+	statsChunkSize = 400
 )
 
 // ParseRange normalises a requested window. Unknown or empty values fall back
@@ -207,7 +212,7 @@ WHERE short_link_id = ? AND created_at >= ? ORDER BY created_at DESC LIMIT ?`)
 	return agents, truncated, nil
 }
 
-// visitBucketRows counts the visits of several links in one query.
+// visitBucketRows counts the visits of several links in one query per chunk.
 func visitBucketRows(ctx context.Context, dep dependency.Dep, ids []int, since time.Time) (map[int]int64, error) {
 	ids = uniqueIDs(ids)
 	if len(ids) == 0 {
@@ -219,33 +224,42 @@ func visitBucketRows(ctx context.Context, dep dependency.Dep, ids []int, since t
 		return nil, fmt.Errorf("database driver is unavailable")
 	}
 
-	args := make([]any, 0, len(ids)+1)
-	args = append(args, since)
-	for _, id := range ids {
-		args = append(args, id)
-	}
-	query := rebind(drv.Dialect(), `SELECT short_link_id, COUNT(*) FROM short_link_visits
-WHERE created_at >= ? AND short_link_id IN (`+placeholders(len(ids))+`) GROUP BY short_link_id`)
-
-	var rows entsql.Rows
-	if err := drv.Query(ctx, query, args, &rows); err != nil {
-		return nil, fmt.Errorf("failed to count visits: %w", err)
-	}
-	defer rows.Close()
-
 	counts := make(map[int]int64, len(ids))
-	for rows.Next() {
-		var id int
-		var count int64
-		if err := rows.Scan(&id, &count); err != nil {
-			return nil, fmt.Errorf("failed to scan visit count: %w", err)
+	for start := 0; start < len(ids); start += statsChunkSize {
+		end := start + statsChunkSize
+		if end > len(ids) {
+			end = len(ids)
 		}
-		counts[id] = count
+		chunk := ids[start:end]
+
+		args := make([]any, 0, len(chunk)+1)
+		args = append(args, since)
+		for _, id := range chunk {
+			args = append(args, id)
+		}
+		query := rebind(drv.Dialect(), `SELECT short_link_id, COUNT(*) FROM short_link_visits
+WHERE created_at >= ? AND short_link_id IN (`+placeholders(len(chunk))+`) GROUP BY short_link_id`)
+
+		var rows entsql.Rows
+		if err := drv.Query(ctx, query, args, &rows); err != nil {
+			return nil, fmt.Errorf("failed to count visits: %w", err)
+		}
+		for rows.Next() {
+			var id int
+			var count int64
+			if err := rows.Scan(&id, &count); err != nil {
+				rows.Close()
+				return nil, fmt.Errorf("failed to scan visit count: %w", err)
+			}
+			counts[id] = count
+		}
+		rows.Close()
 	}
 	return counts, nil
 }
 
-// fileSizesFor returns the current size of every requested file.
+// fileSizesFor returns the current size of every requested file, chunked for
+// the same reason as visitBucketRows.
 func fileSizesFor(ctx context.Context, dep dependency.Dep, ids []int) (map[int]int64, error) {
 	ids = uniqueIDs(ids)
 	if len(ids) == 0 {
@@ -257,26 +271,34 @@ func fileSizesFor(ctx context.Context, dep dependency.Dep, ids []int) (map[int]i
 		return nil, fmt.Errorf("database driver is unavailable")
 	}
 
-	args := make([]any, 0, len(ids))
-	for _, id := range ids {
-		args = append(args, id)
-	}
-	query := rebind(drv.Dialect(), `SELECT id, size FROM files WHERE id IN (`+placeholders(len(ids))+`)`)
-
-	var rows entsql.Rows
-	if err := drv.Query(ctx, query, args, &rows); err != nil {
-		return nil, fmt.Errorf("failed to query file sizes: %w", err)
-	}
-	defer rows.Close()
-
 	sizes := make(map[int]int64, len(ids))
-	for rows.Next() {
-		var id int
-		var size int64
-		if err := rows.Scan(&id, &size); err != nil {
-			return nil, fmt.Errorf("failed to scan file size: %w", err)
+	for start := 0; start < len(ids); start += statsChunkSize {
+		end := start + statsChunkSize
+		if end > len(ids) {
+			end = len(ids)
 		}
-		sizes[id] = size
+		chunk := ids[start:end]
+
+		args := make([]any, 0, len(chunk))
+		for _, id := range chunk {
+			args = append(args, id)
+		}
+		query := rebind(drv.Dialect(), `SELECT id, size FROM files WHERE id IN (`+placeholders(len(chunk))+`)`)
+
+		var rows entsql.Rows
+		if err := drv.Query(ctx, query, args, &rows); err != nil {
+			return nil, fmt.Errorf("failed to query file sizes: %w", err)
+		}
+		for rows.Next() {
+			var id int
+			var size int64
+			if err := rows.Scan(&id, &size); err != nil {
+				rows.Close()
+				return nil, fmt.Errorf("failed to scan file size: %w", err)
+			}
+			sizes[id] = size
+		}
+		rows.Close()
 	}
 	return sizes, nil
 }

@@ -555,6 +555,34 @@ func TestAttachVisitWindowsToleratesMissingFileTable(t *testing.T) {
 	}
 }
 
+func TestAttachVisitWindowsChunksLargeIDList(t *testing.T) {
+	ctx := context.Background()
+	dep := newShortLinkTestDep(t)
+	InvalidateSettings()
+	InvalidateSlugCache()
+	defer InvalidateSettings()
+	defer InvalidateSlugCache()
+
+	if err := EnsureSchema(ctx, dep, dep.Logger()); err != nil {
+		t.Fatalf("ensure schema: %v", err)
+	}
+
+	// SQLite refuses statements with more than 999 bound parameters, so a page
+	// or an export carrying thousands of ids has to be queried in chunks.
+	items := make([]*Link, 0, 1200)
+	for i := 0; i < 1200; i++ {
+		items = append(items, &Link{ID: 10000 + i, FileID: 20000 + i})
+	}
+	if err := AttachVisitWindows(ctx, dep, items, "7d"); err != nil {
+		t.Fatalf("a large id list must be chunked: %v", err)
+	}
+	for _, item := range items {
+		if item.VisitsWindow != 0 || item.FileSize != 0 {
+			t.Fatalf("unknown ids must keep zero counters: %+v", item)
+		}
+	}
+}
+
 func TestParseRange(t *testing.T) {
 	cases := map[string]time.Duration{
 		"24h": 24 * time.Hour,
