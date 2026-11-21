@@ -152,13 +152,22 @@ func List(ctx context.Context, dep dependency.Dep, f Filter, siteBase string) (*
 		items = append(items, link)
 	}
 
-	if strings.TrimSpace(f.VisitRange) != "" {
+	// Window counters depend on the module's own tables; when the schema is not
+	// ready (bootstrap failed) they are skipped instead of failing the whole list.
+	ready := Ready()
+	if ready && strings.TrimSpace(f.VisitRange) != "" {
 		if err := AttachVisitWindows(ctx, dep, items, f.VisitRange); err != nil {
 			return nil, err
 		}
 	}
 
-	return &ListResult{Items: items, Total: total, Page: page, PageSize: pageSize, CollectVisits: settings.CollectVisits}, nil
+	return &ListResult{
+		Items:         items,
+		Total:         total,
+		Page:          page,
+		PageSize:      pageSize,
+		CollectVisits: settings.CollectVisits && ready,
+	}, nil
 }
 
 // Get loads a single short link with the same enrichments as the list.

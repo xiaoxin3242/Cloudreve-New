@@ -80,8 +80,10 @@ func insertVisits(dep dependency.Dep, batch []hit) {
 
 		var res sql.Result
 		if err := drv.Exec(context.Background(), rebind(drv.Dialect(), query.String()), args, &res); err != nil {
+			// One rejected batch (for example a single oversized row) must not
+			// discard every later batch of the same flush.
 			dep.Logger().Debug("Failed to insert short link visits: %s", err)
-			return
+			continue
 		}
 	}
 }

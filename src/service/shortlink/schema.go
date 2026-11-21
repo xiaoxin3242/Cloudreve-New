@@ -190,5 +190,8 @@ func EnsureSchema(ctx context.Context, dep dependency.Dep, l logging.Logger) err
 			}
 		}
 	}
+	// Every table the module needs now exists: mark it ready even when the
+	// bootstrap was triggered directly (tests, retry after a transient failure).
+	inited.Store(true)
 	return nil
 }

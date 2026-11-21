@@ -101,6 +101,9 @@ var (
 	// initMu serializes Init: the schema bootstrap runs once, but a failure (for
 	// example the database not being ready at boot) must stay retryable.
 	initMu sync.Mutex
+	// writersStarted guards the background goroutines independently from the
+	// schema flag, so a retried Init never starts them twice.
+	writersStarted atomic.Bool
 )
 
 // Init creates the tables and starts the background writers. It is safe to call
@@ -109,16 +112,20 @@ func Init(ctx context.Context, dep dependency.Dep) {
 	initMu.Lock()
 	defer initMu.Unlock()
 
-	if inited.Load() {
+	if inited.Load() && writersStarted.Load() {
 		return
 	}
 	if err := EnsureSchema(ctx, dep, dep.Logger()); err != nil {
 		dep.Logger().Warning("Failed to initialize short link schema: %s", err)
 		return
 	}
-	startHitWriter(dep)
-	startVisitWriter(dep)
-	inited.Store(true)
+	// The writers are what turn recorded hits into counters and visit rows, so
+	// they must be started exactly once even if Init is retried after a failure.
+	if !writersStarted.Load() {
+		startHitWriter(dep)
+		startVisitWriter(dep)
+		writersStarted.Store(true)
+	}
 }
 
 // Ready reports whether the schema was created successfully.

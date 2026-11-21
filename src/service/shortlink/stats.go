@@ -84,7 +84,11 @@ func LinkStatsFor(ctx context.Context, dep dependency.Dep, linkID int, rawRange 
 		}
 	}
 
-	if settings.CollectVisits {
+	// Only collect the trail when the module owns a ready schema: with the
+	// bootstrap failed the table may not exist and the panel should degrade to
+	// the lifetime estimate instead of returning a 500.
+	collected := settings.CollectVisits && Ready()
+	if collected {
 		agents, truncated, err := visitAgents(ctx, dep, linkID, stats.Since)
 		if err != nil {
 			return nil, err
@@ -104,7 +108,7 @@ func LinkStatsFor(ctx context.Context, dep dependency.Dep, linkID int, rawRange 
 
 	if stats.Visits > 0 {
 		stats.EstimatedTraffic = saturatingProduct(stats.FileSize, stats.Visits)
-	} else if !settings.CollectVisits {
+	} else if !collected {
 		// Without the visit trail the window count is unknown; the lifetime
 		// counter is the only available basis and is flagged as such.
 		stats.EstimateFromHits = true
