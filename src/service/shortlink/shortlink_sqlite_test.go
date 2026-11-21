@@ -352,6 +352,47 @@ func TestNormalizeDomain(t *testing.T) {
 	}
 }
 
+func TestSetEnabledSkipsInvalidated(t *testing.T) {
+	ctx := context.Background()
+	dep := newShortLinkTestDep(t)
+	InvalidateSettings()
+	InvalidateSlugCache()
+	defer InvalidateSettings()
+	defer InvalidateSlugCache()
+
+	if err := EnsureSchema(ctx, dep, dep.Logger()); err != nil {
+		t.Fatalf("ensure schema: %v", err)
+	}
+
+	const siteBase = "https://pan.example.com"
+	settings := Settings{Enabled: true, AllowCustom: true, Length: 8}
+	link, err := Create(ctx, dep, CreateInput{
+		Slug: "deadlink1", DirectLinkID: 31, FileID: 9, FileName: "gone.zip", OwnerID: 4, CreatedBy: 4,
+	}, settings, siteBase)
+	if err != nil {
+		t.Fatalf("create short link: %v", err)
+	}
+	if _, err := SetEnabled(ctx, dep, []int{link.ID}, false); err != nil {
+		t.Fatalf("disable short link: %v", err)
+	}
+	markInvalid(dep, link.ID)
+
+	affected, err := SetEnabled(ctx, dep, []int{link.ID}, true)
+	if err != nil {
+		t.Fatalf("enable short link: %v", err)
+	}
+	if affected != 0 {
+		t.Fatalf("an invalidated link must not be re-enabled, affected=%d", affected)
+	}
+	after, err := Get(ctx, dep, link.ID, siteBase)
+	if err != nil || after == nil {
+		t.Fatalf("reload short link: %v", err)
+	}
+	if after.Enabled {
+		t.Fatal("an invalidated link must stay disabled")
+	}
+}
+
 func TestCacheAndMaintenanceSQLite(t *testing.T) {
 	ctx := context.Background()
 	dep := newShortLinkTestDep(t)

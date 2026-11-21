@@ -77,6 +77,14 @@ const ShortLinkDetailDialog = ({ link, open, onClose, onChanged }: ShortLinkDeta
     setNotice("");
   }, [link.id, link.slug, link.remark]);
 
+  // Switching to another link also switches its visit history: keep the paging
+  // and the filters of the previous link from leaking into the new one.
+  useEffect(() => {
+    setVisitPage(1);
+    setVisitSince("");
+    setVisitUntil("");
+  }, [link.id]);
+
   useEffect(() => {
     if (!open) return;
     dispatch(getShortLinkPolicy())

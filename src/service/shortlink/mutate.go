@@ -229,6 +229,12 @@ func SetEnabled(ctx context.Context, dep dependency.Dep, ids []int, enabled bool
 		args = append(args, id)
 	}
 	query := rebind(drv.Dialect(), `UPDATE short_links SET enabled = ?, updated_at = ? WHERE id IN (`+placeholders(len(ids))+`)`)
+	if enabled {
+		// An invalidated link points at a target that no longer exists: switching
+		// it on would only produce a permanent 404, so it is skipped and reported
+		// through the affected count.
+		query = rebind(drv.Dialect(), `UPDATE short_links SET enabled = ?, updated_at = ? WHERE invalidated = 0 AND id IN (`+placeholders(len(ids))+`)`)
+	}
 
 	var res sql.Result
 	if err := drv.Exec(ctx, query, args, &res); err != nil {
