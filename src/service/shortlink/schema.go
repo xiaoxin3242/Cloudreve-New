@@ -71,6 +71,19 @@ func EnsureSchema(ctx context.Context, dep dependency.Dep, l logging.Logger) err
 				"`created_at` datetime NOT NULL," +
 				"PRIMARY KEY (`keyword`)" +
 				") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin",
+
+			// MySQL has no CREATE INDEX IF NOT EXISTS: an installation created
+			// before an index was added keeps skipping the CREATE TABLE above, so
+			// every index is also issued on its own. A duplicate name error is
+			// ignored by the best-effort loop below, which keeps this idempotent.
+			"CREATE INDEX `short_links_direct_link` ON `short_links` (`direct_link_id`)",
+			"CREATE INDEX `short_links_file` ON `short_links` (`file_id`)",
+			"CREATE INDEX `short_links_owner` ON `short_links` (`owner_id`)",
+			"CREATE INDEX `short_links_enabled` ON `short_links` (`enabled`)",
+			"CREATE INDEX `short_links_hits` ON `short_links` (`hits`)",
+			"CREATE INDEX `short_link_visits_link` ON `short_link_visits` (`short_link_id`, `created_at`)",
+			"CREATE INDEX `short_link_visits_created` ON `short_link_visits` (`created_at`)",
+			"CREATE INDEX `short_link_visits_slug` ON `short_link_visits` (`slug`)",
 		}
 	case dialect.Postgres:
 		stmts = []string{
