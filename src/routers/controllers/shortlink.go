@@ -38,13 +38,14 @@ func UserShortLinkPolicy(c *gin.Context) {
 	dep := dependency.FromContext(c)
 	s := shortlink.LoadSettings(c, dep)
 	c.JSON(200, serializer.Response{Data: struct {
-		Enabled     bool   `json:"enabled"`
-		AllowCustom bool   `json:"allow_custom"`
-		Symbols     string `json:"symbols"`
-		MinLength   int    `json:"min_length"`
-		MaxLength   int    `json:"max_length"`
-		RemarkMax   int    `json:"remark_max"`
-	}{s.Enabled, s.AllowCustom, s.SymbolSet(), shortlink.SlugMinLen, shortlink.SlugMaxLen, shortlink.RemarkMaxLen}})
+		Enabled       bool   `json:"enabled"`
+		AllowCustom   bool   `json:"allow_custom"`
+		Symbols       string `json:"symbols"`
+		MinLength     int    `json:"min_length"`
+		MaxLength     int    `json:"max_length"`
+		RemarkMax     int    `json:"remark_max"`
+		ForceDownload bool   `json:"force_download"`
+	}{s.Enabled, s.AllowCustom, s.SymbolSet(), shortlink.SlugMinLen, shortlink.SlugMaxLen, shortlink.RemarkMaxLen, s.ForceDownload}})
 }
 
 // UserCreateShortLink creates a short link for one of the current user's files.
@@ -520,7 +521,7 @@ func AdminShortLinkCreate(c *gin.Context) {
 		createdBy = admin.ID
 	}
 
-	forceDownload := false
+	forceDownload := settings.ForceDownload
 	if s.ForceDownload != nil {
 		forceDownload = *s.ForceDownload
 	}
@@ -924,7 +925,13 @@ func AdminShortLinkSaveSettings(c *gin.Context) {
 		updates[shortlink.SettingLength] = strconv.Itoa(clamp(*s.Length, 4, 16))
 	}
 	if s.Domain != nil {
-		updates[shortlink.SettingDomain] = strings.TrimRight(strings.TrimSpace(*s.Domain), "/")
+		domain := strings.TrimRight(strings.TrimSpace(*s.Domain), "/")
+		if domain != "" && !strings.HasPrefix(domain, "http://") && !strings.HasPrefix(domain, "https://") {
+			c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeParamErr,
+				"the short link domain must start with http:// or https://", nil)))
+			return
+		}
+		updates[shortlink.SettingDomain] = domain
 	}
 	if s.ForceDownload != nil {
 		updates[shortlink.SettingForceDownload] = boolString(*s.ForceDownload)

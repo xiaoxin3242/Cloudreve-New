@@ -77,6 +77,7 @@ export interface ShortLinkPolicy {
   min_length: number;
   max_length: number;
   remark_max: number;
+  force_download: boolean;
 }
 
 export interface ShortLinkKeyword {

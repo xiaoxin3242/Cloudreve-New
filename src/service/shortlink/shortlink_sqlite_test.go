@@ -336,6 +336,22 @@ func TestTruncateRunes(t *testing.T) {
 	}
 }
 
+func TestNormalizeDomain(t *testing.T) {
+	cases := map[string]string{
+		"":                       "",
+		"https://s.example.com/": "https://s.example.com",
+		"http://s.example.com":   "http://s.example.com",
+		"s.example.com":          "https://s.example.com",
+		"//s.example.com":        "https://s.example.com",
+		"  https://a.example/  ": "https://a.example",
+	}
+	for in, want := range cases {
+		if got := normalizeDomain(in); got != want {
+			t.Fatalf("normalizeDomain(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
 func TestCacheAndMaintenanceSQLite(t *testing.T) {
 	ctx := context.Background()
 	dep := newShortLinkTestDep(t)

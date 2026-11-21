@@ -72,7 +72,12 @@ const ShortLinkDialog = ({ open, uri, fileName, onClose }: ShortLinkDialogProps)
       setRemark("");
       load();
       dispatch(getShortLinkPolicy())
-        .then((res) => setPolicy(res ?? null))
+        .then((res) => {
+          setPolicy(res ?? null);
+          // Start the switch at the site default: sending an explicit false would
+          // silently override the configured default for every new link.
+          setForceDownload(res?.force_download ?? false);
+        })
         .catch(() => undefined);
     }
   }, [open, uri, load]);

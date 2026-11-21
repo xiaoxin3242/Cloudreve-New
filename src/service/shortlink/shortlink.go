@@ -190,7 +190,7 @@ func readSettings(ctx context.Context, dep dependency.Dep) Settings {
 		Enabled:       get(SettingEnabled, "1") == "1",
 		Prefix:        NormalizePrefix(get(SettingPrefix, defaultPrefix)),
 		AllowCustom:   get(SettingAllowCustom, "1") == "1",
-		Domain:        strings.TrimRight(strings.TrimSpace(get(SettingDomain, "")), "/"),
+		Domain:        normalizeDomain(get(SettingDomain, "")),
 		ForceDownload: get(SettingForceDownload, "0") == "1",
 		CollectVisits: get(SettingCollectVisits, "1") == "1",
 		ReservedWords: splitWords(get(SettingReservedWords, "")),
@@ -201,6 +201,20 @@ func readSettings(ctx context.Context, dep dependency.Dep) Settings {
 	s.UserRateLimit = atoi(SettingRateLimit, defaultUserRateLimit, 0, 1000)
 	s.IPRateLimit = atoi(SettingIPRateLimit, defaultIPRateLimit, 0, 100000)
 	return s
+}
+
+// normalizeDomain keeps the configured short link domain usable: an operator
+// that types "s.example.com" gets https, and a bare "//host" does not become a
+// protocol-relative URL.
+func normalizeDomain(raw string) string {
+	d := strings.TrimRight(strings.TrimSpace(raw), "/")
+	if d == "" {
+		return ""
+	}
+	if !strings.HasPrefix(d, "http://") && !strings.HasPrefix(d, "https://") {
+		d = "https://" + strings.TrimPrefix(d, "//")
+	}
+	return d
 }
 
 // NormalizePrefix lowers and trims the configured path segment.
