@@ -156,7 +156,9 @@ func List(ctx context.Context, dep dependency.Dep, f Filter, siteBase string) (*
 	// ready (bootstrap failed) they are skipped instead of failing the whole list.
 	ready := Ready()
 	collectVisits := settings.CollectVisits && ready
-	if ready && strings.TrimSpace(f.VisitRange) != "" {
+	// With the trail switched off every counter would be zero: the two extra
+	// queries per page would only confirm that.
+	if collectVisits && strings.TrimSpace(f.VisitRange) != "" {
 		if err := AttachVisitWindows(ctx, dep, items, f.VisitRange); err != nil {
 			// A missing statistics table (partial bootstrap) must not break the
 			// list: skip the counters and flag them as unavailable.

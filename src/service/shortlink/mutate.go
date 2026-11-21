@@ -523,7 +523,7 @@ func ExportList(ctx context.Context, dep dependency.Dep, f Filter, siteBase stri
 	f.VisitRange = ""
 
 	finish := func() ([]*Link, error) {
-		if visitRange != "" && len(out) > 0 {
+		if visitRange != "" && len(out) > 0 && LoadSettings(ctx, dep).CollectVisits {
 			if err := AttachVisitWindows(ctx, dep, out, visitRange); err != nil {
 				// Same degradation as the list: a missing statistics table must
 				// not turn the whole export into an error.
