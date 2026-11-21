@@ -479,6 +479,16 @@ func TestStatsWindowsAndBreakdown(t *testing.T) {
 		t.Fatalf("list window counters were not filled: %+v", item)
 	}
 
+	// The export must carry the same window counters even though it pages through
+	// the list without attaching them per page.
+	exported, err := ExportList(ctx, dep, Filter{CreatedBy: 6, VisitRange: "24h"}, siteBase, 10)
+	if err != nil {
+		t.Fatalf("export with visit window: %v", err)
+	}
+	if len(exported) != 1 || exported[0].VisitsWindow != 2 || exported[0].EstimatedTraffic != 2000 {
+		t.Fatalf("export window counters were not filled: %+v", exported)
+	}
+
 	if ClassifyDevice("Mozilla/5.0 (iPad; CPU OS 16_0 like Mac OS X) Mobile/15E148 Safari/604.1") != "tablet" {
 		t.Fatal("iPad must be classified as tablet")
 	}

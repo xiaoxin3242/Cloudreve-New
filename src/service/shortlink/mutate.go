@@ -514,11 +514,23 @@ func ExportList(ctx context.Context, dep dependency.Dep, f Filter, siteBase stri
 	}
 
 	out := make([]*Link, 0, 256)
+	visitRange := f.VisitRange
 	f.Page = 1
 	f.PageSize = maxPageSize
-	// The export keeps the lifetime counters only: attaching the window
-	// statistics to every page would multiply the query count for no gain.
+	// Attaching the window statistics inside the paging loop would multiply the
+	// query count by the number of pages, so it is done once over the collected
+	// rows instead. Without this the exported JSON would claim zero visits.
 	f.VisitRange = ""
+
+	finish := func() ([]*Link, error) {
+		if visitRange != "" && len(out) > 0 {
+			if err := AttachVisitWindows(ctx, dep, out, visitRange); err != nil {
+				return nil, err
+			}
+		}
+		return out, nil
+	}
+
 	for {
 		res, err := List(ctx, dep, f, siteBase)
 		if err != nil {
@@ -527,11 +539,11 @@ func ExportList(ctx context.Context, dep dependency.Dep, f Filter, siteBase stri
 		for _, item := range res.Items {
 			out = append(out, item)
 			if len(out) >= limit {
-				return out, nil
+				return finish()
 			}
 		}
 		if len(res.Items) == 0 || len(out) >= res.Total {
-			return out, nil
+			return finish()
 		}
 		f.Page++
 	}
