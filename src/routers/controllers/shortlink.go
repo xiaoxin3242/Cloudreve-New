@@ -1130,6 +1130,10 @@ func AdminShortLinkDeleteKeywords(c *gin.Context) {
 		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeParamErr, "invalid request", err)))
 		return
 	}
+	if len(s.Keywords) > maxBatchIDs {
+		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeParamErr, "too many keywords in one request", nil)))
+		return
+	}
 	affected, err := shortlink.DeleteKeywords(c, dep, s.Keywords)
 	if err != nil {
 		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeDBError, "failed to delete keywords", err)))

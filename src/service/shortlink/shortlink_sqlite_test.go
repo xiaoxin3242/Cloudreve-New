@@ -854,3 +854,38 @@ func TestExportListHonoursLimit(t *testing.T) {
 		t.Fatalf("expected every link in one read, got %d rows", len(all))
 	}
 }
+
+func TestListWithWindowSQLite(t *testing.T) {
+	ctx := context.Background()
+	dep := newShortLinkTestDep(t)
+	InvalidateSettings()
+	InvalidateSlugCache()
+	defer InvalidateSettings()
+	defer InvalidateSlugCache()
+
+	if err := EnsureSchema(ctx, dep, dep.Logger()); err != nil {
+		t.Fatalf("ensure schema: %v", err)
+	}
+
+	settings := Settings{Enabled: true, AllowCustom: true, Length: 8, CollectVisits: true, RetentionDays: 31}
+	if _, err := Create(ctx, dep, CreateInput{
+		DirectLinkID: 1,
+		FileID:       1,
+		FileName:     "file",
+		OwnerID:      1,
+		CreatedBy:    1,
+	}, settings, "https://example.com"); err != nil {
+		t.Fatalf("create: %v", err)
+	}
+
+	res, err := List(ctx, dep, Filter{VisitRange: "7d"}, "https://example.com")
+	if err != nil {
+		t.Fatalf("list with a window must not wait on the previous result set: %v", err)
+	}
+	if len(res.Items) != 1 {
+		t.Fatalf("expected one link, got %d", len(res.Items))
+	}
+	if !res.CollectVisits || res.Items[0].VisitsWindow != 0 {
+		t.Fatalf("unexpected window counters: %+v", res.Items[0])
+	}
+}

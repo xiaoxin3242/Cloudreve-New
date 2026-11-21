@@ -152,17 +152,25 @@ func List(ctx context.Context, dep dependency.Dep, f Filter, siteBase string) (*
 	if err := drv.Query(ctx, listQuery, listArgs, &rows); err != nil {
 		return nil, fmt.Errorf("failed to list short links: %w", err)
 	}
-	defer rows.Close()
 
 	settings := LoadSettings(ctx, dep)
 	items := make([]*Link, 0, pageSize)
 	for rows.Next() {
 		link, err := scanLink(rows, settings, siteBase, dep)
 		if err != nil {
+			rows.Close()
 			return nil, err
 		}
 		items = append(items, link)
 	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return nil, fmt.Errorf("failed to scan short links: %w", err)
+	}
+	// Release the result set before the statistics queries: with a single
+	// database connection (SQLite) they would otherwise wait on this one until
+	// the context expires.
+	rows.Close()
 
 	// Window counters depend on the module's own tables; when the schema is not
 	// ready (bootstrap failed) they are skipped instead of failing the whole list.
