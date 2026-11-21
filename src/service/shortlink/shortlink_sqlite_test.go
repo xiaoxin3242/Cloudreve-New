@@ -509,6 +509,37 @@ func TestStatsWindowsAndBreakdown(t *testing.T) {
 	}
 }
 
+func TestAttachVisitWindowsToleratesMissingFileTable(t *testing.T) {
+	ctx := context.Background()
+	dep := newShortLinkTestDep(t)
+	InvalidateSettings()
+	InvalidateSlugCache()
+	defer InvalidateSettings()
+	defer InvalidateSlugCache()
+
+	if err := EnsureSchema(ctx, dep, dep.Logger()); err != nil {
+		t.Fatalf("ensure schema: %v", err)
+	}
+
+	// Simulate an upstream schema that cannot be read: the list must still load,
+	// only the traffic estimate degrades to zero.
+	drv := dep.DBClient().Driver()
+	var res sql.Result
+	if err := drv.Exec(ctx, `DROP TABLE files`, []any{}, &res); err != nil {
+		t.Fatalf("drop files table: %v", err)
+	}
+
+	items := []*Link{{ID: 1, FileID: 5}, {ID: 2}}
+	if err := AttachVisitWindows(ctx, dep, items, "7d"); err != nil {
+		t.Fatalf("an unreadable file table must not fail the list: %v", err)
+	}
+	for _, item := range items {
+		if item.FileSize != 0 || item.EstimatedTraffic != 0 {
+			t.Fatalf("file sizes should degrade to zero: %+v", item)
+		}
+	}
+}
+
 func TestParseRange(t *testing.T) {
 	cases := map[string]time.Duration{
 		"24h": 24 * time.Hour,
