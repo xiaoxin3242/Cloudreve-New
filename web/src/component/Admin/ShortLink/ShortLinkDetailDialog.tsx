@@ -227,7 +227,13 @@ const ShortLinkDetailDialog = ({ link, open, onClose, onChanged }: ShortLinkDeta
           </Alert>
         )}
 
-        <Tabs value={tab} onChange={(_e, value) => setTab(value)} sx={{ mb: 2 }}>
+        <Tabs
+          value={tab}
+          onChange={(_e, value) => setTab(value)}
+          variant="scrollable"
+          scrollButtons="auto"
+          sx={{ mb: 2 }}
+        >
           <Tab label={t("shortlink.tabOverview")} />
           <Tab label={t("shortlink.tabVisits")} />
           <Tab label={t("shortlink.tabSettings")} />

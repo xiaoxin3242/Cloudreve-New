@@ -366,7 +366,7 @@ const ShortLinkList = () => {
                 <MenuItem value="invalid">{t("shortlink.statusInvalid")}</MenuItem>
               </Select>
             </FormControl>
-            <FormControl size="small" sx={{ minWidth: 150 }}>
+            <FormControl size="small" sx={{ minWidth: 140 }}>
               <InputLabel>{t("shortlink.visitRange")}</InputLabel>
               <Select
                 label={t("shortlink.visitRange")}

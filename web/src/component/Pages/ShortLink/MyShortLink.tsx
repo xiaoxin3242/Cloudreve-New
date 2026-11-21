@@ -342,10 +342,12 @@ const MyShortLink = () => {
                       </Stack>
                     </TableCell>
                     <TableCell>
-                      <Typography variant="body2">{link.visits_window ?? 0}</Typography>
-                      <Typography variant="caption" color="text.secondary">
-                        {t("shortlink.totalHits")} {link.hits}
-                      </Typography>
+                      <Stack direction="row" spacing={0.75} alignItems="baseline">
+                        <Typography variant="body2">{link.visits_window ?? 0}</Typography>
+                        <Typography variant="caption" color="text.secondary">
+                          {t("shortlink.totalHits")} {link.hits}
+                        </Typography>
+                      </Stack>
                     </TableCell>
                     {!isNarrow && (
                       <TableCell>

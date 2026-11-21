@@ -1,4 +1,4 @@
-import { Alert, Box, Stack, ToggleButton, ToggleButtonGroup, Typography } from "@mui/material";
+import { Alert, Box, Paper, Stack, ToggleButton, ToggleButtonGroup, Typography } from "@mui/material";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Cell, Legend, Pie, PieChart, ResponsiveContainer, Tooltip } from "recharts";
@@ -96,17 +96,17 @@ const ShortLinkStatsPanel = ({ linkId, admin, ns = "dashboard" }: ShortLinkStats
           <Box
             sx={{
               display: "grid",
-              gridTemplateColumns: { xs: "repeat(2, 1fr)", md: "repeat(3, 1fr)" },
-              gap: 1.5,
+              gridTemplateColumns: { xs: "1fr", sm: "repeat(3, 1fr)" },
+              gap: 2,
             }}
           >
-            <Box sx={{ p: 1.5, border: "1px solid", borderColor: "divider", borderRadius: 1 }}>
+            <Paper variant="outlined" sx={{ p: 2 }}>
               <Typography variant="caption" color="text.secondary">
                 {t("shortlink.visitsWindow", { range: t(RANGE_LABEL[range]) })}
               </Typography>
               <Typography variant="h6">{loading ? "…" : data.visits}</Typography>
-            </Box>
-            <Box sx={{ p: 1.5, border: "1px solid", borderColor: "divider", borderRadius: 1 }}>
+            </Paper>
+            <Paper variant="outlined" sx={{ p: 2 }}>
               <Typography variant="caption" color="text.secondary">
                 {t("shortlink.estimatedTraffic")}
               </Typography>
@@ -114,8 +114,8 @@ const ShortLinkStatsPanel = ({ linkId, admin, ns = "dashboard" }: ShortLinkStats
               <Typography variant="caption" color="text.secondary">
                 {data.estimate_from_hits ? t("shortlink.trafficFromHits") : t("shortlink.trafficHint")}
               </Typography>
-            </Box>
-            <Box sx={{ p: 1.5, border: "1px solid", borderColor: "divider", borderRadius: 1 }}>
+            </Paper>
+            <Paper variant="outlined" sx={{ p: 2 }}>
               <Typography variant="caption" color="text.secondary">
                 {t("shortlink.fileSize")}
               </Typography>
@@ -123,7 +123,7 @@ const ShortLinkStatsPanel = ({ linkId, admin, ns = "dashboard" }: ShortLinkStats
               <Typography variant="caption" color="text.secondary">
                 {t("shortlink.totalHits")}: {data.hits}
               </Typography>
-            </Box>
+            </Paper>
           </Box>
 
           {retentionWarning && (
@@ -144,7 +144,7 @@ const ShortLinkStatsPanel = ({ linkId, admin, ns = "dashboard" }: ShortLinkStats
                 ["browser", t("shortlink.browserStats"), browsers],
               ] as const
             ).map(([kind, title, items]) => (
-              <Box key={kind} sx={{ flex: 1, p: 1.5, border: "1px solid", borderColor: "divider", borderRadius: 1 }}>
+              <Paper key={kind} variant="outlined" sx={{ flex: 1, p: 2 }}>
                 <Typography variant="subtitle2" sx={{ mb: 1 }}>
                   {title}
                 </Typography>
@@ -173,7 +173,7 @@ const ShortLinkStatsPanel = ({ linkId, admin, ns = "dashboard" }: ShortLinkStats
                     </PieChart>
                   </ResponsiveContainer>
                 )}
-              </Box>
+              </Paper>
             ))}
           </Stack>
         </>
