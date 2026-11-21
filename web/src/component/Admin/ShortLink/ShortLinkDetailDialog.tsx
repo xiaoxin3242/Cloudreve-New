@@ -438,7 +438,7 @@ const ShortLinkDetailDialog = ({ link, open, onClose, onChanged, visitRange }: S
               <Button
                 size="small"
                 variant="contained"
-                disabled={!editing || busy || !slugRegex.test(slug.trim())}
+                disabled={!editing || busy || (slug.trim() !== link.slug && !slugRegex.test(slug.trim()))}
                 onClick={saveSlug}
               >
                 {t("shortlink.save")}

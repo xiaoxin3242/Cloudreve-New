@@ -215,7 +215,10 @@ const MyShortLink = () => {
   const slugValid = slugRegex.test(editing?.slug.trim() ?? "");
   // A slug that was valid when it was created must not block editing the other
   // fields (note, download mode, target) after the admin tightened the rules.
-  const slugBlocksSave = slugEditable && !slugValid;
+  // The server only validates the slug when it actually changes, so the check
+  // has to look at the edited value, not at the stored one.
+  const slugChanged = !!editing && editing.slug.trim() !== editing.link.slug;
+  const slugBlocksSave = slugEditable && slugChanged && !slugValid;
 
   return (
     <PageContainer>
