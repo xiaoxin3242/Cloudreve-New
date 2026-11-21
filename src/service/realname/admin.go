@@ -60,12 +60,11 @@ func AdminGetSettings(c *gin.Context) (*AdminSettings, error) {
 		resp.Values[SettingLogRetention] = "0"
 	}
 	// Surface the built-in defaults so the settings form is not blank before the
-	// first save.
+	// first save. The in-progress notice is intentionally left blank: an empty
+	// value means "use the built-in text", and the form shows that text as a
+	// placeholder so the admin can still empty the field on purpose.
 	if strings.TrimSpace(resp.Values[SettingSessionTTL]) == "" {
 		resp.Values[SettingSessionTTL] = "30"
-	}
-	if strings.TrimSpace(resp.Values[SettingInProgressHTML]) == "" {
-		resp.Values[SettingInProgressHTML] = DefaultInProgressHTML
 	}
 	return resp, nil
 }

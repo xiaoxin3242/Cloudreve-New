@@ -73,10 +73,27 @@ func (c *settingClient) Gets(ctx context.Context, names []string) (map[string]st
 
 func (c *settingClient) Set(ctx context.Context, settings map[string]string) error {
 	for k, v := range settings {
-		if err := c.client.Setting.Update().Where(setting.Name(k)).SetValue(v).Exec(ctx); err != nil {
-			return fmt.Errorf("failed to create setting %q: %w", k, err)
+		// Settings added by a later version (for example the real-name in-progress
+		// notice) may not exist in the table yet. A plain UPDATE then affects zero
+		// rows without returning an error, so the admin page reported "saved" while
+		// the value was silently dropped.
+		affected, err := c.client.Setting.Update().Where(setting.Name(k)).SetValue(v).Save(ctx)
+		if err != nil {
+			return fmt.Errorf("failed to update setting %q: %w", k, err)
+		}
+		if affected > 0 {
+			continue
 		}
 
+		if _, err := c.client.Setting.Create().SetName(k).SetValue(v).Save(ctx); err != nil {
+			if ent.IsConstraintError(err) {
+				// A concurrent save inserted the row first; update it instead.
+				if _, retryErr := c.client.Setting.Update().Where(setting.Name(k)).SetValue(v).Save(ctx); retryErr == nil {
+					continue
+				}
+			}
+			return fmt.Errorf("failed to create setting %q: %w", k, err)
+		}
 	}
 
 	return nil
