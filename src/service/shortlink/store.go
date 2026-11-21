@@ -70,6 +70,9 @@ type ListResult struct {
 	Total    int     `json:"total"`
 	Page     int     `json:"page"`
 	PageSize int     `json:"page_size"`
+	// CollectVisits tells the client whether the window counters above can be
+	// trusted: with the visit trail off they are always zero.
+	CollectVisits bool `json:"collect_visits"`
 }
 
 // StatsResult backs the cards at the top of the admin page.
@@ -152,7 +155,7 @@ func List(ctx context.Context, dep dependency.Dep, f Filter, siteBase string) (*
 		}
 	}
 
-	return &ListResult{Items: items, Total: total, Page: page, PageSize: pageSize}, nil
+	return &ListResult{Items: items, Total: total, Page: page, PageSize: pageSize, CollectVisits: settings.CollectVisits}, nil
 }
 
 // Get loads a single short link with the same enrichments as the list.

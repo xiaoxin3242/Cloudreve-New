@@ -40,6 +40,8 @@ export interface ShortLinkList {
   total: number;
   page: number;
   page_size: number;
+  /** False when the visit trail is disabled: the window counters are always 0. */
+  collect_visits?: boolean;
 }
 
 export interface ShortLinkTrendPoint {

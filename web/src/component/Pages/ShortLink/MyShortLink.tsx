@@ -83,6 +83,7 @@ const MyShortLink = () => {
   const [policy, setPolicy] = useState<ShortLinkPolicy | null>(null);
   const [visitRange, setVisitRange] = useState("7d");
   const [statsTarget, setStatsTarget] = useState<ShortLink | null>(null);
+  const [collectVisits, setCollectVisits] = useState(true);
 
   useEffect(() => {
     dispatch(getShortLinkPolicy())
@@ -107,6 +108,7 @@ const MyShortLink = () => {
         const count = res?.total ?? 0;
         setItems(list);
         setTotal(count);
+        setCollectVisits(res?.collect_visits ?? true);
         if (list.length === 0 && count > 0 && page > 1) {
           setPage(1);
         }
@@ -292,6 +294,12 @@ const MyShortLink = () => {
             </Button>
           </Stack>
         </Box>
+
+        {!collectVisits && (
+          <Alert severity="warning" sx={{ mb: 2 }}>
+            {t("shortlink.statsUnavailable")}
+          </Alert>
+        )}
 
         <TableContainer component={StyledTableContainerPaper} sx={{ mt: 2 }}>
           <Table size="small" stickyHeader sx={{ width: "100%", minWidth: isNarrow ? 620 : 900 }}>

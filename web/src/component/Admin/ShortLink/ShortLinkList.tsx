@@ -73,6 +73,7 @@ const ShortLinkList = () => {
 
   const [items, setItems] = useState<ShortLink[]>([]);
   const [stats, setStats] = useState<ShortLinkStats | null>(null);
+  const [collectVisits, setCollectVisits] = useState(true);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(20);
@@ -123,6 +124,7 @@ const ShortLinkList = () => {
         const count = resp?.total ?? 0;
         setItems(list);
         setTotal(count);
+        setCollectVisits(resp?.collect_visits ?? true);
         setSelected((prev) => prev.filter((id) => list.some((item) => item.id === id)));
         if (list.length === 0 && count > 0 && page > 1) {
           setPage(1);
@@ -487,6 +489,12 @@ const ShortLinkList = () => {
             </Stack>
           </Stack>
         </Box>
+
+        {!collectVisits && applied.visitRange !== "" && (
+          <Alert severity="warning" sx={{ mb: 2 }}>
+            {t("shortlink.statsUnavailable")}
+          </Alert>
+        )}
 
         <TableContainer component={StyledTableContainerPaper} sx={{ mt: 2 }}>
           <Table size="small" stickyHeader sx={{ width: "100%", minWidth: isNarrow ? 560 : 900 }}>
