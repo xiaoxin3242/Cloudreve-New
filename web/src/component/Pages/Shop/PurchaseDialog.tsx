@@ -14,8 +14,6 @@ import {
   Stack,
   TextField,
   Typography,
-  useMediaQuery,
-  useTheme,
 } from "@mui/material";
 import i18next from "i18next";
 import { QRCodeSVG } from "qrcode.react";
@@ -204,16 +202,14 @@ const PurchaseDialog = ({
       .finally(() => setPolling(false));
   }, [dispatch, finishPayment, t]);
 
-  const theme = useTheme();
-  // A phone cannot scan its own screen, so the dialog offers the app scheme or
-  // the cashier link instead of a QR code there.
-  const isMobile = useMediaQuery(theme.breakpoints.down("sm"));
+  // Both the QR code and the "open page" button are shown on every device: a
+  // phone can open the cashier page too, and a desktop can scan the code.
   const rawLink = payment?.payment_url || payment?.request?.url || "";
   // Only http(s) targets can be opened in a new window; weixin:// style QR
   // payloads are scan-only.
   const linkURL = /^https?:\/\//i.test(rawLink) ? rawLink : "";
   const qrValue = payment?.qr_code || payment?.payment_url || payment?.request?.url || "";
-  const mobileTarget = linkURL || qrValue;
+  const openTarget = linkURL || qrValue;
 
   const startPayment = useCallback(
     (selectedProvider?: string) => {
@@ -532,30 +528,24 @@ const PurchaseDialog = ({
             {error && <Alert severity="error">{error}</Alert>}
             {notice && <Alert severity="warning">{notice}</Alert>}
             <Typography variant="body2" color="text.secondary">
-              {isMobile ? t("application:vas.tapToPay") : t("application:vas.scanToPay")}
+              {t("application:vas.scanToPay")}
             </Typography>
-            {!isMobile && qrValue && (
+            {qrValue && (
               <Box sx={{ display: "flex", justifyContent: "center" }}>
                 <QRCodeSVG value={qrValue} size={200} />
               </Box>
             )}
-            {(linkURL || (isMobile && qrValue)) && (
+            {openTarget && (
               <Button
                 variant="outlined"
                 onClick={() => {
-                  const target = isMobile ? mobileTarget : linkURL;
-                  if (!target) return;
-                  if (isMobile) {
-                    window.location.href = target;
-                  } else {
-                    window.open(target, "_blank", "noopener,noreferrer");
-                  }
+                  window.open(openTarget, "_blank", "noopener,noreferrer");
                 }}
               >
                 {t("application:vas.openPaymentPage")}
               </Button>
             )}
-            {!linkURL && qrValue && !isMobile && (
+            {!linkURL && qrValue && (
               <Typography variant="caption" color="text.secondary" textAlign="center">
                 {t("application:vas.scanOnlyHint")}
               </Typography>

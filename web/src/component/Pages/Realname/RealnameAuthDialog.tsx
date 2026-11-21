@@ -1,4 +1,4 @@
-import { Alert, Box, Button, DialogContent, Stack, Typography, useMediaQuery, useTheme } from "@mui/material";
+import { Alert, Box, Button, DialogContent, Stack, Typography } from "@mui/material";
 import { QRCodeSVG } from "qrcode.react";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -19,15 +19,15 @@ export interface RealnameAuthDialogProps {
 const pollInterval = 3000;
 
 // RealnameAuthDialog keeps the user on the site: the provider page is offered
-// as a QR code for phones and as an explicit "open in new window" action, while
-// the status endpoint is polled in the background. Closing the dialog is safe —
-// the provider still notifies the server, and the page refreshes on next visit.
+// both as a scannable QR code and as an explicit "open in new window" action on
+// every device, while the status endpoint is polled in the background. Closing
+// the dialog is safe — the provider still notifies the server, and the page
+// refreshes on next visit.
 const RealnameAuthDialog = ({ open, url, onClose, onCompleted, ttlSeconds }: RealnameAuthDialogProps) => {
   const { t } = useTranslation();
   const dispatch = useAppDispatch();
-  const theme = useTheme();
-  // On a phone the user cannot scan their own screen; show the button only.
-  const isMobile = useMediaQuery(theme.breakpoints.down("sm"));
+  // Both the QR code and the "open page" button are shown on every device: a
+  // phone can open the verification page too, and a desktop can scan the code.
   const [error, setError] = useState("");
   const [waiting, setWaiting] = useState(false);
   const timer = useRef<ReturnType<typeof setInterval>>();
@@ -129,18 +129,14 @@ const RealnameAuthDialog = ({ open, url, onClose, onCompleted, ttlSeconds }: Rea
       <DialogContent>
         <Stack spacing={2} alignItems="center">
           <Typography variant="body2" color="text.secondary" textAlign="center">
-            {isMobile ? t("realname.tapToVerify") : t("realname.scanHint")}
+            {t("realname.scanHint")}
           </Typography>
-          {target && !isMobile && <QRCodeSVG value={target} size={196} />}
+          {target && <QRCodeSVG value={target} size={196} />}
           {target && (
             <Button
               variant="outlined"
               fullWidth
               onClick={() => {
-                if (isMobile) {
-                  window.location.href = target;
-                  return;
-                }
                 window.open(target, "_blank", "noopener,noreferrer");
               }}
             >
