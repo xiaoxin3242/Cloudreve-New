@@ -815,6 +815,17 @@ func resolveOwnedDirectLink(c *gin.Context, dep dependency.Dep, user *entUser, s
 	if decodeErr != nil {
 		return 0, "", serializer.NewError(serializer.CodeParamErr, "invalid direct link", decodeErr)
 	}
+	// The URI is user supplied and may name a file the caller can reach only
+	// through a public URL: run the same ownership check as the id branch, or
+	// anybody could attach a short link to somebody else's file.
+	dlCtx := context.WithValue(c, inventory.LoadDirectLinkFile{}, true)
+	dl, dlErr := dep.DirectLinkClient().GetByID(dlCtx, id)
+	if dlErr != nil || dl == nil || dl.Edges.File == nil {
+		return 0, "", serializer.NewError(serializer.CodeNotFound, "direct link not found", dlErr)
+	}
+	if !canAccessFile(user, dl.Edges.File.OwnerID) {
+		return 0, "", serializer.NewError(serializer.CodeNotFound, "direct link not found", nil)
+	}
 	return id, name, nil
 }
 
