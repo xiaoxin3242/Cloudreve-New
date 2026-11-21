@@ -610,7 +610,7 @@ const ShortLinkList = () => {
           <Typography variant="body2">{t("shortlink.deleteConfirm", { count: deleteTargets.length })}</Typography>
         </DialogContent>
         <DialogActions>
-          <Button onClick={() => setDeleteTargets([])}>{t("common.cancel")}</Button>
+          <Button onClick={() => setDeleteTargets([])}>{t("shortlink.cancel")}</Button>
           <Button color="error" variant="contained" onClick={confirmDelete}>
             {t("shortlink.delete")}
           </Button>
