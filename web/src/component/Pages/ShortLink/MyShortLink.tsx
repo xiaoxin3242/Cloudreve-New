@@ -11,7 +11,6 @@ import {
   FormControlLabel,
   InputLabel,
   MenuItem,
-  Paper,
   Select,
   Stack,
   Switch,
@@ -227,7 +226,7 @@ const MyShortLink = () => {
           </Alert>
         )}
 
-        <Paper variant="outlined" sx={{ p: 2, mb: 2 }}>
+        <Box sx={{ mb: 2 }}>
           <Stack
             direction={isNarrow ? "column" : "row"}
             spacing={1.5}
@@ -292,7 +291,7 @@ const MyShortLink = () => {
               {t("shortlink.apply")}
             </Button>
           </Stack>
-        </Paper>
+        </Box>
 
         <TableContainer component={StyledTableContainerPaper}>
           <Table size="small" stickyHeader sx={{ width: "100%", minWidth: isNarrow ? 620 : 900 }}>
