@@ -20,6 +20,7 @@ import DraggableDialog from "../../../Dialogs/DraggableDialog.tsx";
 import AppsList from "../../../Icons/AppsList.tsx";
 import SlideText from "../../../Icons/SlideText.tsx";
 import DirectLinkItem from "./DirectLinkItem.tsx";
+import ShortLinkDialog from "./ShortLinkDialog.tsx";
 
 type ViewMode = "list" | "text";
 
@@ -33,6 +34,7 @@ const DirectLinks = () => {
   const [showFileName, setShowFileName] = useState(false);
   const [forceDownload, setForceDownload] = useState(false);
   const [copiedAll, setCopiedAll] = useState(false);
+  const [shortLinkTarget, setShortLinkTarget] = useState<{ uri: string; name: string } | null>(null);
 
   const open = useAppSelector((state) => state.globalState.directLinkDialogOpen);
   const targets = useAppSelector((state) => state.globalState.directLinkRes);
@@ -77,88 +79,99 @@ const DirectLinks = () => {
   }, []);
 
   return (
-    <DraggableDialog
-      title={t("application:modals.getSourceLinkTitle")}
-      showActions
-      hideOk
-      secondaryAction={
-        <Stack direction={isMobile ? "column" : "row"} spacing={1}>
-          <FormControlLabel
-            sx={{ ml: 0 }}
-            slotProps={{
-              typography: { variant: "body2", pl: 1, color: "text.secondary" },
-            }}
-            control={
-              <StyledCheckbox
-                onChange={() => setShowFileName(!showFileName)}
-                disableRipple
-                checked={showFileName}
-                size="small"
-              />
-            }
-            label={t("application:modals.showFileName")}
-          />
-          <FormControlLabel
-            sx={{ ml: 0 }}
-            slotProps={{
-              typography: { variant: "body2", pl: 1, color: "text.secondary" },
-            }}
-            control={
-              <StyledCheckbox
-                onChange={() => setForceDownload(!forceDownload)}
-                disableRipple
-                checked={forceDownload}
-                size="small"
-              />
-            }
-            label={t("application:modals.forceDownload")}
-          />
-        </Stack>
-      }
-      dialogProps={{
-        open: open ?? false,
-        onClose: onClose,
-        fullWidth: true,
-        maxWidth: "sm",
-      }}
-    >
-      <DialogContent sx={{ pt: 0, pb: 0 }}>
-        {(targets?.length ?? 0) > 1 && (
-          <ToggleButtonGroup value={viewMode} exclusive onChange={handleViewModeChange} sx={{ mb: 1 }} size="small">
-            <ToggleButton value="list">
-              <AppsList fontSize="small" sx={{ mr: 0.5 }} />
-              <Typography variant="caption">{t("application:fileManager.listView")}</Typography>
-            </ToggleButton>
-            <ToggleButton value="text">
-              <SlideText fontSize="small" sx={{ mr: 0.5 }} />
-              <Typography variant="caption">{t("application:modals.textView")}</Typography>
-            </ToggleButton>
-          </ToggleButtonGroup>
-        )}
+    <>
+      <DraggableDialog
+        title={t("application:modals.getSourceLinkTitle")}
+        showActions
+        hideOk
+        secondaryAction={
+          <Stack direction={isMobile ? "column" : "row"} spacing={1}>
+            <FormControlLabel
+              sx={{ ml: 0 }}
+              slotProps={{
+                typography: { variant: "body2", pl: 1, color: "text.secondary" },
+              }}
+              control={
+                <StyledCheckbox
+                  onChange={() => setShowFileName(!showFileName)}
+                  disableRipple
+                  checked={showFileName}
+                  size="small"
+                />
+              }
+              label={t("application:modals.showFileName")}
+            />
+            <FormControlLabel
+              sx={{ ml: 0 }}
+              slotProps={{
+                typography: { variant: "body2", pl: 1, color: "text.secondary" },
+              }}
+              control={
+                <StyledCheckbox
+                  onChange={() => setForceDownload(!forceDownload)}
+                  disableRipple
+                  checked={forceDownload}
+                  size="small"
+                />
+              }
+              label={t("application:modals.forceDownload")}
+            />
+          </Stack>
+        }
+        dialogProps={{
+          open: open ?? false,
+          onClose: onClose,
+          fullWidth: true,
+          maxWidth: "sm",
+        }}
+      >
+        <DialogContent sx={{ pt: 0, pb: 0 }}>
+          {(targets?.length ?? 0) > 1 && (
+            <ToggleButtonGroup value={viewMode} exclusive onChange={handleViewModeChange} sx={{ mb: 1 }} size="small">
+              <ToggleButton value="list">
+                <AppsList fontSize="small" sx={{ mr: 0.5 }} />
+                <Typography variant="caption">{t("application:fileManager.listView")}</Typography>
+              </ToggleButton>
+              <ToggleButton value="text">
+                <SlideText fontSize="small" sx={{ mr: 0.5 }} />
+                <Typography variant="caption">{t("application:modals.textView")}</Typography>
+              </ToggleButton>
+            </ToggleButtonGroup>
+          )}
 
-        {viewMode === "list" ? (
-          <DirectLinkList
-            targets={targets}
-            showFileName={showFileName}
-            getDisplayLink={getDisplayLink}
-            getDisplayName={getDisplayName}
-            relativePathPlaceholder={relativePathPlaceholder}
-          />
-        ) : (
-          <NoLabelFilledTextField
-            autoFocus
-            fullSize
-            multiline
-            value={textContents}
-            variant="outlined"
-            fullWidth
-            slotProps={{
-              htmlInput: { readOnly: true },
-            }}
-          />
-        )}
-      </DialogContent>
-    </DraggableDialog>
+          {viewMode === "list" ? (
+            <DirectLinkList
+              targets={targets}
+              showFileName={showFileName}
+              getDisplayLink={getDisplayLink}
+              getDisplayName={getDisplayName}
+              relativePathPlaceholder={relativePathPlaceholder}
+              onShortLink={(target) =>
+                setShortLinkTarget({ uri: target.file_url, name: getDisplayName(target.file_url) })
+              }
+            />
+          ) : (
+            <NoLabelFilledTextField
+              autoFocus
+              fullSize
+              multiline
+              value={textContents}
+              variant="outlined"
+              fullWidth
+              slotProps={{
+                htmlInput: { readOnly: true },
+              }}
+            />
+          )}
+        </DialogContent>
+      </DraggableDialog>
+      <ShortLinkDialog
+        open={Boolean(shortLinkTarget)}
+        uri={shortLinkTarget?.uri}
+        fileName={shortLinkTarget?.name}
+        onClose={() => setShortLinkTarget(null)}
+      />
+    </>
   );
 };
 
@@ -168,6 +181,7 @@ interface DirectLinkListProps {
   getDisplayLink: (link: string) => string;
   getDisplayName: (fileUrl: string) => string;
   relativePathPlaceholder: string;
+  onShortLink?: (target: DirectLink) => void;
 }
 
 const DirectLinkList = ({
@@ -176,6 +190,7 @@ const DirectLinkList = ({
   getDisplayLink,
   getDisplayName,
   relativePathPlaceholder,
+  onShortLink,
 }: DirectLinkListProps) => {
   return (
     <Box sx={{ maxHeight: 400, overflow: "auto" }}>
@@ -189,6 +204,7 @@ const DirectLinkList = ({
             displayLink={getDisplayLink(target.link)}
             displayName={getDisplayName(target.file_url)}
             relativePathPlaceholder={relativePathPlaceholder}
+            onShortLink={onShortLink ? () => onShortLink(target) : undefined}
           />
         ))}
       </Stack>

@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import { DirectLink, FileType } from "../../../../api/explorer.ts";
 import { copyToClipboard } from "../../../../util/index.ts";
 import CopyOutlined from "../../../Icons/CopyOutlined.tsx";
+import BranchForkLink from "../../../Icons/BranchForkLink.tsx";
 import FileIcon from "../../Explorer/FileIcon.tsx";
 
 interface DirectLinkItemProps {
@@ -13,10 +14,11 @@ interface DirectLinkItemProps {
   displayName?: string;
   showDisplayName: boolean;
   relativePathPlaceholder: string;
+  onShortLink?: (target: DirectLink) => void;
 }
 
 const DirectLinkItem = memo(
-  ({ target, index, displayLink, displayName, showDisplayName, relativePathPlaceholder }: DirectLinkItemProps) => {
+  ({ target, displayLink, displayName, showDisplayName, onShortLink }: DirectLinkItemProps) => {
     const { t } = useTranslation();
     const handleCopy = useCallback(() => {
       copyToClipboard(displayLink);
@@ -66,6 +68,13 @@ const DirectLinkItem = memo(
             {displayLink}
           </Typography>
         </Box>
+        {onShortLink && (
+          <Tooltip title={t("application:fileManager.shortLink")}>
+            <IconButton size="small" onClick={() => onShortLink(target)} sx={{ flexShrink: 0 }}>
+              <BranchForkLink fontSize="small" />
+            </IconButton>
+          </Tooltip>
+        )}
         <Tooltip title={t("application:fileManager.copy")}>
           <IconButton size="small" onClick={handleCopy} sx={{ flexShrink: 0 }}>
             <CopyOutlined fontSize="small" />

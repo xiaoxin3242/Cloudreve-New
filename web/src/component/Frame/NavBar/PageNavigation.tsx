@@ -20,6 +20,7 @@ import CubeTree from "../../Icons/CubeTree.tsx";
 import CubeTreeFilled from "../../Icons/CubeTreeFilled.tsx";
 import DataHistogram from "../../Icons/DataHistogram.tsx";
 import DataHistogramFilled from "../../Icons/DataHistogramFilled.tsx";
+import BranchForkLink from "../../Icons/BranchForkLink.tsx";
 import Folder from "../../Icons/Folder.tsx";
 import FolderOutlined from "../../Icons/FolderOutlined.tsx";
 import HomeOutlined from "../../Icons/HomeOutlined.tsx";
@@ -188,6 +189,11 @@ AdminNavigationItems = [
     label: "dashboard:nav.diagnostics",
     icon: [DataHistogramFilled, DataHistogram],
     path: "/admin/diagnostics",
+  },
+  {
+    label: "dashboard:nav.shortlink",
+    icon: [BranchForkLink, BranchForkLink],
+    path: "/admin/shortlink",
   },
   {
     label: "dashboard:nav.files",

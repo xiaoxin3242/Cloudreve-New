@@ -1,0 +1,368 @@
+package shortlink
+
+import (
+	"context"
+	"database/sql"
+	"fmt"
+	"net/url"
+	"strings"
+	"time"
+
+	entsql "entgo.io/ent/dialect/sql"
+	"github.com/cloudreve/Cloudreve/v4/application/dependency"
+	"github.com/cloudreve/Cloudreve/v4/pkg/hashid"
+)
+
+// Link is one short link as returned to the admin page and to the direct link
+// dialog.
+type Link struct {
+	ID            int        `json:"id"`
+	Slug          string     `json:"slug"`
+	URL           string     `json:"url"`
+	DirectLinkID  int        `json:"direct_link_id"`
+	DirectLinkURL string     `json:"direct_link_url"`
+	FileID        int        `json:"file_id"`
+	FileName      string     `json:"file_name"`
+	FileNameLive  string     `json:"file_name_live"`
+	OwnerID       int        `json:"owner_id"`
+	OwnerNick     string     `json:"owner_nick"`
+	OwnerEmail    string     `json:"owner_email"`
+	CreatedBy     int        `json:"created_by"`
+	ForceDownload bool       `json:"force_download"`
+	Enabled       bool       `json:"enabled"`
+	Invalidated   bool       `json:"invalidated"`
+	Hits          int64      `json:"hits"`
+	LastAccessAt  *time.Time `json:"last_access_at,omitempty"`
+	LastIP        string     `json:"last_ip,omitempty"`
+	LastUserAgent string     `json:"last_user_agent,omitempty"`
+	LastReferer   string     `json:"last_referer,omitempty"`
+	CreatedAt     time.Time  `json:"created_at"`
+	UpdatedAt     time.Time  `json:"updated_at"`
+}
+
+// Filter narrows the short link list.
+type Filter struct {
+	Keyword        string
+	Status         string // enabled | disabled | invalid | ""
+	OwnerID        int
+	FileID         int
+	DirectLinkID   int
+	Since          *time.Time
+	Until          *time.Time
+	OrderBy        string
+	OrderDirection string
+	Page           int
+	PageSize       int
+}
+
+// ListResult is the paginated short link payload.
+type ListResult struct {
+	Items    []*Link `json:"items"`
+	Total    int     `json:"total"`
+	Page     int     `json:"page"`
+	PageSize int     `json:"page_size"`
+}
+
+// StatsResult backs the cards at the top of the admin page.
+type StatsResult struct {
+	Total       int          `json:"total"`
+	Enabled     int          `json:"enabled"`
+	Disabled    int          `json:"disabled"`
+	Invalidated int          `json:"invalidated"`
+	TotalHits   int64        `json:"total_hits"`
+	TodayHits   int          `json:"today_hits"`
+	Top         []*Link      `json:"top"`
+	Trend       []TrendPoint `json:"trend"`
+}
+
+// TrendPoint is one day of the seven-day visit chart.
+type TrendPoint struct {
+	Date  string `json:"date"`
+	Count int    `json:"count"`
+}
+
+const (
+	defaultPageSize = 20
+	maxPageSize     = 100
+)
+
+const linkColumns = `s.id, s.slug, s.direct_link_id, s.file_id, s.file_name, s.owner_id, s.created_by,
+s.force_download, s.enabled, s.invalidated, s.hits, s.last_access_at, s.last_ip,
+s.last_user_agent, s.last_referer, s.created_at, s.updated_at,
+COALESCE(d.name, ''), COALESCE(u.nick, ''), COALESCE(u.email, '')`
+
+const linkFrom = ` FROM short_links s
+LEFT JOIN direct_links d ON d.id = s.direct_link_id
+LEFT JOIN users u ON u.id = s.owner_id`
+
+// List returns one page of short links, newest/most visited first by default.
+func List(ctx context.Context, dep dependency.Dep, f Filter, siteBase string) (*ListResult, error) {
+	drv := dep.DBClient().Driver()
+	if drv == nil {
+		return nil, fmt.Errorf("database driver is unavailable")
+	}
+
+	page, pageSize := normalizePage(f.Page, f.PageSize)
+	where, args := buildWhere(f)
+
+	var rows entsql.Rows
+	countQuery := rebind(drv.Dialect(), `SELECT COUNT(*)`+linkFrom+where)
+	if err := drv.Query(ctx, countQuery, args, &rows); err != nil {
+		return nil, fmt.Errorf("failed to count short links: %w", err)
+	}
+	total := 0
+	if rows.Next() {
+		if err := rows.Scan(&total); err != nil {
+			rows.Close()
+			return nil, fmt.Errorf("failed to scan short link count: %w", err)
+		}
+	}
+	rows.Close()
+
+	order := buildOrder(f)
+	listQuery := rebind(drv.Dialect(), `SELECT `+linkColumns+linkFrom+where+order+` LIMIT ? OFFSET ?`)
+	listArgs := append(append([]any{}, args...), pageSize, (page-1)*pageSize)
+	if err := drv.Query(ctx, listQuery, listArgs, &rows); err != nil {
+		return nil, fmt.Errorf("failed to list short links: %w", err)
+	}
+	defer rows.Close()
+
+	settings := LoadSettings(ctx, dep)
+	items := make([]*Link, 0, pageSize)
+	for rows.Next() {
+		link, err := scanLink(rows, settings, siteBase, dep)
+		if err != nil {
+			return nil, err
+		}
+		items = append(items, link)
+	}
+
+	return &ListResult{Items: items, Total: total, Page: page, PageSize: pageSize}, nil
+}
+
+// Get loads a single short link with the same enrichments as the list.
+func Get(ctx context.Context, dep dependency.Dep, id int, siteBase string) (*Link, error) {
+	drv := dep.DBClient().Driver()
+	if drv == nil {
+		return nil, fmt.Errorf("database driver is unavailable")
+	}
+
+	query := rebind(drv.Dialect(), `SELECT `+linkColumns+linkFrom+` WHERE s.id = ? LIMIT 1`)
+	var rows entsql.Rows
+	if err := drv.Query(ctx, query, []any{id}, &rows); err != nil {
+		return nil, fmt.Errorf("failed to get short link: %w", err)
+	}
+	defer rows.Close()
+
+	if !rows.Next() {
+		return nil, nil
+	}
+	return scanLink(rows, LoadSettings(ctx, dep), siteBase, dep)
+}
+
+// Stats aggregates the numbers shown at the top of the admin page.
+func Stats(ctx context.Context, dep dependency.Dep, siteBase string) (*StatsResult, error) {
+	drv := dep.DBClient().Driver()
+	if drv == nil {
+		return nil, fmt.Errorf("database driver is unavailable")
+	}
+
+	res := &StatsResult{Top: []*Link{}, Trend: []TrendPoint{}}
+	var rows entsql.Rows
+	query := rebind(drv.Dialect(), `SELECT
+COUNT(*),
+COALESCE(SUM(CASE WHEN enabled = 1 AND invalidated = 0 THEN 1 ELSE 0 END), 0),
+COALESCE(SUM(CASE WHEN enabled = 0 AND invalidated = 0 THEN 1 ELSE 0 END), 0),
+COALESCE(SUM(CASE WHEN invalidated = 1 THEN 1 ELSE 0 END), 0),
+COALESCE(SUM(hits), 0)
+FROM short_links`)
+	if err := drv.Query(ctx, query, []any{}, &rows); err != nil {
+		return nil, fmt.Errorf("failed to aggregate short links: %w", err)
+	}
+	if rows.Next() {
+		var enabled, disabled, invalidated int
+		var hits int64
+		if err := rows.Scan(&res.Total, &enabled, &disabled, &invalidated, &hits); err != nil {
+			rows.Close()
+			return nil, fmt.Errorf("failed to scan short link stats: %w", err)
+		}
+		res.Enabled, res.Disabled, res.Invalidated, res.TotalHits = enabled, disabled, invalidated, hits
+	}
+	rows.Close()
+
+	topQuery := rebind(drv.Dialect(), `SELECT `+linkColumns+linkFrom+` ORDER BY s.hits DESC, s.created_at DESC LIMIT 10`)
+	settings := LoadSettings(ctx, dep)
+	if err := drv.Query(ctx, topQuery, []any{}, &rows); err != nil {
+		return nil, fmt.Errorf("failed to list top short links: %w", err)
+	}
+	for rows.Next() {
+		link, err := scanLink(rows, settings, siteBase, dep)
+		if err != nil {
+			rows.Close()
+			return nil, err
+		}
+		res.Top = append(res.Top, link)
+	}
+	rows.Close()
+
+	if settings.CollectVisits {
+		trend, today, err := visitTrend(ctx, dep)
+		if err == nil {
+			res.Trend, res.TodayHits = trend, today
+		}
+	}
+	return res, nil
+}
+
+func scanLink(rows entsql.Rows, settings Settings, siteBase string, dep dependency.Dep) (*Link, error) {
+	link := &Link{}
+	var forceDownload, enabled, invalidated int
+	var lastAccess sql.NullTime
+
+	if err := rows.Scan(&link.ID, &link.Slug, &link.DirectLinkID, &link.FileID, &link.FileName,
+		&link.OwnerID, &link.CreatedBy, &forceDownload, &enabled, &invalidated, &link.Hits,
+		&lastAccess, &link.LastIP, &link.LastUserAgent, &link.LastReferer, &link.CreatedAt, &link.UpdatedAt,
+		&link.FileNameLive, &link.OwnerNick, &link.OwnerEmail); err != nil {
+		return nil, fmt.Errorf("failed to scan short link row: %w", err)
+	}
+
+	link.ForceDownload = forceDownload == 1
+	link.Enabled = enabled == 1
+	link.Invalidated = invalidated == 1
+	if lastAccess.Valid {
+		t := lastAccess.Time
+		link.LastAccessAt = &t
+	}
+
+	link.URL = buildURL(settings, siteBase, link.Slug)
+	name := link.FileNameLive
+	if name == "" {
+		name = link.FileName
+	}
+	if link.DirectLinkID > 0 && name != "" {
+		hashID := hashid.EncodeSourceLinkID(dep.HashIDEncoder(), link.DirectLinkID)
+		link.DirectLinkURL = strings.TrimRight(siteBase, "/") + "/f/" + hashID + "/" + url.PathEscape(name)
+		if link.ForceDownload {
+			link.DirectLinkURL = strings.Replace(link.DirectLinkURL, "/f/", "/f/d/", 1)
+		}
+	}
+	return link, nil
+}
+
+func normalizePage(page, pageSize int) (int, int) {
+	if page < 1 {
+		page = 1
+	}
+	if pageSize < 1 {
+		pageSize = defaultPageSize
+	}
+	if pageSize > maxPageSize {
+		pageSize = maxPageSize
+	}
+	return page, pageSize
+}
+
+func buildWhere(f Filter) (string, []any) {
+	cond := []string{"1 = 1"}
+	args := []any{}
+
+	if kw := strings.TrimSpace(f.Keyword); kw != "" {
+		if len(kw) > 200 {
+			kw = kw[:200]
+		}
+		like := "%" + kw + "%"
+		cond = append(cond, "(s.slug LIKE ? OR s.file_name LIKE ? OR d.name LIKE ?)")
+		args = append(args, like, like, like)
+	}
+	switch f.Status {
+	case "invalid":
+		cond = append(cond, "s.invalidated = 1")
+	case "disabled":
+		cond = append(cond, "s.enabled = 0 AND s.invalidated = 0")
+	case "enabled":
+		cond = append(cond, "s.enabled = 1 AND s.invalidated = 0")
+	}
+	if f.OwnerID > 0 {
+		cond = append(cond, "s.owner_id = ?")
+		args = append(args, f.OwnerID)
+	}
+	if f.FileID > 0 {
+		cond = append(cond, "s.file_id = ?")
+		args = append(args, f.FileID)
+	}
+	if f.DirectLinkID > 0 {
+		cond = append(cond, "s.direct_link_id = ?")
+		args = append(args, f.DirectLinkID)
+	}
+	if f.Since != nil {
+		cond = append(cond, "s.created_at >= ?")
+		args = append(args, *f.Since)
+	}
+	if f.Until != nil {
+		cond = append(cond, "s.created_at <= ?")
+		args = append(args, *f.Until)
+	}
+	return " WHERE " + strings.Join(cond, " AND "), args
+}
+
+func buildOrder(f Filter) string {
+	direction := "DESC"
+	if strings.EqualFold(f.OrderDirection, "asc") {
+		direction = "ASC"
+	}
+	switch f.OrderBy {
+	case "created_at":
+		return " ORDER BY s.created_at " + direction
+	case "last_access_at":
+		return " ORDER BY s.last_access_at " + direction
+	case "slug":
+		return " ORDER BY s.slug " + direction
+	case "file_name":
+		return " ORDER BY s.file_name " + direction
+	default:
+		return " ORDER BY s.hits " + direction + ", s.created_at " + direction
+	}
+}
+
+// visitTrend aggregates the visits of the last seven days in Go: the date
+// functions differ between MySQL, SQLite and PostgreSQL, and the row count is
+// bounded by the retention window.
+func visitTrend(ctx context.Context, dep dependency.Dep) ([]TrendPoint, int, error) {
+	drv := dep.DBClient().Driver()
+	if drv == nil {
+		return nil, 0, fmt.Errorf("database driver is unavailable")
+	}
+
+	now := time.Now()
+	start := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location()).AddDate(0, 0, -6)
+	query := rebind(drv.Dialect(), `SELECT created_at FROM short_link_visits WHERE created_at >= ? LIMIT 100000`)
+
+	var rows entsql.Rows
+	if err := drv.Query(ctx, query, []any{start}, &rows); err != nil {
+		return nil, 0, fmt.Errorf("failed to query visit trend: %w", err)
+	}
+	defer rows.Close()
+
+	buckets := map[string]int{}
+	for rows.Next() {
+		var at time.Time
+		if err := rows.Scan(&at); err != nil {
+			return nil, 0, fmt.Errorf("failed to scan visit time: %w", err)
+		}
+		buckets[at.Format("2006-01-02")]++
+	}
+
+	points := make([]TrendPoint, 0, 7)
+	today := 0
+	todayKey := now.Format("2006-01-02")
+	for i := 0; i < 7; i++ {
+		day := start.AddDate(0, 0, i)
+		key := day.Format("2006-01-02")
+		count := buckets[key]
+		points = append(points, TrendPoint{Date: key, Count: count})
+		if key == todayKey {
+			today = count
+		}
+	}
+	return points, today, nil
+}

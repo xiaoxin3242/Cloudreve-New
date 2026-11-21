@@ -1,0 +1,795 @@
+package controllers
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/url"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/cloudreve/Cloudreve/v4/application/dependency"
+	"github.com/cloudreve/Cloudreve/v4/ent"
+	"github.com/cloudreve/Cloudreve/v4/inventory"
+	"github.com/cloudreve/Cloudreve/v4/inventory/types"
+	"github.com/cloudreve/Cloudreve/v4/pkg/hashid"
+	"github.com/cloudreve/Cloudreve/v4/pkg/serializer"
+	"github.com/cloudreve/Cloudreve/v4/service/explorer"
+	"github.com/cloudreve/Cloudreve/v4/service/shortlink"
+	"github.com/gin-gonic/gin"
+)
+
+const maxBatchIDs = 200
+
+type shortLinkCreateService struct {
+	Uri           string `json:"uri"`
+	DirectLinkID  string `json:"direct_link_id"`
+	Slug          string `json:"slug"`
+	ForceDownload bool   `json:"force_download"`
+}
+
+// UserCreateShortLink creates a short link for one of the current user's files.
+func UserCreateShortLink(c *gin.Context) {
+	dep := dependency.FromContext(c)
+	user := inventory.UserFromContext(c)
+	if user == nil {
+		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeNotFound, "user not found", nil)))
+		return
+	}
+
+	var s shortLinkCreateService
+	if err := c.ShouldBindJSON(&s); err != nil {
+		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeParamErr, "invalid request", err)))
+		return
+	}
+
+	settings := shortlink.LoadSettings(c, dep)
+	if !settings.Enabled {
+		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeGroupNotAllowed, "short link is disabled", nil)))
+		return
+	}
+	if !shortlink.AllowUserRequest(user.ID, settings.UserRateLimit) {
+		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeParamErr, "too many requests, please retry later", nil)))
+		return
+	}
+
+	siteBase := dep.SettingProvider().SiteURL(c).String()
+	directLinkID, fileName, err := resolveOwnedDirectLink(c, dep, user, s)
+	if err != nil {
+		c.JSON(200, serializer.Err(c, err))
+		return
+	}
+
+	forceDownload := s.ForceDownload || settings.ForceDownload
+	if existing, _ := shortlink.FindExisting(c, dep, directLinkID, user.ID, forceDownload, siteBase); existing != nil {
+		c.JSON(200, serializer.Response{Data: existing})
+		return
+	}
+
+	fileID, ownerID := directLinkMeta(c, dep, directLinkID)
+	if ownerID == 0 {
+		ownerID = user.ID
+	}
+
+	link, err := shortlink.Create(c, dep, shortlink.CreateInput{
+		Slug:          s.Slug,
+		DirectLinkID:  directLinkID,
+		FileID:        fileID,
+		FileName:      fileName,
+		OwnerID:       ownerID,
+		CreatedBy:     user.ID,
+		ForceDownload: forceDownload,
+	}, settings, siteBase)
+	if err != nil {
+		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeParamErr, err.Error(), err)))
+		return
+	}
+	c.JSON(200, serializer.Response{Data: link})
+}
+
+// UserListShortLinks returns the current user's short links for one file.
+func UserListShortLinks(c *gin.Context) {
+	dep := dependency.FromContext(c)
+	user := inventory.UserFromContext(c)
+	if user == nil {
+		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeNotFound, "user not found", nil)))
+		return
+	}
+
+	uri := strings.TrimSpace(c.Query("uri"))
+	if uri == "" {
+		c.JSON(200, serializer.Response{Data: []*shortlink.Link{}})
+		return
+	}
+
+	siteBase := dep.SettingProvider().SiteURL(c).String()
+	directLinkID, _, err := resolveOwnedDirectLink(c, dep, user, shortLinkCreateService{Uri: uri})
+	if err != nil {
+		// No direct link exists yet: the file simply has no short links.
+		c.JSON(200, serializer.Response{Data: []*shortlink.Link{}})
+		return
+	}
+
+	items, err := shortlink.FindByDirectLink(c, dep, directLinkID, siteBase)
+	if err != nil {
+		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeDBError, "failed to list short links", err)))
+		return
+	}
+	c.JSON(200, serializer.Response{Data: items})
+}
+
+// UserDeleteShortLink removes a short link created by the current user.
+func UserDeleteShortLink(c *gin.Context) {
+	dep := dependency.FromContext(c)
+	user := inventory.UserFromContext(c)
+	if user == nil {
+		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeNotFound, "user not found", nil)))
+		return
+	}
+
+	id, err := strconv.Atoi(c.Param("id"))
+	if err != nil {
+		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeParamErr, "invalid id", err)))
+		return
+	}
+	link, err := shortlink.Get(c, dep, id, "")
+	if err != nil {
+		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeDBError, "failed to read short link", err)))
+		return
+	}
+	if link == nil {
+		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeNotFound, "short link not found", nil)))
+		return
+	}
+	if link.CreatedBy != user.ID && link.OwnerID != user.ID {
+		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeNotFound, "short link not found", nil)))
+		return
+	}
+	if _, err := shortlink.Delete(c, dep, []int{id}); err != nil {
+		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeDBError, "failed to delete short link", err)))
+		return
+	}
+	c.JSON(200, serializer.Response{Data: nil})
+}
+
+// AdminShortLinkList returns the paginated management list.
+func AdminShortLinkList(c *gin.Context) {
+	dep := dependency.FromContext(c)
+	siteBase := dep.SettingProvider().SiteURL(c).String()
+
+	f := shortlink.Filter{
+		Keyword:        strings.TrimSpace(c.Query("keyword")),
+		Status:         strings.TrimSpace(c.Query("status")),
+		OrderBy:        strings.TrimSpace(c.Query("order_by")),
+		OrderDirection: strings.TrimSpace(c.Query("order_direction")),
+		Page:           queryInt(c, "page", 1),
+		PageSize:       queryInt(c, "page_size", 20),
+		FileID:         queryInt(c, "file_id", 0),
+	}
+	if owner := strings.TrimSpace(c.Query("owner")); owner != "" {
+		if decoded, err := dep.HashIDEncoder().Decode(owner, hashid.UserID); err == nil {
+			f.OwnerID = decoded
+		} else if numeric, err := strconv.Atoi(owner); err == nil {
+			f.OwnerID = numeric
+		}
+	}
+	f.Since = queryTime(c, "since")
+	f.Until = queryTime(c, "until")
+
+	res, err := shortlink.List(c, dep, f, siteBase)
+	if err != nil {
+		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeDBError, "failed to list short links", err)))
+		return
+	}
+	c.JSON(200, serializer.Response{Data: res})
+}
+
+// AdminShortLinkStats returns the counters used by the page header.
+func AdminShortLinkStats(c *gin.Context) {
+	dep := dependency.FromContext(c)
+	siteBase := dep.SettingProvider().SiteURL(c).String()
+	res, err := shortlink.Stats(c, dep, siteBase)
+	if err != nil {
+		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeDBError, "failed to aggregate short links", err)))
+		return
+	}
+	c.JSON(200, serializer.Response{Data: res})
+}
+
+// AdminShortLinkGet returns one short link.
+func AdminShortLinkGet(c *gin.Context) {
+	dep := dependency.FromContext(c)
+	id, err := strconv.Atoi(c.Param("id"))
+	if err != nil {
+		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeParamErr, "invalid id", err)))
+		return
+	}
+	link, err := shortlink.Get(c, dep, id, dep.SettingProvider().SiteURL(c).String())
+	if err != nil {
+		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeDBError, "failed to read short link", err)))
+		return
+	}
+	if link == nil {
+		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeNotFound, "short link not found", nil)))
+		return
+	}
+	c.JSON(200, serializer.Response{Data: link})
+}
+
+// AdminShortLinkCreate creates a short link for any direct link.
+func AdminShortLinkCreate(c *gin.Context) {
+	dep := dependency.FromContext(c)
+	admin := inventory.UserFromContext(c)
+
+	var s shortLinkCreateService
+	if err := c.ShouldBindJSON(&s); err != nil {
+		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeParamErr, "invalid request", err)))
+		return
+	}
+
+	settings := shortlink.LoadSettings(c, dep)
+	directLinkID, fileName, err := resolveDirectLinkByID(c, dep, s.DirectLinkID)
+	if err != nil {
+		c.JSON(200, serializer.Err(c, err))
+		return
+	}
+
+	ownerID, fileID := 0, 0
+	dlCtx := context.WithValue(c, inventory.LoadDirectLinkFile{}, true)
+	if dl, dlErr := dep.DirectLinkClient().GetByID(dlCtx, directLinkID); dlErr == nil && dl != nil {
+		fileID = dl.FileID
+		if dl.Edges.File != nil {
+			ownerID = dl.Edges.File.OwnerID
+		}
+	}
+	siteBase := dep.SettingProvider().SiteURL(c).String()
+	createdBy := 0
+	if admin != nil {
+		createdBy = admin.ID
+	}
+
+	link, err := shortlink.Create(c, dep, shortlink.CreateInput{
+		Slug:          s.Slug,
+		DirectLinkID:  directLinkID,
+		FileID:        fileID,
+		FileName:      fileName,
+		OwnerID:       ownerID,
+		CreatedBy:     createdBy,
+		ForceDownload: s.ForceDownload,
+	}, settings, siteBase)
+	if err != nil {
+		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeParamErr, err.Error(), err)))
+		return
+	}
+	c.JSON(200, serializer.Response{Data: link})
+}
+
+// AdminShortLinkUpdate renames a short link or toggles its download mode.
+func AdminShortLinkUpdate(c *gin.Context) {
+	dep := dependency.FromContext(c)
+	id, err := strconv.Atoi(c.Param("id"))
+	if err != nil {
+		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeParamErr, "invalid id", err)))
+		return
+	}
+
+	var s struct {
+		Slug          *string `json:"slug"`
+		ForceDownload *bool   `json:"force_download"`
+	}
+	if err := c.ShouldBindJSON(&s); err != nil {
+		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeParamErr, "invalid request", err)))
+		return
+	}
+
+	settings := shortlink.LoadSettings(c, dep)
+	if s.Slug != nil {
+		if !settings.AllowCustom {
+			c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeGroupNotAllowed, "custom keywords are disabled", nil)))
+			return
+		}
+		if err := shortlink.UpdateSlug(c, dep, id, *s.Slug, settings); err != nil {
+			c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeParamErr, err.Error(), err)))
+			return
+		}
+	}
+	if s.ForceDownload != nil {
+		if err := shortlink.SetForceDownload(c, dep, id, *s.ForceDownload); err != nil {
+			c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeDBError, err.Error(), err)))
+			return
+		}
+	}
+
+	link, err := shortlink.Get(c, dep, id, dep.SettingProvider().SiteURL(c).String())
+	if err != nil || link == nil {
+		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeDBError, "failed to reload short link", err)))
+		return
+	}
+	c.JSON(200, serializer.Response{Data: link})
+}
+
+// AdminShortLinkStatus enables or disables one link.
+func AdminShortLinkStatus(c *gin.Context) {
+	dep := dependency.FromContext(c)
+	id, err := strconv.Atoi(c.Param("id"))
+	if err != nil {
+		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeParamErr, "invalid id", err)))
+		return
+	}
+
+	var s struct {
+		Enabled bool `json:"enabled"`
+	}
+	if err := c.ShouldBindJSON(&s); err != nil {
+		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeParamErr, "invalid request", err)))
+		return
+	}
+	if _, err := shortlink.SetEnabled(c, dep, []int{id}, s.Enabled); err != nil {
+		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeDBError, "failed to update short link", err)))
+		return
+	}
+	c.JSON(200, serializer.Response{Data: nil})
+}
+
+// AdminShortLinkBatch applies one action to many links at once.
+func AdminShortLinkBatch(c *gin.Context) {
+	dep := dependency.FromContext(c)
+
+	var s struct {
+		IDs    []int  `json:"ids"`
+		Action string `json:"action"`
+	}
+	if err := c.ShouldBindJSON(&s); err != nil {
+		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeParamErr, "invalid request", err)))
+		return
+	}
+	if len(s.IDs) > maxBatchIDs {
+		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeParamErr, "too many links in one request", nil)))
+		return
+	}
+
+	var affected int64
+	var err error
+	switch s.Action {
+	case "enable":
+		affected, err = shortlink.SetEnabled(c, dep, s.IDs, true)
+	case "disable":
+		affected, err = shortlink.SetEnabled(c, dep, s.IDs, false)
+	case "delete":
+		affected, err = shortlink.Delete(c, dep, s.IDs)
+	case "blacklist":
+		affected, err = blacklistLinks(c, dep, s.IDs)
+	case "enable_all":
+		affected, err = setAllEnabled(c, dep, true)
+	case "disable_all":
+		affected, err = setAllEnabled(c, dep, false)
+	default:
+		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeParamErr, "unknown action", nil)))
+		return
+	}
+	if err != nil {
+		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeDBError, err.Error(), err)))
+		return
+	}
+	c.JSON(200, serializer.Response{Data: struct {
+		Affected int64 `json:"affected"`
+	}{Affected: affected}})
+}
+
+func resolveOwnedDirectLink(c *gin.Context, dep dependency.Dep, user *entUser, s shortLinkCreateService) (int, string, error) {
+	if strings.TrimSpace(s.DirectLinkID) != "" {
+		id, name, err := resolveDirectLinkByID(c, dep, s.DirectLinkID)
+		if err != nil {
+			return 0, "", err
+		}
+		dl, dlErr := dep.DirectLinkClient().GetByID(c, id)
+		if dlErr != nil || dl == nil {
+			return 0, "", serializer.NewError(serializer.CodeNotFound, "direct link not found", dlErr)
+		}
+		if dl.Edges.File != nil && !canAccessFile(user, dl.Edges.File.OwnerID) {
+			return 0, "", serializer.NewError(serializer.CodeNotFound, "direct link not found", nil)
+		}
+		return id, name, nil
+	}
+	if strings.TrimSpace(s.Uri) == "" {
+		return 0, "", serializer.NewError(serializer.CodeParamErr, "uri or direct_link_id is required", nil)
+	}
+
+	res, err := (&explorer.GetDirectLinkService{Uris: []string{s.Uri}}).Get(c)
+	if err != nil || len(res) == 0 {
+		return 0, "", serializer.NewError(serializer.CodeParamErr, "failed to get the direct link", err)
+	}
+	hashID, name, ok := parseDirectLinkURL(res[0].Link)
+	if !ok {
+		return 0, "", serializer.NewError(serializer.CodeParamErr,
+			"this direct link points at the storage provider directly; enable redirected source in the group settings first", nil)
+	}
+	id, decodeErr := dep.HashIDEncoder().Decode(hashID, hashid.SourceLinkID)
+	if decodeErr != nil {
+		return 0, "", serializer.NewError(serializer.CodeParamErr, "invalid direct link", decodeErr)
+	}
+	return id, name, nil
+}
+
+func resolveDirectLinkByID(c *gin.Context, dep dependency.Dep, raw string) (int, string, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return 0, "", serializer.NewError(serializer.CodeParamErr, "direct_link_id is required", nil)
+	}
+	id, err := dep.HashIDEncoder().Decode(raw, hashid.SourceLinkID)
+	if err != nil {
+		if numeric, numericErr := strconv.Atoi(raw); numericErr == nil {
+			id = numeric
+		} else {
+			return 0, "", serializer.NewError(serializer.CodeParamErr, "invalid direct link id", err)
+		}
+	}
+
+	ctx := context.WithValue(c, inventory.LoadDirectLinkFile{}, true)
+	dl, err := dep.DirectLinkClient().GetByID(ctx, id)
+	if err != nil || dl == nil {
+		return 0, "", serializer.NewError(serializer.CodeNotFound, "direct link not found", err)
+	}
+	return dl.ID, dl.Name, nil
+}
+
+// directLinkMeta returns the file id and the file owner behind a direct link.
+func directLinkMeta(c *gin.Context, dep dependency.Dep, directLinkID int) (fileID int, ownerID int) {
+	ctx := context.WithValue(c, inventory.LoadDirectLinkFile{}, true)
+	dl, err := dep.DirectLinkClient().GetByID(ctx, directLinkID)
+	if err != nil || dl == nil {
+		return 0, 0
+	}
+	if dl.Edges.File != nil {
+		ownerID = dl.Edges.File.OwnerID
+	}
+	return dl.FileID, ownerID
+}
+
+func parseDirectLinkURL(raw string) (hashID, name string, ok bool) {
+	parsed, err := url.Parse(raw)
+	if err != nil {
+		return "", "", false
+	}
+	parts := strings.Split(strings.Trim(parsed.EscapedPath(), "/"), "/")
+	if len(parts) < 3 || parts[0] != "f" {
+		return "", "", false
+	}
+	index := 1
+	if parts[1] == "d" {
+		index = 2
+	}
+	if len(parts) < index+2 {
+		return "", "", false
+	}
+	decoded, err := url.PathUnescape(strings.Join(parts[index+1:], "/"))
+	if err != nil {
+		return "", "", false
+	}
+	return parts[index], decoded, true
+}
+
+func blacklistLinks(c *gin.Context, dep dependency.Dep, ids []int) (int64, error) {
+	affected, err := shortlink.SetEnabled(c, dep, ids, false)
+	if err != nil {
+		return 0, err
+	}
+	for _, id := range ids {
+		link, err := shortlink.Get(c, dep, id, "")
+		if err != nil || link == nil {
+			continue
+		}
+		if err := shortlink.UpsertKeyword(c, dep, link.Slug, "black", "blacklisted from the management page"); err != nil {
+			dep.Logger().Debug("Failed to blacklist keyword %q: %s", link.Slug, err)
+		}
+	}
+	return affected, nil
+}
+
+func setAllEnabled(c *gin.Context, dep dependency.Dep, enabled bool) (int64, error) {
+	ids, err := shortlink.AllIDs(c, dep)
+	if err != nil {
+		return 0, err
+	}
+	if len(ids) > 5000 {
+		ids = ids[:5000]
+	}
+	return shortlink.SetEnabled(c, dep, ids, enabled)
+}
+
+func queryInt(c *gin.Context, key string, fallback int) int {
+	raw := strings.TrimSpace(c.Query(key))
+	if raw == "" {
+		return fallback
+	}
+	value, err := strconv.Atoi(raw)
+	if err != nil {
+		return fallback
+	}
+	return value
+}
+
+func queryTime(c *gin.Context, key string) *time.Time {
+	raw := strings.TrimSpace(c.Query(key))
+	if raw == "" {
+		return nil
+	}
+	for _, layout := range []string{time.RFC3339, "2006-01-02T15:04", "2006-01-02 15:04:05", "2006-01-02 15:04", "2006-01-02"} {
+		if parsed, err := time.ParseInLocation(layout, raw, time.Local); err == nil {
+			return &parsed
+		}
+	}
+	return nil
+}
+
+// entUser is a narrow alias so the helper signature stays readable.
+type entUser = ent.User
+
+// isAdmin reports whether the user belongs to a group with admin permissions.
+func isAdmin(user *ent.User) bool {
+	return user != nil && user.Edges.Group != nil &&
+		user.Edges.Group.Permissions.Enabled(int(types.GroupPermissionIsAdmin))
+}
+
+// canAccessFile reports whether the user may manage the given file.
+func canAccessFile(user *ent.User, ownerID int) bool {
+	return user != nil && (user.ID == ownerID || isAdmin(user))
+}
+
+func jsonDownload(c *gin.Context, filename string, payload any) {
+	data, err := json.MarshalIndent(payload, "", "  ")
+	if err != nil {
+		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeDBError, "failed to encode json", err)))
+		return
+	}
+	c.Header("Content-Disposition", fmt.Sprintf("attachment; filename=%q", filename))
+	c.Data(200, "application/json", data)
+}
+
+type shortLinkSettingsView struct {
+	Enabled       bool   `json:"enabled"`
+	Prefix        string `json:"prefix"`
+	AllowCustom   bool   `json:"allow_custom"`
+	Length        int    `json:"length"`
+	Domain        string `json:"domain"`
+	ForceDownload bool   `json:"force_download_default"`
+	CollectVisits bool   `json:"collect_visits"`
+	RetentionDays int    `json:"retention_days"`
+	RateLimit     int    `json:"rate_limit"`
+	IPRateLimit   int    `json:"ip_rate_limit"`
+	ReservedWords string `json:"reserved_words"`
+	Ready         bool   `json:"ready"`
+}
+
+// AdminShortLinkSettings returns the module configuration.
+func AdminShortLinkSettings(c *gin.Context) {
+	dep := dependency.FromContext(c)
+	s := shortlink.LoadSettings(c, dep)
+	c.JSON(200, serializer.Response{Data: shortLinkSettingsView{
+		Enabled:       s.Enabled,
+		Prefix:        s.Prefix,
+		AllowCustom:   s.AllowCustom,
+		Length:        s.Length,
+		Domain:        s.Domain,
+		ForceDownload: s.ForceDownload,
+		CollectVisits: s.CollectVisits,
+		RetentionDays: s.RetentionDays,
+		RateLimit:     s.UserRateLimit,
+		IPRateLimit:   s.IPRateLimit,
+		ReservedWords: strings.Join(s.ReservedWords, ","),
+		Ready:         shortlink.Ready(),
+	}})
+}
+
+// AdminShortLinkSaveSettings persists the module configuration.
+func AdminShortLinkSaveSettings(c *gin.Context) {
+	dep := dependency.FromContext(c)
+
+	var s struct {
+		Enabled       *bool   `json:"enabled"`
+		Prefix        *string `json:"prefix"`
+		AllowCustom   *bool   `json:"allow_custom"`
+		Length        *int    `json:"length"`
+		Domain        *string `json:"domain"`
+		ForceDownload *bool   `json:"force_download_default"`
+		CollectVisits *bool   `json:"collect_visits"`
+		RetentionDays *int    `json:"retention_days"`
+		RateLimit     *int    `json:"rate_limit"`
+		IPRateLimit   *int    `json:"ip_rate_limit"`
+		ReservedWords *string `json:"reserved_words"`
+	}
+	if err := c.ShouldBindJSON(&s); err != nil {
+		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeParamErr, "invalid request", err)))
+		return
+	}
+
+	updates := map[string]string{}
+	if s.Enabled != nil {
+		updates[shortlink.SettingEnabled] = boolString(*s.Enabled)
+	}
+	if s.Prefix != nil {
+		if err := shortlink.ValidatePrefix(*s.Prefix); err != nil {
+			c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeParamErr, err.Error(), err)))
+			return
+		}
+		updates[shortlink.SettingPrefix] = shortlink.NormalizePrefix(*s.Prefix)
+	}
+	if s.AllowCustom != nil {
+		updates[shortlink.SettingAllowCustom] = boolString(*s.AllowCustom)
+	}
+	if s.Length != nil {
+		updates[shortlink.SettingLength] = strconv.Itoa(clamp(*s.Length, 4, 16))
+	}
+	if s.Domain != nil {
+		updates[shortlink.SettingDomain] = strings.TrimRight(strings.TrimSpace(*s.Domain), "/")
+	}
+	if s.ForceDownload != nil {
+		updates[shortlink.SettingForceDownload] = boolString(*s.ForceDownload)
+	}
+	if s.CollectVisits != nil {
+		updates[shortlink.SettingCollectVisits] = boolString(*s.CollectVisits)
+	}
+	if s.RetentionDays != nil {
+		updates[shortlink.SettingVisitRetentionDays] = strconv.Itoa(clamp(*s.RetentionDays, 1, 365))
+	}
+	if s.RateLimit != nil {
+		updates[shortlink.SettingRateLimit] = strconv.Itoa(clamp(*s.RateLimit, 0, 1000))
+	}
+	if s.IPRateLimit != nil {
+		updates[shortlink.SettingIPRateLimit] = strconv.Itoa(clamp(*s.IPRateLimit, 0, 100000))
+	}
+	if s.ReservedWords != nil {
+		updates[shortlink.SettingReservedWords] = strings.TrimSpace(*s.ReservedWords)
+	}
+
+	if len(updates) == 0 {
+		c.JSON(200, serializer.Response{Data: nil})
+		return
+	}
+	if err := dep.SettingClient().Set(c, updates); err != nil {
+		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeDBError, "failed to save settings", err)))
+		return
+	}
+	shortlink.InvalidateSettings()
+
+	AdminShortLinkSettings(c)
+}
+
+// AdminShortLinkKeywords lists the black/white keyword entries.
+func AdminShortLinkKeywords(c *gin.Context) {
+	dep := dependency.FromContext(c)
+	items, err := shortlink.ListKeywords(c, dep)
+	if err != nil {
+		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeDBError, "failed to list keywords", err)))
+		return
+	}
+	c.JSON(200, serializer.Response{Data: items})
+}
+
+// AdminShortLinkSaveKeyword adds or updates one keyword.
+func AdminShortLinkSaveKeyword(c *gin.Context) {
+	dep := dependency.FromContext(c)
+	var s struct {
+		Keyword string `json:"keyword"`
+		Type    string `json:"type"`
+		Note    string `json:"note"`
+	}
+	if err := c.ShouldBindJSON(&s); err != nil {
+		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeParamErr, "invalid request", err)))
+		return
+	}
+	if err := shortlink.UpsertKeyword(c, dep, s.Keyword, s.Type, s.Note); err != nil {
+		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeParamErr, err.Error(), err)))
+		return
+	}
+	c.JSON(200, serializer.Response{Data: nil})
+}
+
+// AdminShortLinkDeleteKeywords removes keyword entries.
+func AdminShortLinkDeleteKeywords(c *gin.Context) {
+	dep := dependency.FromContext(c)
+	var s struct {
+		Keywords []string `json:"keywords"`
+	}
+	if err := c.ShouldBindJSON(&s); err != nil {
+		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeParamErr, "invalid request", err)))
+		return
+	}
+	affected, err := shortlink.DeleteKeywords(c, dep, s.Keywords)
+	if err != nil {
+		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeDBError, "failed to delete keywords", err)))
+		return
+	}
+	c.JSON(200, serializer.Response{Data: struct {
+		Affected int64 `json:"affected"`
+	}{Affected: affected}})
+}
+
+// AdminShortLinkVisits returns the visit history of one link.
+func AdminShortLinkVisits(c *gin.Context) {
+	dep := dependency.FromContext(c)
+	id, err := strconv.Atoi(c.Param("id"))
+	if err != nil {
+		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeParamErr, "invalid id", err)))
+		return
+	}
+	f := shortlink.VisitFilter{
+		LinkID:   id,
+		Since:    queryTime(c, "since"),
+		Until:    queryTime(c, "until"),
+		Page:     queryInt(c, "page", 1),
+		PageSize: queryInt(c, "page_size", 50),
+	}
+	res, err := shortlink.ListVisits(c, dep, f)
+	if err != nil {
+		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeDBError, "failed to list visits", err)))
+		return
+	}
+	c.JSON(200, serializer.Response{Data: res})
+}
+
+// AdminShortLinkVisitsExport downloads the visits of one link as JSON.
+func AdminShortLinkVisitsExport(c *gin.Context) {
+	dep := dependency.FromContext(c)
+	id, err := strconv.Atoi(c.Param("id"))
+	if err != nil {
+		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeParamErr, "invalid id", err)))
+		return
+	}
+	f := shortlink.VisitFilter{
+		LinkID: id,
+		Since:  queryTime(c, "since"),
+		Until:  queryTime(c, "until"),
+	}
+	items, err := shortlink.ExportVisits(c, dep, f, 10000)
+	if err != nil {
+		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeDBError, "failed to export visits", err)))
+		return
+	}
+	jsonDownload(c, fmt.Sprintf("shortlink-%d-visits.json", id), items)
+}
+
+// AdminShortLinkVisitsClear deletes the visits of one link (all when id is 0).
+func AdminShortLinkVisitsClear(c *gin.Context) {
+	dep := dependency.FromContext(c)
+	id, _ := strconv.Atoi(c.Param("id"))
+	affected, err := shortlink.ClearVisits(c, dep, id)
+	if err != nil {
+		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeDBError, "failed to clear visits", err)))
+		return
+	}
+	c.JSON(200, serializer.Response{Data: struct {
+		Affected int64 `json:"affected"`
+	}{Affected: affected}})
+}
+
+// AdminShortLinkPurgeVisits drops visits older than the retention window.
+func AdminShortLinkPurgeVisits(c *gin.Context) {
+	dep := dependency.FromContext(c)
+	affected, err := shortlink.PurgeVisits(c, dep)
+	if err != nil {
+		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeDBError, "failed to purge visits", err)))
+		return
+	}
+	c.JSON(200, serializer.Response{Data: struct {
+		Affected int64 `json:"affected"`
+	}{Affected: affected}})
+}
+
+func boolString(v bool) string {
+	if v {
+		return "1"
+	}
+	return "0"
+}
+
+func clamp(v, min, max int) int {
+	if v < min {
+		return min
+	}
+	if v > max {
+		return max
+	}
+	return v
+}

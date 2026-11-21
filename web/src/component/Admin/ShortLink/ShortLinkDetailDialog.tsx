@@ -1,0 +1,437 @@
+import {
+  Alert,
+  Box,
+  Button,
+  Checkbox,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogTitle,
+  FormControlLabel,
+  Stack,
+  Switch,
+  Tab,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableRow,
+  Tabs,
+  TextField,
+  Typography,
+} from "@mui/material";
+import { QRCodeSVG } from "qrcode.react";
+import { useCallback, useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
+import { ApiPrefix } from "../../../api/request.ts";
+import {
+  batchShortLinks,
+  clearShortLinkVisits,
+  listShortLinkVisits,
+  setShortLinkEnabled,
+  ShortLink,
+  ShortLinkVisit,
+  updateShortLink,
+} from "../../../api/shortlink.ts";
+import { useAppDispatch } from "../../../redux/hooks.ts";
+import { copyToClipboard } from "../../../util";
+import TimeBadge from "../../Common/TimeBadge";
+import DraggableDialog from "../../Dialogs/DraggableDialog";
+
+interface ShortLinkDetailDialogProps {
+  link: ShortLink;
+  open: boolean;
+  onClose: () => void;
+  onChanged: () => void;
+}
+
+const ShortLinkDetailDialog = ({ link, open, onClose, onChanged }: ShortLinkDetailDialogProps) => {
+  const dispatch = useAppDispatch();
+  const { t } = useTranslation("dashboard");
+
+  const [tab, setTab] = useState(0);
+  const [slug, setSlug] = useState(link.slug);
+  const [editing, setEditing] = useState(false);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  const [visits, setVisits] = useState<ShortLinkVisit[]>([]);
+  const [visitTotal, setVisitTotal] = useState(0);
+  const [visitPage, setVisitPage] = useState(1);
+  const [visitPageSize] = useState(20);
+  const [visitSince, setVisitSince] = useState("");
+  const [visitUntil, setVisitUntil] = useState("");
+  const [visitLoading, setVisitLoading] = useState(false);
+  const [clearOpen, setClearOpen] = useState(false);
+
+  useEffect(() => {
+    setSlug(link.slug);
+    setError("");
+    setNotice("");
+  }, [link.id, link.slug]);
+
+  const loadVisits = useCallback(() => {
+    if (!link.id) return;
+    const toIso = (value: string, endOfMinute: boolean) => {
+      if (!value) return undefined;
+      const parsed = new Date(value);
+      if (Number.isNaN(parsed.getTime())) return undefined;
+      return endOfMinute && value.length === 16
+        ? new Date(parsed.getTime() + 59_999).toISOString()
+        : parsed.toISOString();
+    };
+
+    setVisitLoading(true);
+    dispatch(
+      listShortLinkVisits(link.id, {
+        page: visitPage,
+        page_size: visitPageSize,
+        since: toIso(visitSince, false),
+        until: toIso(visitUntil, true),
+      }),
+    )
+      .then((res) => {
+        setVisits(res?.items ?? []);
+        setVisitTotal(res?.total ?? 0);
+      })
+      .catch((e) => setError(e instanceof Error ? e.message : t("shortlink.loadFailed")))
+      .finally(() => setVisitLoading(false));
+  }, [dispatch, link.id, visitPage, visitPageSize, visitSince, visitUntil, t]);
+
+  useEffect(() => {
+    if (tab === 1) {
+      loadVisits();
+    }
+  }, [tab, loadVisits]);
+
+  const saveSlug = () => {
+    setBusy(true);
+    setError("");
+    dispatch(updateShortLink(link.id, { slug: slug.trim() }))
+      .then(() => {
+        setNotice(t("shortlink.saved"));
+        setEditing(false);
+        onChanged();
+      })
+      .catch((e) => setError(e instanceof Error ? e.message : t("shortlink.actionFailed")))
+      .finally(() => setBusy(false));
+  };
+
+  const toggleForceDownload = (value: boolean) => {
+    setBusy(true);
+    dispatch(updateShortLink(link.id, { force_download: value }))
+      .then(() => onChanged())
+      .catch((e) => setError(e instanceof Error ? e.message : t("shortlink.actionFailed")))
+      .finally(() => setBusy(false));
+  };
+
+  const toggleEnabled = (value: boolean) => {
+    setBusy(true);
+    dispatch(setShortLinkEnabled(link.id, value))
+      .then(() => onChanged())
+      .catch((e) => setError(e instanceof Error ? e.message : t("shortlink.actionFailed")))
+      .finally(() => setBusy(false));
+  };
+
+  const blacklist = () => {
+    setBusy(true);
+    dispatch(batchShortLinks([link.id], "blacklist"))
+      .then(() => {
+        setNotice(t("shortlink.blacklisted"));
+        onChanged();
+      })
+      .catch((e) => setError(e instanceof Error ? e.message : t("shortlink.actionFailed")))
+      .finally(() => setBusy(false));
+  };
+
+  const exportVisits = () => {
+    const params = new URLSearchParams();
+    if (visitSince) params.set("since", new Date(visitSince).toISOString());
+    if (visitUntil) params.set("until", new Date(visitUntil).toISOString());
+    const query = params.toString();
+    window.open(
+      `${ApiPrefix}/admin/shortlink/${link.id}/visits/export${query ? `?${query}` : ""}`,
+      "_blank",
+      "noopener,noreferrer",
+    );
+  };
+
+  const clearVisits = () => {
+    setClearOpen(false);
+    setBusy(true);
+    dispatch(clearShortLinkVisits(link.id))
+      .then((res) => {
+        setNotice(t("shortlink.clearedVisits", { count: res?.affected ?? 0 }));
+        loadVisits();
+      })
+      .catch((e) => setError(e instanceof Error ? e.message : t("shortlink.actionFailed")))
+      .finally(() => setBusy(false));
+  };
+
+  return (
+    <DraggableDialog
+      title={t("shortlink.detailTitle", { slug: link.slug })}
+      dialogProps={{ open, onClose, maxWidth: "md", fullWidth: true }}
+    >
+      <DialogContent>
+        {error && (
+          <Alert severity="error" sx={{ mb: 2 }} onClose={() => setError("")}>
+            {error}
+          </Alert>
+        )}
+        {notice && (
+          <Alert severity="success" sx={{ mb: 2 }} onClose={() => setNotice("")}>
+            {notice}
+          </Alert>
+        )}
+
+        <Tabs value={tab} onChange={(_e, value) => setTab(value)} sx={{ mb: 2 }}>
+          <Tab label={t("shortlink.tabOverview")} />
+          <Tab label={t("shortlink.tabVisits")} />
+          <Tab label={t("shortlink.tabSettings")} />
+        </Tabs>
+
+        {tab === 0 && (
+          <Stack direction={{ xs: "column", sm: "row" }} spacing={3}>
+            <Box sx={{ flex: 1, minWidth: 0 }}>
+              <Typography variant="caption" color="text.secondary">
+                {t("shortlink.colLink")}
+              </Typography>
+              <Stack direction="row" alignItems="center" spacing={1}>
+                <Typography variant="body1" sx={{ fontFamily: "monospace", wordBreak: "break-all" }}>
+                  {link.url}
+                </Typography>
+                <Button size="small" onClick={() => copyToClipboard(link.url)}>
+                  {t("shortlink.copy")}
+                </Button>
+              </Stack>
+
+              <Typography variant="caption" color="text.secondary" sx={{ mt: 2, display: "block" }}>
+                {t("shortlink.targetLink")}
+              </Typography>
+              <Typography variant="body2" sx={{ wordBreak: "break-all" }}>
+                {link.direct_link_url || "-"}
+              </Typography>
+
+              <Stack spacing={0.75} sx={{ mt: 2 }}>
+                <Typography variant="body2">
+                  <strong>{t("shortlink.colFile")}:</strong> {link.file_name_live || link.file_name || "-"}
+                </Typography>
+                <Typography variant="body2">
+                  <strong>{t("shortlink.colOwner")}:</strong>{" "}
+                  {link.owner_nick || link.owner_email || `#${link.owner_id}`}
+                </Typography>
+                <Typography variant="body2">
+                  <strong>{t("shortlink.colHits")}:</strong> {link.hits}
+                </Typography>
+                <Typography variant="body2">
+                  <strong>{t("shortlink.colCreated")}:</strong>{" "}
+                  <TimeBadge datetime={link.created_at} variant="inherit" timeAgoThreshold={0} />
+                </Typography>
+                <Typography variant="body2">
+                  <strong>{t("shortlink.colLastAccess")}:</strong>{" "}
+                  {link.last_access_at ? (
+                    <TimeBadge datetime={link.last_access_at} variant="inherit" timeAgoThreshold={0} />
+                  ) : (
+                    "-"
+                  )}
+                </Typography>
+                {link.last_ip && (
+                  <Typography variant="body2">
+                    <strong>{t("shortlink.lastIp")}:</strong> {link.last_ip}
+                  </Typography>
+                )}
+                {link.last_referer && (
+                  <Typography variant="body2">
+                    <strong>{t("shortlink.lastReferer")}:</strong> {link.last_referer}
+                  </Typography>
+                )}
+              </Stack>
+            </Box>
+            <Stack spacing={1} alignItems="center" justifyContent="center">
+              <Box
+                sx={{
+                  p: 1.5,
+                  bgcolor: "background.paper",
+                  borderRadius: 1,
+                  border: "1px solid",
+                  borderColor: "divider",
+                }}
+              >
+                <QRCodeSVG value={link.url} size={160} />
+              </Box>
+              <Typography variant="caption" color="text.secondary">
+                {t("shortlink.scanHint")}
+              </Typography>
+            </Stack>
+          </Stack>
+        )}
+
+        {tab === 1 && (
+          <Box>
+            <Stack direction={{ xs: "column", sm: "row" }} spacing={1} alignItems={{ sm: "center" }} sx={{ mb: 1.5 }}>
+              <TextField
+                size="small"
+                type="datetime-local"
+                label={t("shortlink.since")}
+                value={visitSince}
+                onChange={(e) => {
+                  setVisitSince(e.target.value);
+                  setVisitPage(1);
+                }}
+                slotProps={{ inputLabel: { shrink: true } }}
+              />
+              <TextField
+                size="small"
+                type="datetime-local"
+                label={t("shortlink.until")}
+                value={visitUntil}
+                onChange={(e) => {
+                  setVisitUntil(e.target.value);
+                  setVisitPage(1);
+                }}
+                slotProps={{ inputLabel: { shrink: true } }}
+              />
+              <Button size="small" variant="outlined" onClick={exportVisits}>
+                {t("shortlink.exportJson")}
+              </Button>
+              <Button size="small" color="error" onClick={() => setClearOpen(true)}>
+                {t("shortlink.clearVisits")}
+              </Button>
+            </Stack>
+
+            <Table size="small">
+              <TableHead>
+                <TableRow>
+                  <TableCell>{t("shortlink.visitTime")}</TableCell>
+                  <TableCell>{t("shortlink.visitIp")}</TableCell>
+                  <TableCell>{t("shortlink.visitReferer")}</TableCell>
+                  <TableCell>{t("shortlink.visitUserAgent")}</TableCell>
+                </TableRow>
+              </TableHead>
+              <TableBody>
+                {visits.map((visit) => (
+                  <TableRow key={visit.id} hover>
+                    <TableCell sx={{ whiteSpace: "nowrap" }}>
+                      <TimeBadge datetime={visit.created_at} variant="inherit" timeAgoThreshold={0} />
+                    </TableCell>
+                    <TableCell sx={{ fontFamily: "monospace" }}>{visit.ip || "-"}</TableCell>
+                    <TableCell sx={{ maxWidth: 180 }}>
+                      <Typography variant="caption" noWrap sx={{ display: "block" }}>
+                        {visit.referer || "-"}
+                      </Typography>
+                    </TableCell>
+                    <TableCell sx={{ maxWidth: 260 }}>
+                      <Typography variant="caption" noWrap sx={{ display: "block" }}>
+                        {visit.user_agent || "-"}
+                      </Typography>
+                    </TableCell>
+                  </TableRow>
+                ))}
+                {visits.length === 0 && (
+                  <TableRow>
+                    <TableCell colSpan={4} align="center" sx={{ py: 3 }}>
+                      <Typography variant="body2" color="text.secondary">
+                        {visitLoading ? t("shortlink.loading") : t("shortlink.noVisits")}
+                      </Typography>
+                    </TableCell>
+                  </TableRow>
+                )}
+              </TableBody>
+            </Table>
+
+            <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mt: 1 }}>
+              <Typography variant="caption" color="text.secondary">
+                {t("shortlink.visitTotal", { count: visitTotal })}
+              </Typography>
+              <Stack direction="row" spacing={1}>
+                <Button
+                  size="small"
+                  disabled={visitPage <= 1 || visitLoading}
+                  onClick={() => setVisitPage(visitPage - 1)}
+                >
+                  {t("shortlink.prevPage")}
+                </Button>
+                <Button
+                  size="small"
+                  disabled={visitPage * visitPageSize >= visitTotal || visitLoading}
+                  onClick={() => setVisitPage(visitPage + 1)}
+                >
+                  {t("shortlink.nextPage")}
+                </Button>
+              </Stack>
+            </Stack>
+          </Box>
+        )}
+
+        {tab === 2 && (
+          <Stack spacing={2}>
+            <Stack direction={{ xs: "column", sm: "row" }} spacing={1.5} alignItems={{ sm: "center" }}>
+              <TextField
+                size="small"
+                label={t("shortlink.slug")}
+                value={slug}
+                onChange={(e) => {
+                  setSlug(e.target.value);
+                  setEditing(true);
+                }}
+                error={editing && !/^[A-Za-z0-9]{4,32}$/.test(slug.trim())}
+                helperText={editing && !/^[A-Za-z0-9]{4,32}$/.test(slug.trim()) ? t("shortlink.slugInvalid") : " "}
+              />
+              <Button
+                size="small"
+                variant="contained"
+                disabled={!editing || busy || !/^[A-Za-z0-9]{4,32}$/.test(slug.trim())}
+                onClick={saveSlug}
+              >
+                {t("shortlink.save")}
+              </Button>
+            </Stack>
+
+            <FormControlLabel
+              control={
+                <Checkbox
+                  checked={link.force_download}
+                  onChange={(e) => toggleForceDownload(e.target.checked)}
+                  disabled={busy}
+                />
+              }
+              label={t("shortlink.forceDownload")}
+            />
+
+            <FormControlLabel
+              control={
+                <Switch checked={link.enabled} onChange={(e) => toggleEnabled(e.target.checked)} disabled={busy} />
+              }
+              label={t("shortlink.enabledLabel")}
+            />
+
+            {link.invalidated && <Alert severity="warning">{t("shortlink.invalidHint")}</Alert>}
+
+            <Stack direction="row" spacing={1}>
+              <Button size="small" color="warning" variant="outlined" disabled={busy} onClick={blacklist}>
+                {t("shortlink.blacklist")}
+              </Button>
+            </Stack>
+          </Stack>
+        )}
+      </DialogContent>
+
+      <Dialog open={clearOpen} onClose={() => setClearOpen(false)} maxWidth="xs" fullWidth>
+        <DialogTitle>{t("shortlink.clearVisitsTitle")}</DialogTitle>
+        <DialogContent>
+          <Typography variant="body2">{t("shortlink.clearVisitsConfirm")}</Typography>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setClearOpen(false)}>{t("shortlink.cancel")}</Button>
+          <Button color="error" variant="contained" onClick={clearVisits}>
+            {t("shortlink.clearVisits")}
+          </Button>
+        </DialogActions>
+      </Dialog>
+    </DraggableDialog>
+  );
+};
+
+export default ShortLinkDetailDialog;

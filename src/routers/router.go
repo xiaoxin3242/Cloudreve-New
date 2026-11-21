@@ -21,6 +21,7 @@ import (
 	diag "github.com/cloudreve/Cloudreve/v4/service/diagnostics"
 	"github.com/cloudreve/Cloudreve/v4/service/explorer"
 	"github.com/cloudreve/Cloudreve/v4/service/node"
+	"github.com/cloudreve/Cloudreve/v4/service/shortlink"
 	"github.com/cloudreve/Cloudreve/v4/service/oauth"
 	"github.com/cloudreve/Cloudreve/v4/service/setting"
 	sharesvc "github.com/cloudreve/Cloudreve/v4/service/share"
@@ -211,6 +212,9 @@ func initCORS(l logging.Logger, config conf.ConfigProvider, router *gin.Engine) 
 func initMasterRouter(dep dependency.Dep) *gin.Engine {
 	// Start the error diagnostics collector once the database client is ready.
 	diag.Init(context.Background(), dep)
+	// Short links live in their own tables and are served from the frontend
+	// middleware, so their schema must exist before the first request.
+	shortlink.Init(context.Background(), dep)
 	r := newGinEngine(dep)
 	// 跨域相关
 	initCORS(dep.Logger(), dep.ConfigProvider(), r) // Done
@@ -745,6 +749,19 @@ func initMasterRouter(dep dependency.Dep) *gin.Engine {
 				middleware.ValidateBatchFileCount(dep, explorer.FileURLParameterCtx{}),
 				controllers.FileURL,
 			)
+			// Short links for file direct links
+			file.POST("shortlink",
+				middleware.RequiredScopes(types.ScopeFilesRead),
+				controllers.UserCreateShortLink,
+			)
+			file.GET("shortlink",
+				middleware.RequiredScopes(types.ScopeFilesRead),
+				controllers.UserListShortLinks,
+			)
+			file.DELETE("shortlink/:id",
+				middleware.RequiredScopes(types.ScopeFilesRead),
+				controllers.UserDeleteShortLink,
+			)
 			// Update file content
 			file.PUT("content",
 				middleware.RequiredScopes(types.ScopeFilesWrite),
@@ -1135,6 +1152,54 @@ func initMasterRouter(dep dependency.Dep) *gin.Engine {
 					diagnostics.POST("errors/delete",
 						middleware.RequiredScopes(types.ScopeAdminWrite),
 						controllers.AdminDiagnosticDelete,
+					)
+				}
+
+				// 短链接管理
+				shortLinks := admin.Group("shortlink")
+				{
+					shortLinks.GET("list", controllers.AdminShortLinkList)
+					shortLinks.GET("stats", controllers.AdminShortLinkStats)
+					shortLinks.GET("settings", controllers.AdminShortLinkSettings)
+					shortLinks.PATCH("settings",
+						middleware.RequiredScopes(types.ScopeAdminWrite),
+						controllers.AdminShortLinkSaveSettings,
+					)
+					shortLinks.GET("keywords", controllers.AdminShortLinkKeywords)
+					shortLinks.POST("keywords",
+						middleware.RequiredScopes(types.ScopeAdminWrite),
+						controllers.AdminShortLinkSaveKeyword,
+					)
+					shortLinks.POST("keywords/delete",
+						middleware.RequiredScopes(types.ScopeAdminWrite),
+						controllers.AdminShortLinkDeleteKeywords,
+					)
+					shortLinks.POST("visits/purge",
+						middleware.RequiredScopes(types.ScopeAdminWrite),
+						controllers.AdminShortLinkPurgeVisits,
+					)
+					shortLinks.POST("batch",
+						middleware.RequiredScopes(types.ScopeAdminWrite),
+						controllers.AdminShortLinkBatch,
+					)
+					shortLinks.POST("",
+						middleware.RequiredScopes(types.ScopeAdminWrite),
+						controllers.AdminShortLinkCreate,
+					)
+					shortLinks.GET(":id", controllers.AdminShortLinkGet)
+					shortLinks.PATCH(":id",
+						middleware.RequiredScopes(types.ScopeAdminWrite),
+						controllers.AdminShortLinkUpdate,
+					)
+					shortLinks.POST(":id/status",
+						middleware.RequiredScopes(types.ScopeAdminWrite),
+						controllers.AdminShortLinkStatus,
+					)
+					shortLinks.GET(":id/visits", controllers.AdminShortLinkVisits)
+					shortLinks.GET(":id/visits/export", controllers.AdminShortLinkVisitsExport)
+					shortLinks.POST(":id/visits/clear",
+						middleware.RequiredScopes(types.ScopeAdminWrite),
+						controllers.AdminShortLinkVisitsClear,
 					)
 				}
 

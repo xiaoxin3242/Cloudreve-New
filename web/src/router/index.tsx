@@ -208,6 +208,13 @@ export const router = createBrowserRouter([
                 },
               },
               {
+                path: "shortlink",
+                async lazy() {
+                  let { ShortLinkList } = await import("../component/Admin/AdminBundle.tsx");
+                  return { Component: ShortLinkList };
+                },
+              },
+              {
                 path: "file",
                 async lazy() {
                   let { FileSetting } = await import("../component/Admin/AdminBundle.tsx");

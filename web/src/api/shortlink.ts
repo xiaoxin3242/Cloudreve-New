@@ -1,0 +1,224 @@
+import { defaultOpts, send, ThunkResponse } from "./request.ts";
+
+export interface ShortLink {
+  id: number;
+  slug: string;
+  url: string;
+  direct_link_id: number;
+  direct_link_url: string;
+  file_id: number;
+  file_name: string;
+  /** Name read from the live direct link; empty when it was deleted. */
+  file_name_live?: string;
+  owner_id: number;
+  owner_nick?: string;
+  owner_email?: string;
+  created_by: number;
+  force_download: boolean;
+  enabled: boolean;
+  /** The direct link behind the short link no longer exists. */
+  invalidated: boolean;
+  hits: number;
+  last_access_at?: string;
+  last_ip?: string;
+  last_user_agent?: string;
+  last_referer?: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ShortLinkList {
+  items: ShortLink[];
+  total: number;
+  page: number;
+  page_size: number;
+}
+
+export interface ShortLinkTrendPoint {
+  date: string;
+  count: number;
+}
+
+export interface ShortLinkStats {
+  total: number;
+  enabled: number;
+  disabled: number;
+  invalidated: number;
+  total_hits: number;
+  today_hits: number;
+  top: ShortLink[];
+  trend: ShortLinkTrendPoint[];
+}
+
+export interface ShortLinkSettings {
+  enabled: boolean;
+  prefix: string;
+  allow_custom: boolean;
+  length: number;
+  domain: string;
+  force_download_default: boolean;
+  collect_visits: boolean;
+  retention_days: number;
+  rate_limit: number;
+  ip_rate_limit: number;
+  reserved_words: string;
+  ready: boolean;
+}
+
+export interface ShortLinkKeyword {
+  keyword: string;
+  type: "white" | "black";
+  note?: string;
+  created_at: string;
+}
+
+export interface ShortLinkVisit {
+  id: number;
+  link_id: number;
+  slug: string;
+  created_at: string;
+  ip: string;
+  user_agent: string;
+  referer: string;
+}
+
+export interface ShortLinkVisitList {
+  items: ShortLinkVisit[];
+  total: number;
+  page: number;
+  page_size: number;
+}
+
+export interface ShortLinkFilterParams {
+  page?: number;
+  page_size?: number;
+  keyword?: string;
+  status?: string;
+  owner?: string;
+  file_id?: number;
+  since?: string;
+  until?: string;
+  order_by?: string;
+  order_direction?: string;
+}
+
+export type ShortLinkBatchAction = "enable" | "disable" | "delete" | "blacklist" | "enable_all" | "disable_all";
+
+export function listShortLinks(params: ShortLinkFilterParams): ThunkResponse<ShortLinkList> {
+  return async (dispatch) =>
+    await dispatch(
+      send("/admin/shortlink/list", { method: "GET", params }, { ...defaultOpts, bypassSnackbar: () => true }),
+    );
+}
+
+export function getShortLinkStats(): ThunkResponse<ShortLinkStats> {
+  return async (dispatch) =>
+    await dispatch(send("/admin/shortlink/stats", { method: "GET" }, { ...defaultOpts, bypassSnackbar: () => true }));
+}
+
+export function getShortLink(id: number): ThunkResponse<ShortLink> {
+  return async (dispatch) =>
+    await dispatch(send(`/admin/shortlink/${id}`, { method: "GET" }, { ...defaultOpts, bypassSnackbar: () => true }));
+}
+
+export function createShortLink(data: {
+  direct_link_id: string;
+  slug?: string;
+  force_download?: boolean;
+}): ThunkResponse<ShortLink> {
+  return async (dispatch) => await dispatch(send("/admin/shortlink", { method: "POST", data }, { ...defaultOpts }));
+}
+
+export function updateShortLink(
+  id: number,
+  data: { slug?: string; force_download?: boolean },
+): ThunkResponse<ShortLink> {
+  return async (dispatch) =>
+    await dispatch(send(`/admin/shortlink/${id}`, { method: "PATCH", data }, { ...defaultOpts }));
+}
+
+export function setShortLinkEnabled(id: number, enabled: boolean): ThunkResponse<void> {
+  return async (dispatch) =>
+    await dispatch(send(`/admin/shortlink/${id}/status`, { method: "POST", data: { enabled } }, { ...defaultOpts }));
+}
+
+export function batchShortLinks(ids: number[], action: ShortLinkBatchAction): ThunkResponse<{ affected: number }> {
+  return async (dispatch) =>
+    await dispatch(send("/admin/shortlink/batch", { method: "POST", data: { ids, action } }, { ...defaultOpts }));
+}
+
+export function getShortLinkSettings(): ThunkResponse<ShortLinkSettings> {
+  return async (dispatch) =>
+    await dispatch(
+      send("/admin/shortlink/settings", { method: "GET" }, { ...defaultOpts, bypassSnackbar: () => true }),
+    );
+}
+
+export function saveShortLinkSettings(patch: Partial<ShortLinkSettings>): ThunkResponse<ShortLinkSettings> {
+  return async (dispatch) =>
+    await dispatch(send("/admin/shortlink/settings", { method: "PATCH", data: patch }, { ...defaultOpts }));
+}
+
+export function listShortLinkKeywords(): ThunkResponse<ShortLinkKeyword[]> {
+  return async (dispatch) =>
+    await dispatch(
+      send("/admin/shortlink/keywords", { method: "GET" }, { ...defaultOpts, bypassSnackbar: () => true }),
+    );
+}
+
+export function saveShortLinkKeyword(data: {
+  keyword: string;
+  type: "white" | "black";
+  note?: string;
+}): ThunkResponse<void> {
+  return async (dispatch) =>
+    await dispatch(send("/admin/shortlink/keywords", { method: "POST", data }, { ...defaultOpts }));
+}
+
+export function deleteShortLinkKeywords(keywords: string[]): ThunkResponse<{ affected: number }> {
+  return async (dispatch) =>
+    await dispatch(
+      send("/admin/shortlink/keywords/delete", { method: "POST", data: { keywords } }, { ...defaultOpts }),
+    );
+}
+
+export function listShortLinkVisits(
+  id: number,
+  params: { page?: number; page_size?: number; since?: string; until?: string },
+): ThunkResponse<ShortLinkVisitList> {
+  return async (dispatch) =>
+    await dispatch(
+      send(`/admin/shortlink/${id}/visits`, { method: "GET", params }, { ...defaultOpts, bypassSnackbar: () => true }),
+    );
+}
+
+export function clearShortLinkVisits(id: number): ThunkResponse<{ affected: number }> {
+  return async (dispatch) =>
+    await dispatch(send(`/admin/shortlink/${id}/visits/clear`, { method: "POST" }, { ...defaultOpts }));
+}
+
+/** Deletes visit rows older than the configured retention window. */
+export function purgeShortLinkVisits(): ThunkResponse<{ affected: number }> {
+  return async (dispatch) =>
+    await dispatch(send("/admin/shortlink/visits/purge", { method: "POST" }, { ...defaultOpts }));
+}
+
+export function createFileShortLink(data: {
+  uri?: string;
+  direct_link_id?: string;
+  slug?: string;
+  force_download?: boolean;
+}): ThunkResponse<ShortLink> {
+  return async (dispatch) => await dispatch(send("/file/shortlink", { method: "POST", data }, { ...defaultOpts }));
+}
+
+export function listFileShortLinks(uri: string): ThunkResponse<ShortLink[]> {
+  return async (dispatch) =>
+    await dispatch(
+      send("/file/shortlink", { method: "GET", params: { uri } }, { ...defaultOpts, bypassSnackbar: () => true }),
+    );
+}
+
+export function deleteFileShortLink(id: number): ThunkResponse<void> {
+  return async (dispatch) => await dispatch(send(`/file/shortlink/${id}`, { method: "DELETE" }, { ...defaultOpts }));
+}

@@ -20,6 +20,7 @@ import TaskList from "./Task/TaskList";
 import UserSetting from "./User/UserSetting";
 import RealnameSetting from "./Realname/RealnameSetting";
 import ErrorLogs from "./Diagnostics/ErrorLogs";
+import ShortLinkList from "./ShortLink/ShortLinkList";
 
 export {
   AbuseReportList,
@@ -44,4 +45,5 @@ export {
   UserSetting,
   RealnameSetting,
   ErrorLogs,
+  ShortLinkList,
 };

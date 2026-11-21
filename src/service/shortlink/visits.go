@@ -1,0 +1,221 @@
+package shortlink
+
+import (
+	"context"
+	"database/sql"
+	"fmt"
+	"strings"
+	"time"
+
+	entsql "entgo.io/ent/dialect/sql"
+	"github.com/cloudreve/Cloudreve/v4/application/dependency"
+)
+
+// Visit is one short link access shown in the admin detail dialog.
+type Visit struct {
+	ID        int       `json:"id"`
+	LinkID    int       `json:"link_id"`
+	Slug      string    `json:"slug"`
+	CreatedAt time.Time `json:"created_at"`
+	IP        string    `json:"ip"`
+	UserAgent string    `json:"user_agent"`
+	Referer   string    `json:"referer"`
+}
+
+// VisitFilter narrows the visit list. Since/Until are inclusive.
+type VisitFilter struct {
+	LinkID   int
+	Slug     string
+	Since    *time.Time
+	Until    *time.Time
+	Page     int
+	PageSize int
+}
+
+// VisitResult is the paginated visit payload.
+type VisitResult struct {
+	Items    []*Visit `json:"items"`
+	Total    int      `json:"total"`
+	Page     int      `json:"page"`
+	PageSize int      `json:"page_size"`
+}
+
+const (
+	maxVisitInsert  = 800
+	maxVisitPage    = 200
+	defaultVisitCap = 50
+)
+
+// insertVisits appends the detailed rows. The hit counters are already updated,
+// so a failure here only loses the forensic trail and never the statistics.
+func insertVisits(dep dependency.Dep, batch []hit) {
+	drv := dep.DBClient().Driver()
+	if drv == nil {
+		return
+	}
+
+	limit := maxVisitInsert
+	if len(batch) < limit {
+		limit = len(batch)
+	}
+	query := rebind(drv.Dialect(), `INSERT INTO short_link_visits
+(short_link_id, slug, created_at, ip, user_agent, referer) VALUES (?, ?, ?, ?, ?, ?)`)
+	for i := 0; i < limit; i++ {
+		h := batch[i]
+		var res sql.Result
+		if err := drv.Exec(context.Background(), query,
+			[]any{h.ID, h.Slug, h.At, h.IP, h.UA, h.Ref}, &res); err != nil {
+			dep.Logger().Debug("Failed to insert short link visit: %s", err)
+			return
+		}
+	}
+}
+
+// PurgeVisits deletes rows older than the retention window.
+func PurgeVisits(ctx context.Context, dep dependency.Dep) (int64, error) {
+	drv := dep.DBClient().Driver()
+	if drv == nil {
+		return 0, fmt.Errorf("database driver is unavailable")
+	}
+	settings := LoadSettings(ctx, dep)
+	cutoff := time.Now().Add(-time.Duration(settings.RetentionDays) * 24 * time.Hour)
+
+	var res sql.Result
+	query := rebind(drv.Dialect(), `DELETE FROM short_link_visits WHERE created_at < ?`)
+	if err := drv.Exec(ctx, query, []any{cutoff}, &res); err != nil {
+		return 0, fmt.Errorf("failed to purge short link visits: %w", err)
+	}
+	affected, _ := res.RowsAffected()
+	return affected, nil
+}
+
+// ListVisits returns the visits of one short link.
+func ListVisits(ctx context.Context, dep dependency.Dep, f VisitFilter) (*VisitResult, error) {
+	drv := dep.DBClient().Driver()
+	if drv == nil {
+		return nil, fmt.Errorf("database driver is unavailable")
+	}
+
+	page := f.Page
+	if page < 1 {
+		page = 1
+	}
+	pageSize := f.PageSize
+	if pageSize < 1 {
+		pageSize = defaultVisitCap
+	}
+	if pageSize > maxVisitPage {
+		pageSize = maxVisitPage
+	}
+
+	cond := []string{"short_link_id = ?"}
+	args := []any{f.LinkID}
+	if f.Since != nil {
+		cond = append(cond, "created_at >= ?")
+		args = append(args, *f.Since)
+	}
+	if f.Until != nil {
+		cond = append(cond, "created_at <= ?")
+		args = append(args, *f.Until)
+	}
+	where := strings.Join(cond, " AND ")
+
+	countQuery := rebind(drv.Dialect(), `SELECT COUNT(*) FROM short_link_visits WHERE `+where)
+	var rows entsql.Rows
+	if err := drv.Query(ctx, countQuery, args, &rows); err != nil {
+		return nil, fmt.Errorf("failed to count visits: %w", err)
+	}
+	total := 0
+	if rows.Next() {
+		if err := rows.Scan(&total); err != nil {
+			rows.Close()
+			return nil, fmt.Errorf("failed to scan visit count: %w", err)
+		}
+	}
+	rows.Close()
+
+	listQuery := rebind(drv.Dialect(), `SELECT id, short_link_id, slug, created_at, ip, user_agent, referer
+FROM short_link_visits WHERE `+where+` ORDER BY id DESC LIMIT ? OFFSET ?`)
+	listArgs := append(append([]any{}, args...), pageSize, (page-1)*pageSize)
+	if err := drv.Query(ctx, listQuery, listArgs, &rows); err != nil {
+		return nil, fmt.Errorf("failed to list visits: %w", err)
+	}
+	defer rows.Close()
+
+	items := make([]*Visit, 0, pageSize)
+	for rows.Next() {
+		visit := &Visit{}
+		if err := rows.Scan(&visit.ID, &visit.LinkID, &visit.Slug, &visit.CreatedAt, &visit.IP, &visit.UserAgent, &visit.Referer); err != nil {
+			return nil, fmt.Errorf("failed to scan visit: %w", err)
+		}
+		items = append(items, visit)
+	}
+
+	return &VisitResult{Items: items, Total: total, Page: page, PageSize: pageSize}, nil
+}
+
+// ClearVisits deletes every visit of one link (or all links when linkID <= 0).
+func ClearVisits(ctx context.Context, dep dependency.Dep, linkID int) (int64, error) {
+	drv := dep.DBClient().Driver()
+	if drv == nil {
+		return 0, fmt.Errorf("database driver is unavailable")
+	}
+
+	query := "DELETE FROM short_link_visits"
+	args := []any{}
+	if linkID > 0 {
+		query += " WHERE short_link_id = ?"
+		args = append(args, linkID)
+	}
+
+	var res sql.Result
+	if err := drv.Exec(ctx, rebind(drv.Dialect(), query), args, &res); err != nil {
+		return 0, fmt.Errorf("failed to clear visits: %w", err)
+	}
+	affected, _ := res.RowsAffected()
+	return affected, nil
+}
+
+// ExportVisits returns up to limit visits for a JSON download.
+func ExportVisits(ctx context.Context, dep dependency.Dep, f VisitFilter, limit int) ([]*Visit, error) {
+	if limit <= 0 || limit > 10000 {
+		limit = 10000
+	}
+	f.Page = 1
+	f.PageSize = maxVisitPage
+
+	out := make([]*Visit, 0, limit)
+	for {
+		res, err := ListVisits(ctx, dep, f)
+		if err != nil {
+			return nil, err
+		}
+		for _, item := range res.Items {
+			out = append(out, item)
+			if len(out) >= limit {
+				return out, nil
+			}
+		}
+		if len(res.Items) == 0 || len(out) >= res.Total {
+			return out, nil
+		}
+		f.Page++
+	}
+}
+
+// startVisitWriter is part of Init: it purges old visits once an hour.
+func startVisitWriter(dep dependency.Dep) {
+	go func() {
+		ticker := time.NewTicker(time.Hour)
+		defer ticker.Stop()
+		for range ticker.C {
+			settings := LoadSettings(context.Background(), dep)
+			if !settings.CollectVisits {
+				continue
+			}
+			if n, err := PurgeVisits(context.Background(), dep); err == nil && n > 0 {
+				dep.Logger().Info("Purged %d short link visit(s) older than %d days.", n, settings.RetentionDays)
+			}
+		}
+	}()
+}

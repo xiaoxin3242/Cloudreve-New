@@ -777,7 +777,18 @@ var DefaultSettings = map[string]string{
 	// Seeded so the admin can persist it: settingClient.Set only UPDATEs an
 	// existing row and reports success even when nothing matched, so a key without
 	// a default row would silently drop every value the admin saves.
-	"realname_log_retention_days": "0",
+	"realname_log_retention_days":      "0",
+	"shortlink_enabled":                "1",
+	"shortlink_prefix":                 "l",
+	"shortlink_allow_custom":           "1",
+	"shortlink_length":                 "8",
+	"shortlink_domain":                 "",
+	"shortlink_force_download_default": "0",
+	"shortlink_collect_visits":         "1",
+	"shortlink_visit_retention_days":   "30",
+	"shortlink_rate_limit":             "20",
+	"shortlink_ip_rate_limit":          "120",
+	"shortlink_reserved_words":         "",
 }
 
 var RedactedSettings = map[string]struct{}{

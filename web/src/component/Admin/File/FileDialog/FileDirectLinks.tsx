@@ -1,7 +1,9 @@
 import { IconButton, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Tooltip } from "@mui/material";
 import { useCallback, useContext } from "react";
 import { useTranslation } from "react-i18next";
-import { sizeToString } from "../../../../util";
+import { createShortLink } from "../../../../api/shortlink.ts";
+import { useAppDispatch } from "../../../../redux/hooks.ts";
+import { copyToClipboard, sizeToString } from "../../../../util";
 import {
   NoWrapCell,
   NoWrapTableCell,
@@ -11,10 +13,12 @@ import {
 import TimeBadge from "../../../Common/TimeBadge";
 import Delete from "../../../Icons/Delete";
 import Open from "../../../Icons/Open";
+import BranchForkLink from "../../../Icons/BranchForkLink";
 import { FileDialogContext } from "./FileDialog";
 
 const FileDirectLinks = () => {
   const { t } = useTranslation("dashboard");
+  const dispatch = useAppDispatch();
   const { setFile, values } = useContext(FileDialogContext);
 
   const handleDelete = (id: number) => {
@@ -29,6 +33,29 @@ const FileDirectLinks = () => {
 
   const handleOpen = (id: number) => {
     window.open(values?.direct_link_map?.[id] ?? "", "_blank");
+  };
+
+  // The admin file dialog only has the resolved direct link URL, so the short
+  // link is created from the hashid embedded in its path.
+  const handleShortLink = (id: number) => {
+    const raw = values?.direct_link_map?.[id];
+    if (!raw) return;
+    let hashID = "";
+    try {
+      const parts = new URL(raw).pathname.split("/").filter(Boolean);
+      // /f/{hashid}/{name} and /f/d/{hashid}/{name}
+      hashID = parts[0] === "f" && parts[1] === "d" ? parts[2] : parts[1];
+    } catch {
+      return;
+    }
+    if (!hashID) return;
+    dispatch(createShortLink({ direct_link_id: hashID }))
+      .then((link) => {
+        if (link?.url) {
+          copyToClipboard(link.url);
+        }
+      })
+      .catch(() => undefined);
   };
 
   const linkId = useCallback(
@@ -54,7 +81,7 @@ const FileDirectLinks = () => {
           </TableRow>
         </TableHead>
         <TableBody>
-          {values?.edges?.direct_links?.map((option, index) => {
+          {values?.edges?.direct_links?.map((option) => {
             const lid = linkId(option.id);
             return (
               <TableRow key={option.id} hover>
@@ -83,6 +110,11 @@ const FileDirectLinks = () => {
                   </NoWrapTypography>
                 </TableCell>
                 <TableCell align="right">
+                  <Tooltip title={t("file.shortLink")}>
+                    <IconButton size="small" onClick={() => handleShortLink(option.id)}>
+                      <BranchForkLink fontSize="small" />
+                    </IconButton>
+                  </Tooltip>
                   <IconButton size="small" onClick={() => handleOpen(option.id)}>
                     <Open fontSize="small" />
                   </IconButton>

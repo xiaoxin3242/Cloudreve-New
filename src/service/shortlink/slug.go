@@ -1,0 +1,207 @@
+package shortlink
+
+import (
+	"context"
+	"crypto/rand"
+	"fmt"
+	"math/big"
+	"strings"
+	"sync"
+	"time"
+
+	entsql "entgo.io/ent/dialect/sql"
+	"github.com/cloudreve/Cloudreve/v4/application/dependency"
+)
+
+// slugAlphabet omits characters that are easy to confuse when a link is read
+// aloud or copied by hand (0/O, 1/l/I).
+const slugAlphabet = "23456789abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ"
+
+// builtinReservedWords can never be used as a slug, even when the admin clears
+// the custom list: they are either real routes or reserved for future use.
+var builtinReservedWords = []string{
+	"admin", "api", "f", "s", "d", "dav", "home", "login", "logout", "session",
+	"settings", "shop", "shares", "share", "user", "users", "file", "files",
+	"static", "assets", "locales", "manifest", "sw", "version", "pdfviewer",
+	"index", "robots", "favicon", "workbox", "l",
+}
+
+// GenerateSlug returns a random slug of the requested length.
+func GenerateSlug(length int) (string, error) {
+	if length < minLength {
+		length = minLength
+	}
+	if length > maxLength {
+		length = maxLength
+	}
+	out := make([]byte, length)
+	max := big.NewInt(int64(len(slugAlphabet)))
+	for i := range out {
+		n, err := rand.Int(rand.Reader, max)
+		if err != nil {
+			return "", fmt.Errorf("failed to read random source: %w", err)
+		}
+		out[i] = slugAlphabet[n.Int64()]
+	}
+	return string(out), nil
+}
+
+// ValidateSlug checks the syntax, the reserved words and the keyword lists.
+// Existence is checked separately because it needs the database.
+func ValidateSlug(ctx context.Context, dep dependency.Dep, slug string, settings Settings) error {
+	if len(slug) < minLength || len(slug) > maxSlugLen {
+		return fmt.Errorf("slug must be %d-%d characters long", minLength, maxSlugLen)
+	}
+	for _, r := range slug {
+		if !(r >= 'a' && r <= 'z') && !(r >= 'A' && r <= 'Z') && !(r >= '0' && r <= '9') {
+			return fmt.Errorf("slug may only contain letters and digits")
+		}
+	}
+
+	lower := strings.ToLower(slug)
+	for _, word := range builtinReservedWords {
+		if lower == word {
+			return fmt.Errorf("slug %q is reserved", slug)
+		}
+	}
+	for _, word := range settings.ReservedWords {
+		if lower == word {
+			return fmt.Errorf("slug %q is reserved", slug)
+		}
+	}
+
+	keywords := LoadKeywords(ctx, dep)
+	for _, word := range keywords.Black {
+		if strings.Contains(lower, word) {
+			return fmt.Errorf("slug contains a forbidden word")
+		}
+	}
+	if len(keywords.White) > 0 {
+		matched := false
+		for _, word := range keywords.White {
+			if strings.Contains(lower, word) {
+				matched = true
+				break
+			}
+		}
+		if !matched {
+			return fmt.Errorf("slug does not match any allowed keyword")
+		}
+	}
+	return nil
+}
+
+// SlugTaken reports whether the slug already exists, case-insensitively: two
+// links that only differ in case look identical in a chat message.
+func SlugTaken(ctx context.Context, dep dependency.Dep, slug string) (bool, error) {
+	drv := dep.DBClient().Driver()
+	if drv == nil {
+		return false, fmt.Errorf("database driver is unavailable")
+	}
+
+	query := rebind(drv.Dialect(), `SELECT COUNT(*) FROM short_links WHERE LOWER(slug) = LOWER(?)`)
+	var rows entsql.Rows
+	if err := drv.Query(ctx, query, []any{slug}, &rows); err != nil {
+		return false, fmt.Errorf("failed to check slug: %w", err)
+	}
+	defer rows.Close()
+
+	if !rows.Next() {
+		return false, nil
+	}
+	var count int
+	if err := rows.Scan(&count); err != nil {
+		return false, fmt.Errorf("failed to scan slug count: %w", err)
+	}
+	return count > 0, nil
+}
+
+// UniqueSlug returns a random slug that is not used yet.
+func UniqueSlug(ctx context.Context, dep dependency.Dep, settings Settings) (string, error) {
+	for attempt := 0; attempt < 8; attempt++ {
+		slug, err := GenerateSlug(settings.Length)
+		if err != nil {
+			return "", err
+		}
+		taken, err := SlugTaken(ctx, dep, slug)
+		if err != nil {
+			return "", err
+		}
+		if !taken {
+			return slug, nil
+		}
+	}
+	return "", fmt.Errorf("failed to allocate a unique slug, please try again")
+}
+
+// Keywords is the resolved black/white word lists.
+type Keywords struct {
+	Black []string
+	White []string
+}
+
+var (
+	keywordsMu    sync.RWMutex
+	keywordsCache *Keywords
+	keywordsAt    time.Time
+)
+
+// LoadKeywords returns the keyword lists with a 30s cache. A nil dependency is
+// allowed and yields the cached value (used by validation without a request).
+func LoadKeywords(ctx context.Context, dep dependency.Dep) Keywords {
+	keywordsMu.RLock()
+	if keywordsCache != nil && time.Since(keywordsAt) < settingsCacheTTL {
+		cached := *keywordsCache
+		keywordsMu.RUnlock()
+		return cached
+	}
+	keywordsMu.RUnlock()
+
+	var res Keywords
+	if dep != nil {
+		if loaded, err := queryKeywords(ctx, dep); err == nil {
+			res = loaded
+		}
+	}
+
+	keywordsMu.Lock()
+	keywordsCache = &res
+	keywordsAt = time.Now()
+	keywordsMu.Unlock()
+	return res
+}
+
+// InvalidateKeywords drops the keyword cache after an admin edit.
+func InvalidateKeywords() {
+	keywordsMu.Lock()
+	keywordsCache = nil
+	keywordsAt = time.Time{}
+	keywordsMu.Unlock()
+}
+
+func queryKeywords(ctx context.Context, dep dependency.Dep) (Keywords, error) {
+	drv := dep.DBClient().Driver()
+	if drv == nil {
+		return Keywords{}, fmt.Errorf("database driver is unavailable")
+	}
+	query := rebind(drv.Dialect(), `SELECT keyword, type FROM short_link_keywords`)
+	var rows entsql.Rows
+	if err := drv.Query(ctx, query, []any{}, &rows); err != nil {
+		return Keywords{}, fmt.Errorf("failed to query keywords: %w", err)
+	}
+	defer rows.Close()
+
+	var res Keywords
+	for rows.Next() {
+		var word, kind string
+		if err := rows.Scan(&word, &kind); err != nil {
+			return Keywords{}, fmt.Errorf("failed to scan keyword: %w", err)
+		}
+		if kind == "white" {
+			res.White = append(res.White, word)
+		} else {
+			res.Black = append(res.Black, word)
+		}
+	}
+	return res, nil
+}

@@ -1,0 +1,244 @@
+package shortlink
+
+import (
+	"context"
+	"fmt"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/cloudreve/Cloudreve/v4/application/dependency"
+)
+
+// Settings keys. They live in the generic key-value settings table so the admin
+// page can persist them with the same client as every other option.
+const (
+	SettingEnabled            = "shortlink_enabled"
+	SettingPrefix             = "shortlink_prefix"
+	SettingAllowCustom        = "shortlink_allow_custom"
+	SettingLength             = "shortlink_length"
+	SettingDomain             = "shortlink_domain"
+	SettingForceDownload      = "shortlink_force_download_default"
+	SettingCollectVisits      = "shortlink_collect_visits"
+	SettingVisitRetentionDays = "shortlink_visit_retention_days"
+	SettingRateLimit          = "shortlink_rate_limit"
+	SettingIPRateLimit        = "shortlink_ip_rate_limit"
+	SettingReservedWords      = "shortlink_reserved_words"
+)
+
+const (
+	defaultPrefix        = "l"
+	defaultLength        = 8
+	minLength            = 4
+	maxLength            = 16
+	maxSlugLen           = 32
+	settingsCacheTTL     = 30 * time.Second
+	defaultRetentionDays = 30
+	defaultUserRateLimit = 20
+	defaultIPRateLimit   = 120
+)
+
+// reservedPrefixes are root paths owned by the backend or by the built-in
+// frontend routes. A short link prefix must never shadow them.
+var reservedPrefixes = map[string]struct{}{
+	"api": {}, "f": {}, "s": {}, "dav": {}, "admin": {}, "home": {},
+	"login": {}, "logout": {}, "session": {}, "shares": {}, "settings": {},
+	"shop": {}, "assets": {}, "locales": {}, "static": {}, "user": {},
+	"users": {}, "share": {}, "file": {}, "files": {}, "manifest": {},
+	"sw": {}, "version": {}, "pdfviewer": {}, "robots": {}, "favicon": {},
+	"workbox": {}, "index": {},
+}
+
+// Settings is the resolved configuration of the short link module.
+type Settings struct {
+	Enabled       bool
+	Prefix        string
+	AllowCustom   bool
+	Length        int
+	Domain        string
+	ForceDownload bool
+	CollectVisits bool
+	RetentionDays int
+	UserRateLimit int
+	IPRateLimit   int
+	ReservedWords []string
+}
+
+var (
+	settingsMu    sync.RWMutex
+	settingsCache *Settings
+	settingsAt    time.Time
+	inited        bool
+
+	// writerOnce guards the background goroutines started from Init.
+	writerOnce sync.Once
+)
+
+// Init creates the tables and starts the background writers. It is safe to call
+// more than once; failures disable only the affected feature.
+func Init(ctx context.Context, dep dependency.Dep) {
+	writerOnce.Do(func() {
+		if err := EnsureSchema(ctx, dep, dep.Logger()); err != nil {
+			dep.Logger().Warning("Failed to initialize short link schema: %s", err)
+			return
+		}
+		startHitWriter(dep)
+		startVisitWriter(dep)
+		inited = true
+	})
+}
+
+// Ready reports whether the schema was created successfully.
+func Ready() bool {
+	return inited
+}
+
+// LoadSettings resolves the module configuration with a short in-process cache:
+// the redirect path runs on every anonymous request, and hitting the settings
+// table each time would add a query to a hot loop.
+func LoadSettings(ctx context.Context, dep dependency.Dep) Settings {
+	settingsMu.RLock()
+	if settingsCache != nil && time.Since(settingsAt) < settingsCacheTTL {
+		cached := *settingsCache
+		settingsMu.RUnlock()
+		return cached
+	}
+	settingsMu.RUnlock()
+
+	s := readSettings(ctx, dep)
+
+	settingsMu.Lock()
+	settingsCache = &s
+	settingsAt = time.Now()
+	settingsMu.Unlock()
+	return s
+}
+
+// InvalidateSettings drops the cache after the admin saves the settings.
+func InvalidateSettings() {
+	settingsMu.Lock()
+	settingsCache = nil
+	settingsAt = time.Time{}
+	settingsMu.Unlock()
+	InvalidateKeywords()
+}
+
+func readSettings(ctx context.Context, dep dependency.Dep) Settings {
+	client := dep.SettingClient()
+	get := func(key, fallback string) string {
+		if client == nil {
+			return fallback
+		}
+		value, err := client.Get(ctx, key)
+		if err != nil || strings.TrimSpace(value) == "" {
+			return fallback
+		}
+		return value
+	}
+	atoi := func(key string, fallback, min, max int) int {
+		raw, err := strconv.Atoi(strings.TrimSpace(get(key, "")))
+		if err != nil {
+			return fallback
+		}
+		if raw < min {
+			return min
+		}
+		if raw > max {
+			return max
+		}
+		return raw
+	}
+
+	s := Settings{
+		Enabled:       get(SettingEnabled, "1") == "1",
+		Prefix:        NormalizePrefix(get(SettingPrefix, defaultPrefix)),
+		AllowCustom:   get(SettingAllowCustom, "1") == "1",
+		Domain:        strings.TrimRight(strings.TrimSpace(get(SettingDomain, "")), "/"),
+		ForceDownload: get(SettingForceDownload, "0") == "1",
+		CollectVisits: get(SettingCollectVisits, "1") == "1",
+		ReservedWords: splitWords(get(SettingReservedWords, "")),
+	}
+	s.Length = atoi(SettingLength, defaultLength, minLength, maxLength)
+	s.RetentionDays = atoi(SettingVisitRetentionDays, defaultRetentionDays, 1, 365)
+	s.UserRateLimit = atoi(SettingRateLimit, defaultUserRateLimit, 0, 1000)
+	s.IPRateLimit = atoi(SettingIPRateLimit, defaultIPRateLimit, 0, 100000)
+	return s
+}
+
+// NormalizePrefix lowers and trims the configured path segment.
+func NormalizePrefix(raw string) string {
+	p := strings.Trim(strings.TrimSpace(raw), "/")
+	p = strings.ToLower(p)
+	if p == "" {
+		return defaultPrefix
+	}
+	for _, r := range p {
+		if !(r >= 'a' && r <= 'z') && !(r >= '0' && r <= '9') && r != '-' && r != '_' {
+			return defaultPrefix
+		}
+	}
+	if len(p) > 24 {
+		p = p[:24]
+	}
+	return p
+}
+
+// ValidatePrefix rejects a prefix that would shadow an existing route.
+func ValidatePrefix(raw string) error {
+	p := NormalizePrefix(raw)
+	if p == "" {
+		return fmt.Errorf("prefix cannot be empty")
+	}
+	if _, reserved := reservedPrefixes[p]; reserved {
+		return fmt.Errorf("prefix %q is reserved by the system", p)
+	}
+	return nil
+}
+
+func splitWords(raw string) []string {
+	replaced := strings.NewReplacer(",", "\n", "，", "\n", ";", "\n", " ", "\n").Replace(raw)
+	var out []string
+	for _, line := range strings.Split(replaced, "\n") {
+		word := strings.TrimSpace(strings.ToLower(line))
+		if word != "" {
+			out = append(out, word)
+		}
+	}
+	return out
+}
+
+// PublicURL builds the user-facing short URL. When a dedicated short domain is
+// configured it wins over the site URL.
+func PublicURL(ctx context.Context, dep dependency.Dep, siteBase string, slug string) string {
+	return buildURL(LoadSettings(ctx, dep), siteBase, slug)
+}
+
+func buildURL(s Settings, siteBase string, slug string) string {
+	base := s.Domain
+	if base == "" {
+		base = siteBase
+	}
+	base = strings.TrimRight(base, "/")
+	return base + "/" + s.Prefix + "/" + slug
+}
+
+// MatchPath splits /{prefix}/{slug} for the frontend middleware. It returns
+// false for every path that is not an exact two-segment short link.
+func MatchPath(path string, prefix string) (slug string, ok bool) {
+	if !strings.HasPrefix(path, "/") {
+		return "", false
+	}
+	trimmed := strings.TrimPrefix(path, "/")
+	parts := strings.Split(trimmed, "/")
+	if len(parts) != 2 {
+		return "", false
+	}
+	if prefix == "" {
+		prefix = defaultPrefix
+	}
+	if parts[0] != prefix || parts[1] == "" {
+		return "", false
+	}
+	return parts[1], true
+}

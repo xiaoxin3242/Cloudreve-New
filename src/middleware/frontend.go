@@ -3,6 +3,7 @@ package middleware
 import (
 	"github.com/cloudreve/Cloudreve/v4/application/dependency"
 	"github.com/cloudreve/Cloudreve/v4/pkg/util"
+	"github.com/cloudreve/Cloudreve/v4/service/shortlink"
 	"github.com/gin-gonic/gin"
 	"io"
 	"net/http"
@@ -47,6 +48,12 @@ func FrontendFileHandler(dep dependency.Dep) gin.HandlerFunc {
 			strings.HasPrefix(path, "/s/") ||
 			path == "/manifest.json" {
 			c.Next()
+			return
+		}
+
+		// Short links must be resolved before the SPA fallback because their
+		// prefix is configurable and therefore cannot be a static route.
+		if shortlink.TryServe(c, dep) {
 			return
 		}
 

@@ -1,0 +1,623 @@
+import {
+  Alert,
+  Box,
+  Button,
+  Checkbox,
+  Chip,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogTitle,
+  FormControl,
+  InputLabel,
+  MenuItem,
+  Paper,
+  Select,
+  Stack,
+  Switch,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableRow,
+  TextField,
+  Tooltip,
+  Typography,
+  useMediaQuery,
+  useTheme,
+} from "@mui/material";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
+import {
+  batchShortLinks,
+  getShortLinkStats,
+  listShortLinks,
+  purgeShortLinkVisits,
+  setShortLinkEnabled,
+  ShortLink,
+  ShortLinkBatchAction,
+  ShortLinkStats,
+} from "../../../api/shortlink.ts";
+import { useAppDispatch } from "../../../redux/hooks.ts";
+import { copyToClipboard } from "../../../util";
+import TablePagination from "../Common/TablePagination";
+import TimeBadge from "../../Common/TimeBadge";
+import Broom from "../../Icons/Broom";
+import CopyOutlined from "../../Icons/CopyOutlined";
+import ArrowClockwise from "../../Icons/ArrowClockwise";
+import Delete from "../../Icons/Delete";
+import Open from "../../Icons/Open";
+import ShortLinkDetailDialog from "./ShortLinkDetailDialog";
+import ShortLinkSettingsDialog from "./ShortLinkSettingsDialog";
+
+interface AppliedFilters {
+  keyword: string;
+  status: string;
+  since: string;
+  until: string;
+}
+
+const emptyFilters: AppliedFilters = { keyword: "", status: "", since: "", until: "" };
+
+const ShortLinkList = () => {
+  const dispatch = useAppDispatch();
+  const { t } = useTranslation("dashboard");
+  const theme = useTheme();
+  const isNarrow = useMediaQuery(theme.breakpoints.down("md"));
+
+  const [items, setItems] = useState<ShortLink[]>([]);
+  const [stats, setStats] = useState<ShortLinkStats | null>(null);
+  const [total, setTotal] = useState(0);
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(20);
+  const [loading, setLoading] = useState(false);
+  const [selected, setSelected] = useState<number[]>([]);
+  const [notice, setNotice] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  const [filters, setFilters] = useState<AppliedFilters>(emptyFilters);
+  const [applied, setApplied] = useState<AppliedFilters>(emptyFilters);
+  const [orderBy, setOrderBy] = useState("hits");
+  const [orderDirection, setOrderDirection] = useState<"asc" | "desc">("desc");
+
+  const [detail, setDetail] = useState<ShortLink | null>(null);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [deleteTargets, setDeleteTargets] = useState<number[]>([]);
+
+  const buildParams = useCallback(() => {
+    const toIso = (value: string, endOfMinute: boolean) => {
+      if (!value) return undefined;
+      const parsed = new Date(value);
+      if (Number.isNaN(parsed.getTime())) return undefined;
+      if (endOfMinute && value.length === 16) {
+        return new Date(parsed.getTime() + 59_999).toISOString();
+      }
+      return parsed.toISOString();
+    };
+
+    return {
+      keyword: applied.keyword.trim() || undefined,
+      status: applied.status || undefined,
+      since: toIso(applied.since, false),
+      until: toIso(applied.until, true),
+      order_by: orderBy,
+      order_direction: orderDirection,
+    };
+  }, [applied, orderBy, orderDirection]);
+
+  const load = useCallback(() => {
+    setLoading(true);
+    setError("");
+    dispatch(listShortLinks({ ...buildParams(), page, page_size: pageSize }))
+      .then((resp) => {
+        const list = resp?.items ?? [];
+        const count = resp?.total ?? 0;
+        setItems(list);
+        setTotal(count);
+        setSelected((prev) => prev.filter((id) => list.some((item) => item.id === id)));
+        if (list.length === 0 && count > 0 && page > 1) {
+          setPage(1);
+        }
+      })
+      .catch((e) => setError(e instanceof Error ? e.message : t("shortlink.loadFailed")))
+      .finally(() => setLoading(false));
+  }, [dispatch, page, pageSize, buildParams, t]);
+
+  const loadStats = useCallback(() => {
+    dispatch(getShortLinkStats())
+      .then((res) => setStats(res ?? null))
+      .catch(() => undefined);
+  }, [dispatch]);
+
+  useEffect(load, [load]);
+  useEffect(loadStats, [loadStats]);
+
+  const refresh = () => {
+    load();
+    loadStats();
+  };
+
+  const applyFilters = () => {
+    setPage(1);
+    setApplied({ ...filters });
+  };
+
+  const resetFilters = () => {
+    setPage(1);
+    setFilters({ ...emptyFilters });
+    setApplied({ ...emptyFilters });
+  };
+
+  const toggleSort = (field: string) => {
+    if (orderBy === field) {
+      setOrderDirection((prev) => (prev === "desc" ? "asc" : "desc"));
+    } else {
+      setOrderBy(field);
+      setOrderDirection("desc");
+    }
+    setPage(1);
+  };
+
+  const runBatch = (ids: number[], action: ShortLinkBatchAction, doneMessage: string) => {
+    setBusy(true);
+    setNotice("");
+    setError("");
+    dispatch(batchShortLinks(ids, action))
+      .then((res) => {
+        setNotice(t("shortlink.batchDone", { count: res?.affected ?? 0 }) || doneMessage);
+        setSelected([]);
+        refresh();
+      })
+      .catch((e) => setError(e instanceof Error ? e.message : t("shortlink.actionFailed")))
+      .finally(() => setBusy(false));
+  };
+
+  const requestDelete = (ids: number[]) => {
+    if (ids.length > 0) {
+      setDeleteTargets(ids);
+    }
+  };
+
+  const confirmDelete = () => {
+    const ids = deleteTargets;
+    setDeleteTargets([]);
+    runBatch(ids, "delete", t("shortlink.deleted"));
+  };
+
+  const toggleEnabled = (link: ShortLink) => {
+    setBusy(true);
+    dispatch(setShortLinkEnabled(link.id, !link.enabled))
+      .then(() => {
+        setItems((prev) => prev.map((item) => (item.id === link.id ? { ...item, enabled: !link.enabled } : item)));
+        loadStats();
+      })
+      .catch((e) => setError(e instanceof Error ? e.message : t("shortlink.actionFailed")))
+      .finally(() => setBusy(false));
+  };
+
+  const purgeVisits = () => {
+    setBusy(true);
+    dispatch(purgeShortLinkVisits())
+      .then((res) => setNotice(t("shortlink.purged", { count: res?.affected ?? 0 })))
+      .catch((e) => setError(e instanceof Error ? e.message : t("shortlink.actionFailed")))
+      .finally(() => setBusy(false));
+  };
+
+  const allSelected = items.length > 0 && selected.length === items.length;
+  const toggleSelectAll = () => {
+    setSelected(allSelected ? [] : items.map((item) => item.id));
+  };
+
+  const trendMax = useMemo(() => Math.max(1, ...(stats?.trend ?? []).map((point) => point.count)), [stats?.trend]);
+
+  return (
+    <Box sx={{ p: { xs: 2, md: 3 } }}>
+      <Stack direction="row" alignItems="center" justifyContent="space-between" spacing={2} sx={{ mb: 2 }}>
+        <Box>
+          <Typography variant="h5" fontWeight={600}>
+            {t("shortlink.title")}
+          </Typography>
+          <Typography variant="body2" color="text.secondary">
+            {t("shortlink.description")}
+          </Typography>
+        </Box>
+        <Stack direction="row" spacing={1}>
+          <Tooltip title={t("shortlink.refresh")}>
+            <Button size="small" onClick={refresh} startIcon={<ArrowClockwise fontSize="small" />}>
+              {t("shortlink.refresh")}
+            </Button>
+          </Tooltip>
+          <Button size="small" variant="outlined" onClick={() => setSettingsOpen(true)}>
+            {t("shortlink.settings")}
+          </Button>
+        </Stack>
+      </Stack>
+
+      {error && (
+        <Alert severity="error" sx={{ mb: 2 }} onClose={() => setError("")}>
+          {error}
+        </Alert>
+      )}
+      {notice && (
+        <Alert severity="success" sx={{ mb: 2 }} onClose={() => setNotice("")}>
+          {notice}
+        </Alert>
+      )}
+
+      <Box
+        sx={{
+          display: "grid",
+          gridTemplateColumns: { xs: "repeat(2, 1fr)", md: "repeat(4, 1fr)" },
+          gap: 2,
+          mb: 2,
+        }}
+      >
+        <Paper variant="outlined" sx={{ p: 2 }}>
+          <Typography variant="caption" color="text.secondary">
+            {t("shortlink.total")}
+          </Typography>
+          <Typography variant="h5">{stats?.total ?? 0}</Typography>
+          <Typography variant="caption" color="text.secondary">
+            {t("shortlink.enabledCount", { count: stats?.enabled ?? 0 })}
+          </Typography>
+        </Paper>
+        <Paper variant="outlined" sx={{ p: 2 }}>
+          <Typography variant="caption" color="text.secondary">
+            {t("shortlink.disabledCount")}
+          </Typography>
+          <Typography variant="h5">{stats?.disabled ?? 0}</Typography>
+          <Typography variant="caption" color="text.secondary">
+            {t("shortlink.invalidCount", { count: stats?.invalidated ?? 0 })}
+          </Typography>
+        </Paper>
+        <Paper variant="outlined" sx={{ p: 2 }}>
+          <Typography variant="caption" color="text.secondary">
+            {t("shortlink.totalHits")}
+          </Typography>
+          <Typography variant="h5">{stats?.total_hits ?? 0}</Typography>
+          <Typography variant="caption" color="text.secondary">
+            {t("shortlink.todayHits", { count: stats?.today_hits ?? 0 })}
+          </Typography>
+        </Paper>
+        <Paper variant="outlined" sx={{ p: 2 }}>
+          <Typography variant="caption" color="text.secondary">
+            {t("shortlink.trend")}
+          </Typography>
+          <Stack direction="row" alignItems="flex-end" spacing={0.5} sx={{ height: 40, mt: 0.5 }}>
+            {(stats?.trend ?? []).map((point) => (
+              <Tooltip key={point.date} title={t("shortlink.trendPoint", { date: point.date, count: point.count })}>
+                <Box
+                  sx={{
+                    width: 10,
+                    height: `${Math.max(6, (point.count / trendMax) * 100)}%`,
+                    bgcolor: point.count > 0 ? "primary.main" : "action.disabledBackground",
+                    borderRadius: 0.5,
+                  }}
+                />
+              </Tooltip>
+            ))}
+          </Stack>
+        </Paper>
+      </Box>
+
+      {(stats?.top?.length ?? 0) > 0 && (
+        <Paper variant="outlined" sx={{ p: 1.5, mb: 2 }}>
+          <Typography variant="subtitle2" sx={{ mb: 1 }}>
+            {t("shortlink.topLinks")}
+          </Typography>
+          <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
+            {stats?.top.slice(0, 10).map((link) => (
+              <Chip
+                key={link.id}
+                size="small"
+                label={`/${link.slug} · ${link.hits}`}
+                onClick={() => setDetail(link)}
+                clickable
+              />
+            ))}
+          </Stack>
+        </Paper>
+      )}
+
+      <Paper variant="outlined" sx={{ p: 2, mb: 2 }}>
+        <Stack direction={isNarrow ? "column" : "row"} spacing={1.5} alignItems={isNarrow ? "stretch" : "center"}>
+          <TextField
+            size="small"
+            label={t("shortlink.filterKeyword")}
+            value={filters.keyword}
+            onChange={(e) => setFilters({ ...filters, keyword: e.target.value })}
+            onKeyDown={(e) => e.key === "Enter" && applyFilters()}
+          />
+          <FormControl size="small" sx={{ minWidth: 140 }}>
+            <InputLabel>{t("shortlink.status")}</InputLabel>
+            <Select
+              label={t("shortlink.status")}
+              value={filters.status}
+              onChange={(e) => setFilters({ ...filters, status: String(e.target.value) })}
+            >
+              <MenuItem value="">{t("shortlink.statusAll")}</MenuItem>
+              <MenuItem value="enabled">{t("shortlink.statusEnabled")}</MenuItem>
+              <MenuItem value="disabled">{t("shortlink.statusDisabled")}</MenuItem>
+              <MenuItem value="invalid">{t("shortlink.statusInvalid")}</MenuItem>
+            </Select>
+          </FormControl>
+          <TextField
+            size="small"
+            type="datetime-local"
+            label={t("shortlink.since")}
+            value={filters.since}
+            onChange={(e) => setFilters({ ...filters, since: e.target.value })}
+            slotProps={{ inputLabel: { shrink: true } }}
+          />
+          <TextField
+            size="small"
+            type="datetime-local"
+            label={t("shortlink.until")}
+            value={filters.until}
+            onChange={(e) => setFilters({ ...filters, until: e.target.value })}
+            slotProps={{ inputLabel: { shrink: true } }}
+          />
+          <Stack direction="row" spacing={1}>
+            <Button variant="contained" size="small" onClick={applyFilters} disabled={loading}>
+              {t("shortlink.apply")}
+            </Button>
+            <Button size="small" onClick={resetFilters}>
+              {t("shortlink.reset")}
+            </Button>
+          </Stack>
+        </Stack>
+      </Paper>
+
+      <Paper variant="outlined" sx={{ p: 2 }}>
+        <Stack
+          direction={isNarrow ? "column" : "row"}
+          spacing={1}
+          alignItems={isNarrow ? "stretch" : "center"}
+          justifyContent="space-between"
+          sx={{ mb: 1 }}
+        >
+          <Typography variant="subtitle2">
+            {selected.length > 0 ? t("shortlink.selected", { count: selected.length }) : t("shortlink.list")}
+          </Typography>
+          <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
+            <Button
+              size="small"
+              disabled={selected.length === 0 || busy}
+              onClick={() => runBatch(selected, "enable", t("shortlink.enabledDone"))}
+            >
+              {t("shortlink.enable")}
+            </Button>
+            <Button
+              size="small"
+              disabled={selected.length === 0 || busy}
+              onClick={() => runBatch(selected, "disable", t("shortlink.disabledDone"))}
+            >
+              {t("shortlink.disable")}
+            </Button>
+            <Button
+              size="small"
+              color="warning"
+              disabled={selected.length === 0 || busy}
+              onClick={() => runBatch(selected, "blacklist", t("shortlink.blacklisted"))}
+            >
+              {t("shortlink.blacklist")}
+            </Button>
+            <Button
+              size="small"
+              color="error"
+              disabled={selected.length === 0 || busy}
+              onClick={() => requestDelete(selected)}
+            >
+              {t("shortlink.delete")}
+            </Button>
+            <Button size="small" disabled={busy} onClick={() => runBatch([], "enable_all", t("shortlink.enabledDone"))}>
+              {t("shortlink.enableAll")}
+            </Button>
+            <Button
+              size="small"
+              disabled={busy}
+              onClick={() => runBatch([], "disable_all", t("shortlink.disabledDone"))}
+            >
+              {t("shortlink.disableAll")}
+            </Button>
+            <Tooltip title={t("shortlink.purgeHint")}>
+              <Button size="small" startIcon={<Broom fontSize="small" />} disabled={busy} onClick={purgeVisits}>
+                {t("shortlink.purge")}
+              </Button>
+            </Tooltip>
+          </Stack>
+        </Stack>
+
+        <Box sx={{ overflowX: "auto" }}>
+          <Table size="small" sx={{ minWidth: isNarrow ? 560 : 900 }}>
+            <TableHead>
+              <TableRow>
+                <TableCell padding="checkbox">
+                  <Checkbox
+                    size="small"
+                    checked={allSelected}
+                    indeterminate={selected.length > 0 && !allSelected}
+                    onChange={toggleSelectAll}
+                  />
+                </TableCell>
+                <TableCell>{t("shortlink.colLink")}</TableCell>
+                <TableCell>{t("shortlink.colFile")}</TableCell>
+                {!isNarrow && <TableCell>{t("shortlink.colOwner")}</TableCell>}
+                <TableCell>{t("shortlink.colStatus")}</TableCell>
+                <TableCell sx={{ cursor: "pointer", whiteSpace: "nowrap" }} onClick={() => toggleSort("hits")}>
+                  {t("shortlink.colHits")}
+                  {orderBy === "hits" ? (orderDirection === "desc" ? " ↓" : " ↑") : ""}
+                </TableCell>
+                {!isNarrow && <TableCell>{t("shortlink.colLastAccess")}</TableCell>}
+                {!isNarrow && (
+                  <TableCell sx={{ cursor: "pointer", whiteSpace: "nowrap" }} onClick={() => toggleSort("created_at")}>
+                    {t("shortlink.colCreated")}
+                    {orderBy === "created_at" ? (orderDirection === "desc" ? " ↓" : " ↑") : ""}
+                  </TableCell>
+                )}
+                <TableCell align="right">{t("shortlink.colActions")}</TableCell>
+              </TableRow>
+            </TableHead>
+            <TableBody>
+              {items.map((link) => (
+                <TableRow key={link.id} hover selected={selected.includes(link.id)}>
+                  <TableCell padding="checkbox">
+                    <Checkbox
+                      size="small"
+                      checked={selected.includes(link.id)}
+                      onChange={() =>
+                        setSelected((prev) =>
+                          prev.includes(link.id) ? prev.filter((id) => id !== link.id) : [...prev, link.id],
+                        )
+                      }
+                    />
+                  </TableCell>
+                  <TableCell>
+                    <Stack direction="row" alignItems="center" spacing={0.5}>
+                      <Box sx={{ minWidth: 0 }}>
+                        <Typography variant="body2" sx={{ fontFamily: "monospace" }} noWrap>
+                          /{link.slug}
+                        </Typography>
+                        <Typography variant="caption" color="text.secondary" noWrap sx={{ display: "block" }}>
+                          {link.url}
+                        </Typography>
+                      </Box>
+                      <Tooltip title={t("shortlink.copy")}>
+                        <span>
+                          <Button size="small" sx={{ minWidth: 0, px: 0.5 }} onClick={() => copyToClipboard(link.url)}>
+                            <CopyOutlined fontSize="small" />
+                          </Button>
+                        </span>
+                      </Tooltip>
+                    </Stack>
+                  </TableCell>
+                  <TableCell>
+                    <Typography variant="body2" noWrap sx={{ maxWidth: 260 }}>
+                      {link.file_name_live || link.file_name || "-"}
+                    </Typography>
+                  </TableCell>
+                  {!isNarrow && (
+                    <TableCell>
+                      <Typography variant="body2" noWrap>
+                        {link.owner_nick || link.owner_email || `#${link.owner_id}`}
+                      </Typography>
+                    </TableCell>
+                  )}
+                  <TableCell>
+                    <Stack direction="row" alignItems="center" spacing={1}>
+                      <Switch
+                        size="small"
+                        checked={link.enabled && !link.invalidated}
+                        disabled={link.invalidated || busy}
+                        onChange={() => toggleEnabled(link)}
+                      />
+                      <Typography variant="caption" color={link.invalidated ? "error.main" : "text.secondary"}>
+                        {link.invalidated
+                          ? t("shortlink.statusInvalid")
+                          : link.enabled
+                            ? t("shortlink.statusEnabled")
+                            : t("shortlink.statusDisabled")}
+                      </Typography>
+                    </Stack>
+                  </TableCell>
+                  <TableCell>
+                    <Typography variant="body2">{link.hits}</Typography>
+                  </TableCell>
+                  {!isNarrow && (
+                    <TableCell>
+                      {link.last_access_at ? (
+                        <TimeBadge datetime={link.last_access_at} variant="inherit" timeAgoThreshold={0} />
+                      ) : (
+                        "-"
+                      )}
+                    </TableCell>
+                  )}
+                  {!isNarrow && (
+                    <TableCell>
+                      <TimeBadge datetime={link.created_at} variant="inherit" timeAgoThreshold={0} />
+                    </TableCell>
+                  )}
+                  <TableCell align="right">
+                    <Tooltip title={t("shortlink.detail")}>
+                      <Button size="small" sx={{ minWidth: 0, px: 0.5 }} onClick={() => setDetail(link)}>
+                        <Open fontSize="small" />
+                      </Button>
+                    </Tooltip>
+                    <Tooltip title={t("shortlink.delete")}>
+                      <span>
+                        <Button
+                          size="small"
+                          color="error"
+                          sx={{ minWidth: 0, px: 0.5 }}
+                          onClick={() => requestDelete([link.id])}
+                        >
+                          <Delete fontSize="small" />
+                        </Button>
+                      </span>
+                    </Tooltip>
+                  </TableCell>
+                </TableRow>
+              ))}
+              {items.length === 0 && (
+                <TableRow>
+                  <TableCell colSpan={9} align="center" sx={{ py: 4 }}>
+                    <Typography variant="body2" color="text.secondary">
+                      {loading ? t("shortlink.loading") : t("shortlink.empty")}
+                    </Typography>
+                  </TableCell>
+                </TableRow>
+              )}
+            </TableBody>
+          </Table>
+        </Box>
+
+        <TablePagination
+          page={page}
+          totalItems={total}
+          rowsPerPage={pageSize}
+          rowsPerPageOptions={[10, 20, 50, 100]}
+          onRowsPerPageChange={(size) => {
+            setPageSize(size);
+            setPage(1);
+          }}
+          onChange={(_event, value) => setPage(value)}
+        />
+      </Paper>
+
+      {detail && (
+        <ShortLinkDetailDialog
+          link={detail}
+          open={Boolean(detail)}
+          onClose={() => setDetail(null)}
+          onChanged={() => {
+            refresh();
+            dispatch(listShortLinks({ ...buildParams(), page, page_size: pageSize }))
+              .then((resp) => {
+                const next = resp?.items?.find((item) => item.id === detail.id);
+                if (next) setDetail(next);
+              })
+              .catch(() => undefined);
+          }}
+        />
+      )}
+
+      <ShortLinkSettingsDialog open={settingsOpen} onClose={() => setSettingsOpen(false)} onSaved={refresh} />
+
+      <Dialog open={deleteTargets.length > 0} onClose={() => setDeleteTargets([])} maxWidth="xs" fullWidth>
+        <DialogTitle>{t("shortlink.deleteTitle")}</DialogTitle>
+        <DialogContent>
+          <Typography variant="body2">{t("shortlink.deleteConfirm", { count: deleteTargets.length })}</Typography>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setDeleteTargets([])}>{t("common.cancel")}</Button>
+          <Button color="error" variant="contained" onClick={confirmDelete}>
+            {t("shortlink.delete")}
+          </Button>
+        </DialogActions>
+      </Dialog>
+    </Box>
+  );
+};
+
+export default ShortLinkList;

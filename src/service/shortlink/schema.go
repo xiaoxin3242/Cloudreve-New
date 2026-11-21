@@ -1,0 +1,180 @@
+package shortlink
+
+import (
+	"context"
+	"database/sql"
+	"fmt"
+
+	"entgo.io/ent/dialect"
+	"github.com/cloudreve/Cloudreve/v4/application/dependency"
+	"github.com/cloudreve/Cloudreve/v4/pkg/logging"
+)
+
+// EnsureSchema creates the three tables backing the module. It follows the same
+// pattern as the diagnostics schema: idempotent DDL executed on boot so an
+// existing installation upgrades without an external migration tool. Only the
+// first statement of every table is required; the rest are best-effort patches.
+func EnsureSchema(ctx context.Context, dep dependency.Dep, l logging.Logger) error {
+	drv := dep.DBClient().Driver()
+	if drv == nil {
+		return fmt.Errorf("database driver is unavailable")
+	}
+
+	var stmts []string
+	switch drv.Dialect() {
+	case dialect.MySQL:
+		stmts = []string{
+			"CREATE TABLE IF NOT EXISTS `short_links` (" +
+				"`id` bigint NOT NULL AUTO_INCREMENT," +
+				"`created_at` datetime NOT NULL," +
+				"`updated_at` datetime NOT NULL," +
+				"`slug` varchar(32) COLLATE utf8mb4_bin NOT NULL," +
+				"`direct_link_id` bigint NOT NULL," +
+				"`file_id` bigint NOT NULL DEFAULT 0," +
+				"`file_name` varchar(255) NOT NULL DEFAULT ''," +
+				"`owner_id` bigint NOT NULL DEFAULT 0," +
+				"`created_by` bigint NOT NULL DEFAULT 0," +
+				"`force_download` tinyint NOT NULL DEFAULT 0," +
+				"`enabled` tinyint NOT NULL DEFAULT 1," +
+				"`invalidated` tinyint NOT NULL DEFAULT 0," +
+				"`hits` bigint NOT NULL DEFAULT 0," +
+				"`last_access_at` datetime NULL," +
+				"`last_ip` varchar(64) NOT NULL DEFAULT ''," +
+				"`last_user_agent` varchar(512) NOT NULL DEFAULT ''," +
+				"`last_referer` varchar(512) NOT NULL DEFAULT ''," +
+				"PRIMARY KEY (`id`)," +
+				"UNIQUE KEY `short_links_slug` (`slug`)," +
+				"KEY `short_links_direct_link` (`direct_link_id`)," +
+				"KEY `short_links_file` (`file_id`)," +
+				"KEY `short_links_owner` (`owner_id`)," +
+				"KEY `short_links_enabled` (`enabled`)," +
+				"KEY `short_links_hits` (`hits`)" +
+				") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin",
+			"CREATE TABLE IF NOT EXISTS `short_link_visits` (" +
+				"`id` bigint NOT NULL AUTO_INCREMENT," +
+				"`short_link_id` bigint NOT NULL," +
+				"`slug` varchar(32) COLLATE utf8mb4_bin NOT NULL," +
+				"`created_at` datetime NOT NULL," +
+				"`ip` varchar(64) NOT NULL DEFAULT ''," +
+				"`user_agent` varchar(512) NOT NULL DEFAULT ''," +
+				"`referer` varchar(512) NOT NULL DEFAULT ''," +
+				"PRIMARY KEY (`id`)," +
+				"KEY `short_link_visits_link` (`short_link_id`, `created_at`)," +
+				"KEY `short_link_visits_created` (`created_at`)," +
+				"KEY `short_link_visits_slug` (`slug`)" +
+				") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
+			"CREATE TABLE IF NOT EXISTS `short_link_keywords` (" +
+				"`keyword` varchar(64) COLLATE utf8mb4_bin NOT NULL," +
+				"`type` varchar(8) NOT NULL DEFAULT 'black'," +
+				"`note` varchar(255) NOT NULL DEFAULT ''," +
+				"`created_at` datetime NOT NULL," +
+				"PRIMARY KEY (`keyword`)" +
+				") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin",
+		}
+	case dialect.Postgres:
+		stmts = []string{
+			`CREATE TABLE IF NOT EXISTS "short_links" (
+  "id" bigserial PRIMARY KEY,
+  "created_at" timestamp NOT NULL,
+  "updated_at" timestamp NOT NULL,
+  "slug" varchar(32) NOT NULL,
+  "direct_link_id" bigint NOT NULL,
+  "file_id" bigint NOT NULL DEFAULT 0,
+  "file_name" varchar(255) NOT NULL DEFAULT '',
+  "owner_id" bigint NOT NULL DEFAULT 0,
+  "created_by" bigint NOT NULL DEFAULT 0,
+  "force_download" smallint NOT NULL DEFAULT 0,
+  "enabled" smallint NOT NULL DEFAULT 1,
+  "invalidated" smallint NOT NULL DEFAULT 0,
+  "hits" bigint NOT NULL DEFAULT 0,
+  "last_access_at" timestamp NULL,
+  "last_ip" varchar(64) NOT NULL DEFAULT '',
+  "last_user_agent" varchar(512) NOT NULL DEFAULT '',
+  "last_referer" varchar(512) NOT NULL DEFAULT ''
+)`,
+			`CREATE UNIQUE INDEX IF NOT EXISTS "short_links_slug" ON "short_links" ("slug")`,
+			`CREATE INDEX IF NOT EXISTS "short_links_direct_link" ON "short_links" ("direct_link_id")`,
+			`CREATE INDEX IF NOT EXISTS "short_links_file" ON "short_links" ("file_id")`,
+			`CREATE INDEX IF NOT EXISTS "short_links_owner" ON "short_links" ("owner_id")`,
+			`CREATE INDEX IF NOT EXISTS "short_links_enabled" ON "short_links" ("enabled")`,
+			`CREATE INDEX IF NOT EXISTS "short_links_hits" ON "short_links" ("hits")`,
+			`CREATE TABLE IF NOT EXISTS "short_link_visits" (
+  "id" bigserial PRIMARY KEY,
+  "short_link_id" bigint NOT NULL,
+  "slug" varchar(32) NOT NULL,
+  "created_at" timestamp NOT NULL,
+  "ip" varchar(64) NOT NULL DEFAULT '',
+  "user_agent" varchar(512) NOT NULL DEFAULT '',
+  "referer" varchar(512) NOT NULL DEFAULT ''
+)`,
+			`CREATE INDEX IF NOT EXISTS "short_link_visits_link" ON "short_link_visits" ("short_link_id", "created_at")`,
+			`CREATE INDEX IF NOT EXISTS "short_link_visits_created" ON "short_link_visits" ("created_at")`,
+			`CREATE INDEX IF NOT EXISTS "short_link_visits_slug" ON "short_link_visits" ("slug")`,
+			`CREATE TABLE IF NOT EXISTS "short_link_keywords" (
+  "keyword" varchar(64) PRIMARY KEY,
+  "type" varchar(8) NOT NULL DEFAULT 'black',
+  "note" varchar(255) NOT NULL DEFAULT '',
+  "created_at" timestamp NOT NULL
+)`,
+		}
+	default: // SQLite and anything else that follows the SQLite syntax.
+		stmts = []string{
+			`CREATE TABLE IF NOT EXISTS "short_links" (
+  "id" integer NOT NULL PRIMARY KEY AUTOINCREMENT,
+  "created_at" datetime NOT NULL,
+  "updated_at" datetime NOT NULL,
+  "slug" varchar(32) NOT NULL,
+  "direct_link_id" bigint NOT NULL,
+  "file_id" bigint NOT NULL DEFAULT 0,
+  "file_name" varchar(255) NOT NULL DEFAULT '',
+  "owner_id" bigint NOT NULL DEFAULT 0,
+  "created_by" bigint NOT NULL DEFAULT 0,
+  "force_download" integer NOT NULL DEFAULT 0,
+  "enabled" integer NOT NULL DEFAULT 1,
+  "invalidated" integer NOT NULL DEFAULT 0,
+  "hits" bigint NOT NULL DEFAULT 0,
+  "last_access_at" datetime NULL,
+  "last_ip" varchar(64) NOT NULL DEFAULT '',
+  "last_user_agent" varchar(512) NOT NULL DEFAULT '',
+  "last_referer" varchar(512) NOT NULL DEFAULT ''
+)`,
+			`CREATE UNIQUE INDEX IF NOT EXISTS "short_links_slug" ON "short_links" ("slug")`,
+			`CREATE INDEX IF NOT EXISTS "short_links_direct_link" ON "short_links" ("direct_link_id")`,
+			`CREATE INDEX IF NOT EXISTS "short_links_file" ON "short_links" ("file_id")`,
+			`CREATE INDEX IF NOT EXISTS "short_links_owner" ON "short_links" ("owner_id")`,
+			`CREATE INDEX IF NOT EXISTS "short_links_enabled" ON "short_links" ("enabled")`,
+			`CREATE INDEX IF NOT EXISTS "short_links_hits" ON "short_links" ("hits")`,
+			`CREATE TABLE IF NOT EXISTS "short_link_visits" (
+  "id" integer NOT NULL PRIMARY KEY AUTOINCREMENT,
+  "short_link_id" bigint NOT NULL,
+  "slug" varchar(32) NOT NULL,
+  "created_at" datetime NOT NULL,
+  "ip" varchar(64) NOT NULL DEFAULT '',
+  "user_agent" varchar(512) NOT NULL DEFAULT '',
+  "referer" varchar(512) NOT NULL DEFAULT ''
+)`,
+			`CREATE INDEX IF NOT EXISTS "short_link_visits_link" ON "short_link_visits" ("short_link_id", "created_at")`,
+			`CREATE INDEX IF NOT EXISTS "short_link_visits_created" ON "short_link_visits" ("created_at")`,
+			`CREATE INDEX IF NOT EXISTS "short_link_visits_slug" ON "short_link_visits" ("slug")`,
+			`CREATE TABLE IF NOT EXISTS "short_link_keywords" (
+  "keyword" varchar(64) NOT NULL PRIMARY KEY,
+  "type" varchar(8) NOT NULL DEFAULT 'black',
+  "note" varchar(255) NOT NULL DEFAULT '',
+  "created_at" datetime NOT NULL
+)`,
+		}
+	}
+
+	for i, stmt := range stmts {
+		var res sql.Result
+		if err := drv.Exec(ctx, stmt, []any{}, &res); err != nil {
+			if i == 0 {
+				return fmt.Errorf("failed to create short link table: %w", err)
+			}
+			if l != nil {
+				l.Debug("Short link schema statement skipped: %s", err)
+			}
+		}
+	}
+	return nil
+}

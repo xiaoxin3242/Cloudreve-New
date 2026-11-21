@@ -1,0 +1,409 @@
+package shortlink
+
+import (
+	"context"
+	"database/sql"
+	"fmt"
+	"strings"
+	"time"
+
+	entsql "entgo.io/ent/dialect/sql"
+	"github.com/cloudreve/Cloudreve/v4/application/dependency"
+)
+
+// CreateInput describes a new short link. Slug may be empty to auto-generate.
+type CreateInput struct {
+	Slug          string
+	DirectLinkID  int
+	FileID        int
+	FileName      string
+	OwnerID       int
+	CreatedBy     int
+	ForceDownload bool
+}
+
+// Create inserts a short link, generating a unique slug when the caller did not
+// supply one.
+func Create(ctx context.Context, dep dependency.Dep, in CreateInput, settings Settings, siteBase string) (*Link, error) {
+	drv := dep.DBClient().Driver()
+	if drv == nil {
+		return nil, fmt.Errorf("database driver is unavailable")
+	}
+	if in.DirectLinkID <= 0 {
+		return nil, fmt.Errorf("direct link is required")
+	}
+
+	slug := strings.TrimSpace(in.Slug)
+	if slug == "" {
+		generated, err := UniqueSlug(ctx, dep, settings)
+		if err != nil {
+			return nil, err
+		}
+		slug = generated
+	} else {
+		if !settings.AllowCustom {
+			return nil, fmt.Errorf("custom short link keywords are disabled")
+		}
+		if err := ValidateSlug(ctx, dep, slug, settings); err != nil {
+			return nil, err
+		}
+		taken, err := SlugTaken(ctx, dep, slug)
+		if err != nil {
+			return nil, err
+		}
+		if taken {
+			return nil, fmt.Errorf("slug %q is already in use", slug)
+		}
+	}
+
+	now := time.Now()
+	insert := rebind(drv.Dialect(), `INSERT INTO short_links
+(created_at, updated_at, slug, direct_link_id, file_id, file_name, owner_id, created_by,
+force_download, enabled, invalidated, hits)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 0, 0)`)
+
+	force := 0
+	if in.ForceDownload {
+		force = 1
+	}
+	var res sql.Result
+	if err := drv.Exec(ctx, insert, []any{now, now, slug, in.DirectLinkID, in.FileID, in.FileName,
+		in.OwnerID, in.CreatedBy, force}, &res); err != nil {
+		return nil, fmt.Errorf("failed to create short link: %w", err)
+	}
+
+	id, err := findID(ctx, dep, slug)
+	if err != nil {
+		return nil, err
+	}
+	link, err := Get(ctx, dep, id, siteBase)
+	if err != nil {
+		return nil, err
+	}
+	if link == nil {
+		return nil, fmt.Errorf("short link disappeared after creation")
+	}
+	return link, nil
+}
+
+// FindExisting returns an enabled short link already created by the same user
+// for the same direct link, so repeated clicks do not pile up duplicates.
+func FindExisting(ctx context.Context, dep dependency.Dep, directLinkID, createdBy int, forceDownload bool, siteBase string) (*Link, error) {
+	drv := dep.DBClient().Driver()
+	if drv == nil {
+		return nil, fmt.Errorf("database driver is unavailable")
+	}
+
+	force := 0
+	if forceDownload {
+		force = 1
+	}
+	query := rebind(drv.Dialect(), `SELECT id FROM short_links
+WHERE direct_link_id = ? AND created_by = ? AND force_download = ? AND enabled = 1 AND invalidated = 0
+ORDER BY id DESC LIMIT 1`)
+	var rows entsql.Rows
+	if err := drv.Query(ctx, query, []any{directLinkID, createdBy, force}, &rows); err != nil {
+		return nil, fmt.Errorf("failed to query existing short link: %w", err)
+	}
+	defer rows.Close()
+	if !rows.Next() {
+		return nil, nil
+	}
+	var id int
+	if err := rows.Scan(&id); err != nil {
+		return nil, fmt.Errorf("failed to scan short link id: %w", err)
+	}
+	return Get(ctx, dep, id, siteBase)
+}
+
+// FindByDirectLink returns every short link pointing at one direct link.
+func FindByDirectLink(ctx context.Context, dep dependency.Dep, directLinkID int, siteBase string) ([]*Link, error) {
+	const size = 100
+	res, err := List(ctx, dep, Filter{DirectLinkID: directLinkID, Page: 1, PageSize: size, OrderBy: "created_at", OrderDirection: "desc"}, siteBase)
+	if err != nil {
+		return nil, err
+	}
+	return res.Items, nil
+}
+
+// UpdateSlug renames a short link.
+func UpdateSlug(ctx context.Context, dep dependency.Dep, id int, slug string, settings Settings) error {
+	drv := dep.DBClient().Driver()
+	if drv == nil {
+		return fmt.Errorf("database driver is unavailable")
+	}
+
+	slug = strings.TrimSpace(slug)
+	if err := ValidateSlug(ctx, dep, slug, settings); err != nil {
+		return err
+	}
+
+	current, err := Get(ctx, dep, id, "")
+	if err != nil {
+		return err
+	}
+	if current == nil {
+		return fmt.Errorf("short link not found")
+	}
+	if current.Slug != slug {
+		taken, err := SlugTaken(ctx, dep, slug)
+		if err != nil {
+			return err
+		}
+		if taken {
+			return fmt.Errorf("slug %q is already in use", slug)
+		}
+	}
+
+	var res sql.Result
+	query := rebind(drv.Dialect(), `UPDATE short_links SET slug = ?, updated_at = ? WHERE id = ?`)
+	if err := drv.Exec(ctx, query, []any{slug, time.Now(), id}, &res); err != nil {
+		return fmt.Errorf("failed to update short link: %w", err)
+	}
+	return nil
+}
+
+// SetForceDownload toggles the download behaviour of one link.
+func SetForceDownload(ctx context.Context, dep dependency.Dep, id int, forceDownload bool) error {
+	drv := dep.DBClient().Driver()
+	if drv == nil {
+		return fmt.Errorf("database driver is unavailable")
+	}
+	force := 0
+	if forceDownload {
+		force = 1
+	}
+	var res sql.Result
+	query := rebind(drv.Dialect(), `UPDATE short_links SET force_download = ?, updated_at = ? WHERE id = ?`)
+	if err := drv.Exec(ctx, query, []any{force, time.Now(), id}, &res); err != nil {
+		return fmt.Errorf("failed to update short link: %w", err)
+	}
+	return nil
+}
+
+// SetEnabled enables or disables a batch of links.
+func SetEnabled(ctx context.Context, dep dependency.Dep, ids []int, enabled bool) (int64, error) {
+	drv := dep.DBClient().Driver()
+	if drv == nil {
+		return 0, fmt.Errorf("database driver is unavailable")
+	}
+	ids = uniqueIDs(ids)
+	if len(ids) == 0 {
+		return 0, nil
+	}
+
+	value := 0
+	if enabled {
+		value = 1
+	}
+	args := []any{value, time.Now()}
+	for _, id := range ids {
+		args = append(args, id)
+	}
+	query := rebind(drv.Dialect(), `UPDATE short_links SET enabled = ?, updated_at = ? WHERE id IN (`+placeholders(len(ids))+`)`)
+
+	var res sql.Result
+	if err := drv.Exec(ctx, query, args, &res); err != nil {
+		return 0, fmt.Errorf("failed to update short links: %w", err)
+	}
+	affected, _ := res.RowsAffected()
+	return affected, nil
+}
+
+// Delete removes links and their visit history.
+func Delete(ctx context.Context, dep dependency.Dep, ids []int) (int64, error) {
+	drv := dep.DBClient().Driver()
+	if drv == nil {
+		return 0, fmt.Errorf("database driver is unavailable")
+	}
+	ids = uniqueIDs(ids)
+	if len(ids) == 0 {
+		return 0, nil
+	}
+
+	args := make([]any, 0, len(ids))
+	for _, id := range ids {
+		args = append(args, id)
+	}
+
+	var res sql.Result
+	visitQuery := rebind(drv.Dialect(), `DELETE FROM short_link_visits WHERE short_link_id IN (`+placeholders(len(ids))+`)`)
+	if err := drv.Exec(ctx, visitQuery, args, &res); err != nil {
+		dep.Logger().Debug("Failed to delete short link visits: %s", err)
+	}
+
+	deleteQuery := rebind(drv.Dialect(), `DELETE FROM short_links WHERE id IN (`+placeholders(len(ids))+`)`)
+	if err := drv.Exec(ctx, deleteQuery, args, &res); err != nil {
+		return 0, fmt.Errorf("failed to delete short links: %w", err)
+	}
+	affected, _ := res.RowsAffected()
+	return affected, nil
+}
+
+// Keyword is one black/white list entry.
+type Keyword struct {
+	Keyword   string    `json:"keyword"`
+	Type      string    `json:"type"`
+	Note      string    `json:"note,omitempty"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+// ListKeywords returns every keyword entry.
+func ListKeywords(ctx context.Context, dep dependency.Dep) ([]*Keyword, error) {
+	drv := dep.DBClient().Driver()
+	if drv == nil {
+		return nil, fmt.Errorf("database driver is unavailable")
+	}
+
+	query := rebind(drv.Dialect(), `SELECT keyword, type, note, created_at FROM short_link_keywords ORDER BY type ASC, keyword ASC`)
+	var rows entsql.Rows
+	if err := drv.Query(ctx, query, []any{}, &rows); err != nil {
+		return nil, fmt.Errorf("failed to list keywords: %w", err)
+	}
+	defer rows.Close()
+
+	out := make([]*Keyword, 0, 32)
+	for rows.Next() {
+		item := &Keyword{}
+		if err := rows.Scan(&item.Keyword, &item.Type, &item.Note, &item.CreatedAt); err != nil {
+			return nil, fmt.Errorf("failed to scan keyword: %w", err)
+		}
+		out = append(out, item)
+	}
+	return out, nil
+}
+
+// UpsertKeyword adds or replaces one keyword entry.
+func UpsertKeyword(ctx context.Context, dep dependency.Dep, keyword, kind, note string) error {
+	drv := dep.DBClient().Driver()
+	if drv == nil {
+		return fmt.Errorf("database driver is unavailable")
+	}
+
+	keyword = strings.ToLower(strings.TrimSpace(keyword))
+	if keyword == "" {
+		return fmt.Errorf("keyword cannot be empty")
+	}
+	if len(keyword) > 64 {
+		keyword = keyword[:64]
+	}
+	if kind != "white" {
+		kind = "black"
+	}
+	if len(note) > 255 {
+		note = note[:255]
+	}
+
+	now := time.Now()
+	var res sql.Result
+	// A portable upsert: update first, insert when nothing matched.
+	update := rebind(drv.Dialect(), `UPDATE short_link_keywords SET type = ?, note = ? WHERE keyword = ?`)
+	if err := drv.Exec(ctx, update, []any{kind, note, keyword}, &res); err == nil {
+		if affected, _ := res.RowsAffected(); affected > 0 {
+			InvalidateKeywords()
+			return nil
+		}
+	}
+
+	insert := rebind(drv.Dialect(), `INSERT INTO short_link_keywords (keyword, type, note, created_at) VALUES (?, ?, ?, ?)`)
+	if err := drv.Exec(ctx, insert, []any{keyword, kind, note, now}, &res); err != nil {
+		return fmt.Errorf("failed to save keyword: %w", err)
+	}
+	InvalidateKeywords()
+	return nil
+}
+
+// DeleteKeywords removes keyword entries.
+func DeleteKeywords(ctx context.Context, dep dependency.Dep, keywords []string) (int64, error) {
+	drv := dep.DBClient().Driver()
+	if drv == nil {
+		return 0, fmt.Errorf("database driver is unavailable")
+	}
+	if len(keywords) == 0 {
+		return 0, nil
+	}
+
+	args := make([]any, 0, len(keywords))
+	for _, word := range keywords {
+		args = append(args, strings.ToLower(strings.TrimSpace(word)))
+	}
+	query := rebind(drv.Dialect(), `DELETE FROM short_link_keywords WHERE keyword IN (`+placeholders(len(args))+`)`)
+
+	var res sql.Result
+	if err := drv.Exec(ctx, query, args, &res); err != nil {
+		return 0, fmt.Errorf("failed to delete keywords: %w", err)
+	}
+	InvalidateKeywords()
+	affected, _ := res.RowsAffected()
+	return affected, nil
+}
+
+func findID(ctx context.Context, dep dependency.Dep, slug string) (int, error) {
+	drv := dep.DBClient().Driver()
+	if drv == nil {
+		return 0, fmt.Errorf("database driver is unavailable")
+	}
+	query := rebind(drv.Dialect(), `SELECT id FROM short_links WHERE slug = ? LIMIT 1`)
+	var rows entsql.Rows
+	if err := drv.Query(ctx, query, []any{slug}, &rows); err != nil {
+		return 0, fmt.Errorf("failed to query new short link: %w", err)
+	}
+	defer rows.Close()
+	if !rows.Next() {
+		return 0, fmt.Errorf("short link was not created")
+	}
+	var id int
+	if err := rows.Scan(&id); err != nil {
+		return 0, fmt.Errorf("failed to scan new short link: %w", err)
+	}
+	return id, nil
+}
+
+func uniqueIDs(ids []int) []int {
+	seen := make(map[int]struct{}, len(ids))
+	out := make([]int, 0, len(ids))
+	for _, id := range ids {
+		if id <= 0 {
+			continue
+		}
+		if _, ok := seen[id]; ok {
+			continue
+		}
+		seen[id] = struct{}{}
+		out = append(out, id)
+	}
+	return out
+}
+
+func placeholders(n int) string {
+	if n <= 0 {
+		return ""
+	}
+	return strings.TrimSuffix(strings.Repeat("?,", n), ",")
+}
+
+// AllIDs returns the ids of every link that still points at a valid direct
+// link. It backs the enable-all / disable-all actions.
+func AllIDs(ctx context.Context, dep dependency.Dep) ([]int, error) {
+	drv := dep.DBClient().Driver()
+	if drv == nil {
+		return nil, fmt.Errorf("database driver is unavailable")
+	}
+
+	query := rebind(drv.Dialect(), `SELECT id FROM short_links WHERE invalidated = 0 ORDER BY id ASC LIMIT 5000`)
+	var rows entsql.Rows
+	if err := drv.Query(ctx, query, []any{}, &rows); err != nil {
+		return nil, fmt.Errorf("failed to list short link ids: %w", err)
+	}
+	defer rows.Close()
+
+	ids := make([]int, 0, 128)
+	for rows.Next() {
+		var id int
+		if err := rows.Scan(&id); err != nil {
+			return nil, fmt.Errorf("failed to scan short link id: %w", err)
+		}
+		ids = append(ids, id)
+	}
+	return ids, nil
+}

@@ -1,0 +1,357 @@
+package shortlink
+
+import (
+	"context"
+	"database/sql"
+	"fmt"
+	"net/url"
+	"strings"
+	"sync"
+	"time"
+
+	entsql "entgo.io/ent/dialect/sql"
+	"github.com/cloudreve/Cloudreve/v4/application/dependency"
+	"github.com/cloudreve/Cloudreve/v4/inventory"
+	"github.com/cloudreve/Cloudreve/v4/pkg/cluster/routes"
+	"github.com/cloudreve/Cloudreve/v4/pkg/filemanager/fs"
+	"github.com/cloudreve/Cloudreve/v4/pkg/filemanager/manager"
+	"github.com/cloudreve/Cloudreve/v4/pkg/hashid"
+	"github.com/gin-gonic/gin"
+)
+
+// redirectRecord is the database row needed to serve a short link.
+type redirectRecord struct {
+	ID            int
+	DirectLinkID  int
+	Enabled       bool
+	Invalidated   bool
+	ForceDownload bool
+	FileName      string
+}
+
+// hit is one recorded visit waiting to be folded into the counters.
+type hit struct {
+	ID   int
+	Slug string
+	At   time.Time
+	IP   string
+	UA   string
+	Ref  string
+}
+
+var (
+	hitCh = make(chan hit, 2048)
+
+	rateMu    sync.Mutex
+	rateState = map[string]*rateCounter{}
+)
+
+type rateCounter struct {
+	count int
+	reset time.Time
+}
+
+// TryServe handles GET /{prefix}/{slug}. It returns false when the request is
+// not a short link so the frontend middleware can fall back to the SPA.
+func TryServe(c *gin.Context, dep dependency.Dep) bool {
+	if !Ready() || (c.Request.Method != "GET" && c.Request.Method != "HEAD") {
+		return false
+	}
+
+	settings := LoadSettings(c.Request.Context(), dep)
+	slug, ok := MatchPath(c.Request.URL.Path, settings.Prefix)
+	if !ok {
+		return false
+	}
+
+	if !settings.Enabled {
+		notFound(c)
+		return true
+	}
+	if settings.IPRateLimit > 0 && !allowIP(clientIP(c), settings.IPRateLimit) {
+		c.Header("Cache-Control", "no-store")
+		c.String(429, "too many requests")
+		c.Abort()
+		return true
+	}
+
+	rec, err := lookupRecord(c.Request.Context(), dep, slug)
+	if err != nil || rec == nil {
+		notFound(c)
+		return true
+	}
+	if !rec.Enabled || rec.Invalidated {
+		notFound(c)
+		return true
+	}
+
+	loadCtx := context.WithValue(c.Request.Context(), inventory.LoadDirectLinkFile{}, true)
+	loadCtx = context.WithValue(loadCtx, inventory.LoadFileEntity{}, true)
+	loadCtx = context.WithValue(loadCtx, inventory.LoadFileUser{}, true)
+	loadCtx = context.WithValue(loadCtx, inventory.LoadUserGroup{}, true)
+
+	dl, err := dep.DirectLinkClient().GetByNameID(loadCtx, rec.DirectLinkID, rec.FileName)
+	if err != nil {
+		markInvalid(dep, rec.ID)
+		notFound(c)
+		return true
+	}
+
+	recordHit(dep, hit{
+		ID:   rec.ID,
+		Slug: slug,
+		At:   time.Now(),
+		IP:   maskIP(clientIP(c)),
+		UA:   truncate(c.Request.UserAgent(), 512),
+		Ref:  truncate(refererHost(c), 512),
+	})
+
+	// Folder direct links have to go through the /f/ route, which renders the
+	// browsable listing.
+	if linkType, typeErr := dep.DirectLinkClient().GetType(c.Request.Context(), dl.ID); typeErr == nil &&
+		linkType == inventory.DirectLinkTypeFolder {
+		hasher := dep.HashIDEncoder()
+		target := routes.MasterFolderDirectLink(dep.SettingProvider().SiteURL(c),
+			hashid.EncodeSourceLinkID(hasher, dl.ID), dl.Name)
+		c.Header("Cache-Control", "no-store")
+		c.Redirect(302, target.String())
+		c.Abort()
+		return true
+	}
+
+	// File direct links are resolved to the provider URL directly: bouncing
+	// through /f/ would query the direct link a second time and increment its
+	// download counter twice per short link visit.
+	m := manager.NewFileManager(dep, dl.Edges.File.Edges.Owner)
+	defer m.Recycle()
+
+	expire := time.Now().Add(dep.SettingProvider().EntityUrlValidDuration(c))
+	res, _, err := m.GetUrlForRedirectedDirectLink(c, dl,
+		fs.WithUrlExpire(&expire),
+		fs.WithIsDownload(rec.ForceDownload),
+	)
+	if err != nil {
+		notFound(c)
+		return true
+	}
+
+	// A short link can be disabled at any moment, so the redirect itself must not
+	// be cached by the browser or a CDN.
+	c.Header("Cache-Control", "no-store")
+	c.Redirect(302, res)
+	c.Abort()
+	return true
+}
+
+func lookupRecord(ctx context.Context, dep dependency.Dep, slug string) (*redirectRecord, error) {
+	drv := dep.DBClient().Driver()
+	if drv == nil {
+		return nil, fmt.Errorf("database driver is unavailable")
+	}
+
+	query := rebind(drv.Dialect(), `SELECT id, direct_link_id, enabled, invalidated, force_download, file_name
+FROM short_links WHERE slug = ? LIMIT 1`)
+	var rows entsql.Rows
+	if err := drv.Query(ctx, query, []any{slug}, &rows); err != nil {
+		return nil, fmt.Errorf("failed to query short link: %w", err)
+	}
+	defer rows.Close()
+
+	if !rows.Next() {
+		return nil, nil
+	}
+	var rec redirectRecord
+	var enabled, invalidated, forceDownload int
+	if err := rows.Scan(&rec.ID, &rec.DirectLinkID, &enabled, &invalidated, &forceDownload, &rec.FileName); err != nil {
+		return nil, fmt.Errorf("failed to scan short link: %w", err)
+	}
+	rec.Enabled = enabled == 1
+	rec.Invalidated = invalidated == 1
+	rec.ForceDownload = forceDownload == 1
+	return &rec, nil
+}
+
+func markInvalid(dep dependency.Dep, id int) {
+	drv := dep.DBClient().Driver()
+	if drv == nil {
+		return
+	}
+	var res sql.Result
+	query := rebind(drv.Dialect(), `UPDATE short_links SET invalidated = 1, enabled = 0, updated_at = ? WHERE id = ?`)
+	if err := drv.Exec(context.Background(), query, []any{time.Now(), id}, &res); err != nil {
+		dep.Logger().Debug("Failed to mark short link %d as invalid: %s", id, err)
+	}
+}
+
+func notFound(c *gin.Context) {
+	c.Header("Cache-Control", "no-store")
+	c.String(404, "short link not found")
+	c.Abort()
+}
+
+func recordHit(dep dependency.Dep, h hit) {
+	select {
+	case hitCh <- h:
+	default:
+		// A full queue means the database is slower than traffic. Dropping a
+		// counter update is better than blocking the redirect.
+	}
+}
+
+// startHitWriter folds buffered visits into the counters every 10 seconds.
+func startHitWriter(dep dependency.Dep) {
+	go func() {
+		ticker := time.NewTicker(10 * time.Second)
+		defer ticker.Stop()
+		for range ticker.C {
+			batch := drainHits(4096)
+			if len(batch) > 0 {
+				flushHits(dep, batch)
+				if LoadSettings(context.Background(), dep).CollectVisits {
+					insertVisits(dep, batch)
+				}
+			}
+			pruneRateState()
+		}
+	}()
+}
+
+func drainHits(limit int) []hit {
+	out := make([]hit, 0, 64)
+	for len(out) < limit {
+		select {
+		case h := <-hitCh:
+			out = append(out, h)
+		default:
+			return out
+		}
+	}
+	return out
+}
+
+type hitAgg struct {
+	ID    int
+	Slug  string
+	Count int64
+	At    time.Time
+	IP    string
+	UA    string
+	Ref   string
+}
+
+func flushHits(dep dependency.Dep, batch []hit) {
+	drv := dep.DBClient().Driver()
+	if drv == nil {
+		return
+	}
+
+	aggs := map[int]*hitAgg{}
+	order := make([]int, 0, len(batch))
+	for _, h := range batch {
+		if agg, ok := aggs[h.ID]; ok {
+			agg.Count++
+			if h.At.After(agg.At) {
+				agg.At, agg.IP, agg.UA, agg.Ref = h.At, h.IP, h.UA, h.Ref
+			}
+			continue
+		}
+		aggs[h.ID] = &hitAgg{ID: h.ID, Slug: h.Slug, Count: 1, At: h.At, IP: h.IP, UA: h.UA, Ref: h.Ref}
+		order = append(order, h.ID)
+	}
+
+	update := rebind(drv.Dialect(), `UPDATE short_links SET hits = hits + ?, last_access_at = ?, last_ip = ?, last_user_agent = ?, last_referer = ? WHERE id = ?`)
+	for _, id := range order {
+		agg := aggs[id]
+		var res sql.Result
+		if err := drv.Exec(context.Background(), update,
+			[]any{agg.Count, agg.At, agg.IP, agg.UA, agg.Ref, agg.ID}, &res); err != nil {
+			dep.Logger().Debug("Failed to flush short link hits for %d: %s", agg.ID, err)
+		}
+	}
+}
+
+func allowIP(ip string, limit int) bool {
+	return allowRate("ip:"+ip, limit)
+}
+
+// AllowUserRequest rate limits short link creation per user.
+func AllowUserRequest(userID int, limit int) bool {
+	if limit <= 0 || userID <= 0 {
+		return true
+	}
+	return allowRate(fmt.Sprintf("user:%d", userID), limit)
+}
+
+func allowRate(key string, limit int) bool {
+	if key == "" || limit <= 0 {
+		return true
+	}
+	now := time.Now()
+	rateMu.Lock()
+	defer rateMu.Unlock()
+
+	counter, ok := rateState[key]
+	if !ok || now.After(counter.reset) {
+		rateState[key] = &rateCounter{count: 1, reset: now.Add(time.Minute)}
+		return true
+	}
+	if counter.count >= limit {
+		return false
+	}
+	counter.count++
+	return true
+}
+
+func pruneRateState() {
+	now := time.Now()
+	rateMu.Lock()
+	defer rateMu.Unlock()
+	for ip, counter := range rateState {
+		if now.After(counter.reset) {
+			delete(rateState, ip)
+		}
+	}
+}
+
+func clientIP(c *gin.Context) string {
+	return strings.TrimSpace(c.ClientIP())
+}
+
+// maskIP keeps the network part and hides the host part.
+func maskIP(ip string) string {
+	if ip == "" {
+		return ""
+	}
+	if strings.Contains(ip, ".") {
+		parts := strings.Split(ip, ".")
+		if len(parts) == 4 {
+			return fmt.Sprintf("%s.%s.%s.*", parts[0], parts[1], parts[2])
+		}
+	}
+	if strings.Contains(ip, ":") {
+		parts := strings.Split(ip, ":")
+		if len(parts) > 3 {
+			return strings.Join(parts[:3], ":") + "::*"
+		}
+	}
+	return ip
+}
+
+func refererHost(c *gin.Context) string {
+	ref := c.Request.Referer()
+	if ref == "" {
+		return ""
+	}
+	parsed, err := url.Parse(ref)
+	if err != nil {
+		return truncate(ref, 512)
+	}
+	return parsed.Host
+}
+
+func truncate(s string, limit int) string {
+	if len(s) <= limit {
+		return s
+	}
+	return s[:limit]
+}

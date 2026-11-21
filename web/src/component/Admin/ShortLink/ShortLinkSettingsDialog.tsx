@@ -1,0 +1,374 @@
+import {
+  Alert,
+  Box,
+  Button,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  FormControlLabel,
+  MenuItem,
+  Select,
+  Stack,
+  Switch,
+  Tab,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableRow,
+  Tabs,
+  TextField,
+  Typography,
+} from "@mui/material";
+import { useCallback, useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
+import {
+  deleteShortLinkKeywords,
+  getShortLinkSettings,
+  listShortLinkKeywords,
+  saveShortLinkKeyword,
+  saveShortLinkSettings,
+  ShortLinkKeyword,
+  ShortLinkSettings,
+} from "../../../api/shortlink.ts";
+import { useAppDispatch } from "../../../redux/hooks.ts";
+import DraggableDialog from "../../Dialogs/DraggableDialog";
+
+interface ShortLinkSettingsDialogProps {
+  open: boolean;
+  onClose: () => void;
+  onSaved: () => void;
+}
+
+const ShortLinkSettingsDialog = ({ open, onClose, onSaved }: ShortLinkSettingsDialogProps) => {
+  const dispatch = useAppDispatch();
+  const { t } = useTranslation("dashboard");
+
+  const [tab, setTab] = useState(0);
+  const [settings, setSettings] = useState<ShortLinkSettings | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+
+  const [keywords, setKeywords] = useState<ShortLinkKeyword[]>([]);
+  const [newKeyword, setNewKeyword] = useState("");
+  const [newType, setNewType] = useState<"black" | "white">("black");
+  const [newNote, setNewNote] = useState("");
+  const [pendingDelete, setPendingDelete] = useState<string | null>(null);
+
+  const load = useCallback(() => {
+    setLoading(true);
+    setError("");
+    dispatch(getShortLinkSettings())
+      .then((res) => setSettings(res ?? null))
+      .catch((e) => setError(e instanceof Error ? e.message : t("shortlink.loadFailed")))
+      .finally(() => setLoading(false));
+
+    dispatch(listShortLinkKeywords())
+      .then((res) => setKeywords(res ?? []))
+      .catch(() => undefined);
+  }, [dispatch, t]);
+
+  useEffect(() => {
+    if (open) {
+      load();
+    }
+  }, [open, load]);
+
+  const patchSettings = (patch: Partial<ShortLinkSettings>) => {
+    if (!settings) return;
+    setSettings({ ...settings, ...patch });
+  };
+
+  const save = () => {
+    if (!settings) return;
+    setSaving(true);
+    setError("");
+    setNotice("");
+    dispatch(
+      saveShortLinkSettings({
+        enabled: settings.enabled,
+        prefix: settings.prefix,
+        allow_custom: settings.allow_custom,
+        length: settings.length,
+        domain: settings.domain,
+        force_download_default: settings.force_download_default,
+        collect_visits: settings.collect_visits,
+        retention_days: settings.retention_days,
+        rate_limit: settings.rate_limit,
+        ip_rate_limit: settings.ip_rate_limit,
+        reserved_words: settings.reserved_words,
+      }),
+    )
+      .then((res) => {
+        if (res) setSettings(res);
+        setNotice(t("shortlink.saved"));
+        onSaved();
+      })
+      .catch((e) => setError(e instanceof Error ? e.message : t("shortlink.actionFailed")))
+      .finally(() => setSaving(false));
+  };
+
+  const addKeyword = () => {
+    const keyword = newKeyword.trim();
+    if (!keyword) return;
+    setError("");
+    dispatch(saveShortLinkKeyword({ keyword, type: newType, note: newNote.trim() || undefined }))
+      .then(() => {
+        setNewKeyword("");
+        setNewNote("");
+        setNotice(t("shortlink.saved"));
+        load();
+      })
+      .catch((e) => setError(e instanceof Error ? e.message : t("shortlink.actionFailed")));
+  };
+
+  const removeKeyword = (keyword: string) => {
+    setError("");
+    dispatch(deleteShortLinkKeywords([keyword]))
+      .then(() => {
+        setPendingDelete(null);
+        load();
+      })
+      .catch((e) => setError(e instanceof Error ? e.message : t("shortlink.actionFailed")));
+  };
+
+  return (
+    <DraggableDialog
+      title={t("shortlink.settings")}
+      dialogProps={{ open, onClose, maxWidth: "md", fullWidth: true }}
+      showActions
+      hideOk
+      secondaryAction={
+        <Stack direction="row" spacing={1}>
+          <Button onClick={onClose}>{t("shortlink.cancel")}</Button>
+          {tab === 0 && (
+            <Button variant="contained" disabled={saving || loading || !settings} onClick={save}>
+              {t("shortlink.save")}
+            </Button>
+          )}
+        </Stack>
+      }
+    >
+      <DialogContent>
+        {error && (
+          <Alert severity="error" sx={{ mb: 2 }} onClose={() => setError("")}>
+            {error}
+          </Alert>
+        )}
+        {notice && (
+          <Alert severity="success" sx={{ mb: 2 }} onClose={() => setNotice("")}>
+            {notice}
+          </Alert>
+        )}
+
+        <Tabs value={tab} onChange={(_e, value) => setTab(value)} sx={{ mb: 2 }}>
+          <Tab label={t("shortlink.tabSettings")} />
+          <Tab label={t("shortlink.tabKeywords")} />
+        </Tabs>
+
+        {tab === 0 && settings && (
+          <Stack spacing={2}>
+            <FormControlLabel
+              control={
+                <Switch checked={settings.enabled} onChange={(e) => patchSettings({ enabled: e.target.checked })} />
+              }
+              label={t("shortlink.enableModule")}
+            />
+            <Typography variant="caption" color="text.secondary">
+              {t("shortlink.enableModuleHint")}
+            </Typography>
+
+            <Stack direction={{ xs: "column", sm: "row" }} spacing={2}>
+              <TextField
+                size="small"
+                label={t("shortlink.prefix")}
+                value={settings.prefix}
+                onChange={(e) => patchSettings({ prefix: e.target.value })}
+                helperText={t("shortlink.prefixHint")}
+                sx={{ flex: 1 }}
+              />
+              <TextField
+                size="small"
+                type="number"
+                label={t("shortlink.slugLength")}
+                value={settings.length}
+                onChange={(e) => patchSettings({ length: Number(e.target.value) })}
+                slotProps={{ htmlInput: { min: 4, max: 16 } }}
+                sx={{ width: { sm: 160 } }}
+              />
+            </Stack>
+
+            <TextField
+              size="small"
+              label={t("shortlink.domain")}
+              value={settings.domain}
+              onChange={(e) => patchSettings({ domain: e.target.value })}
+              helperText={t("shortlink.domainHint")}
+            />
+
+            <Stack direction={{ xs: "column", sm: "row" }} spacing={2}>
+              <FormControlLabel
+                control={
+                  <Switch
+                    checked={settings.allow_custom}
+                    onChange={(e) => patchSettings({ allow_custom: e.target.checked })}
+                  />
+                }
+                label={t("shortlink.allowCustom")}
+              />
+              <FormControlLabel
+                control={
+                  <Switch
+                    checked={settings.force_download_default}
+                    onChange={(e) => patchSettings({ force_download_default: e.target.checked })}
+                  />
+                }
+                label={t("shortlink.forceDownloadDefault")}
+              />
+              <FormControlLabel
+                control={
+                  <Switch
+                    checked={settings.collect_visits}
+                    onChange={(e) => patchSettings({ collect_visits: e.target.checked })}
+                  />
+                }
+                label={t("shortlink.collectVisits")}
+              />
+            </Stack>
+
+            <Stack direction={{ xs: "column", sm: "row" }} spacing={2}>
+              <TextField
+                size="small"
+                type="number"
+                label={t("shortlink.retentionDays")}
+                value={settings.retention_days}
+                onChange={(e) => patchSettings({ retention_days: Number(e.target.value) })}
+                slotProps={{ htmlInput: { min: 1, max: 365 } }}
+                sx={{ flex: 1 }}
+              />
+              <TextField
+                size="small"
+                type="number"
+                label={t("shortlink.rateLimit")}
+                value={settings.rate_limit}
+                onChange={(e) => patchSettings({ rate_limit: Number(e.target.value) })}
+                slotProps={{ htmlInput: { min: 0, max: 1000 } }}
+                sx={{ flex: 1 }}
+              />
+              <TextField
+                size="small"
+                type="number"
+                label={t("shortlink.ipRateLimit")}
+                value={settings.ip_rate_limit}
+                onChange={(e) => patchSettings({ ip_rate_limit: Number(e.target.value) })}
+                slotProps={{ htmlInput: { min: 0, max: 100000 } }}
+                sx={{ flex: 1 }}
+              />
+            </Stack>
+
+            <TextField
+              size="small"
+              multiline
+              minRows={2}
+              label={t("shortlink.reservedWords")}
+              value={settings.reserved_words}
+              onChange={(e) => patchSettings({ reserved_words: e.target.value })}
+              helperText={t("shortlink.reservedWordsHint")}
+            />
+
+            {!settings.ready && <Alert severity="warning">{t("shortlink.notReady")}</Alert>}
+          </Stack>
+        )}
+
+        {tab === 1 && (
+          <Box>
+            <Stack direction={{ xs: "column", sm: "row" }} spacing={1} sx={{ mb: 2 }}>
+              <TextField
+                size="small"
+                label={t("shortlink.keyword")}
+                value={newKeyword}
+                onChange={(e) => setNewKeyword(e.target.value)}
+                sx={{ flex: 1 }}
+              />
+              <Select
+                size="small"
+                value={newType}
+                onChange={(e) => setNewType(e.target.value as "black" | "white")}
+                sx={{ minWidth: 140 }}
+              >
+                <MenuItem value="black">{t("shortlink.keywordBlack")}</MenuItem>
+                <MenuItem value="white">{t("shortlink.keywordWhite")}</MenuItem>
+              </Select>
+              <TextField
+                size="small"
+                label={t("shortlink.keywordNote")}
+                value={newNote}
+                onChange={(e) => setNewNote(e.target.value)}
+                sx={{ flex: 1 }}
+              />
+              <Button variant="contained" size="small" onClick={addKeyword} disabled={!newKeyword.trim()}>
+                {t("shortlink.add")}
+              </Button>
+            </Stack>
+
+            <Typography variant="caption" color="text.secondary" sx={{ display: "block", mb: 1 }}>
+              {t("shortlink.keywordHint")}
+            </Typography>
+
+            <Table size="small">
+              <TableHead>
+                <TableRow>
+                  <TableCell>{t("shortlink.keyword")}</TableCell>
+                  <TableCell>{t("shortlink.keywordType")}</TableCell>
+                  <TableCell>{t("shortlink.keywordNote")}</TableCell>
+                  <TableCell align="right">{t("shortlink.colActions")}</TableCell>
+                </TableRow>
+              </TableHead>
+              <TableBody>
+                {keywords.map((item) => (
+                  <TableRow key={item.keyword} hover>
+                    <TableCell sx={{ fontFamily: "monospace" }}>{item.keyword}</TableCell>
+                    <TableCell>
+                      {item.type === "white" ? t("shortlink.keywordWhite") : t("shortlink.keywordBlack")}
+                    </TableCell>
+                    <TableCell>{item.note || "-"}</TableCell>
+                    <TableCell align="right">
+                      <Button size="small" color="error" onClick={() => setPendingDelete(item.keyword)}>
+                        {t("shortlink.delete")}
+                      </Button>
+                    </TableCell>
+                  </TableRow>
+                ))}
+                {keywords.length === 0 && (
+                  <TableRow>
+                    <TableCell colSpan={4} align="center" sx={{ py: 3 }}>
+                      <Typography variant="body2" color="text.secondary">
+                        {t("shortlink.emptyKeywords")}
+                      </Typography>
+                    </TableCell>
+                  </TableRow>
+                )}
+              </TableBody>
+            </Table>
+          </Box>
+        )}
+      </DialogContent>
+
+      <Dialog open={Boolean(pendingDelete)} onClose={() => setPendingDelete(null)} maxWidth="xs" fullWidth>
+        <DialogContent sx={{ pt: 3 }}>
+          <Typography variant="body2">{t("shortlink.deleteKeywordConfirm", { keyword: pendingDelete })}</Typography>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setPendingDelete(null)}>{t("shortlink.cancel")}</Button>
+          <Button color="error" variant="contained" onClick={() => pendingDelete && removeKeyword(pendingDelete)}>
+            {t("shortlink.delete")}
+          </Button>
+        </DialogActions>
+      </Dialog>
+    </DraggableDialog>
+  );
+};
+
+export default ShortLinkSettingsDialog;
