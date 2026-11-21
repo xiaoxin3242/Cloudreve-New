@@ -329,7 +329,10 @@ func UserUpdateShortLink(c *gin.Context) {
 		}
 	}
 	if targetDirectLinkID > 0 {
-		if err := shortlink.ReplaceTarget(c, dep, id, targetDirectLinkID, targetFileID, targetOwnerID, targetFileName); err != nil {
+		// Picking a new target is what restores a dead link; a live link keeps its
+		// current on/off state, so fixing the target of a link the user disabled on
+		// purpose does not switch it back on behind their back.
+		if err := shortlink.ReplaceTarget(c, dep, id, targetDirectLinkID, targetFileID, targetOwnerID, targetFileName, link.Invalidated); err != nil {
 			c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeDBError, err.Error(), err)))
 			return
 		}

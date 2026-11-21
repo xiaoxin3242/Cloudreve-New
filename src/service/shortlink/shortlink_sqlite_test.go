@@ -431,17 +431,27 @@ func TestCacheAndMaintenanceSQLite(t *testing.T) {
 		t.Fatalf("cache was not invalidated after disabling: %+v", rec)
 	}
 
-	// Point the link at another file: the stale "invalid" flag is cleared and
-	// the link is re-enabled.
-	if err := ReplaceTarget(ctx, dep, link.ID, 12, 7, 2, "b.zip"); err != nil {
+	// Point the link at another file while it is disabled: the stale flag is
+	// cleared, but a link the user switched off stays off.
+	if err := ReplaceTarget(ctx, dep, link.ID, 12, 7, 2, "b.zip", false); err != nil {
 		t.Fatalf("replace target: %v", err)
 	}
 	replaced, _ := Get(ctx, dep, link.ID, siteBase)
-	if replaced == nil || replaced.DirectLinkID != 12 || replaced.FileNameLive != "" || !replaced.Enabled {
+	if replaced == nil || replaced.DirectLinkID != 12 || replaced.FileNameLive != "" || replaced.Enabled {
 		t.Fatalf("unexpected link after replace: %+v", replaced)
 	}
 	if replaced.FileName != "b.zip" {
 		t.Fatalf("file name snapshot was not updated: %q", replaced.FileName)
+	}
+
+	// Restoring a dead link is the case that switches it back on.
+	markInvalid(dep, link.ID)
+	if err := ReplaceTarget(ctx, dep, link.ID, 12, 7, 2, "b.zip", true); err != nil {
+		t.Fatalf("restore invalidated link: %v", err)
+	}
+	restored, _ := Get(ctx, dep, link.ID, siteBase)
+	if restored == nil || restored.Invalidated || !restored.Enabled {
+		t.Fatalf("an invalidated link should be restored and enabled: %+v", restored)
 	}
 
 	// Changing only the case of a slug must not be reported as a conflict with
