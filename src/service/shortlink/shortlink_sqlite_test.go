@@ -509,6 +509,27 @@ func TestStatsWindowsAndBreakdown(t *testing.T) {
 	}
 }
 
+func TestParseRange(t *testing.T) {
+	cases := map[string]time.Duration{
+		"24h": 24 * time.Hour,
+		"7d":  7 * 24 * time.Hour,
+		"31d": 31 * 24 * time.Hour,
+		// Anything the UI does not send must fall back to the default window.
+		"30d": 7 * 24 * time.Hour,
+		"":    7 * 24 * time.Hour,
+		"ALL": 7 * 24 * time.Hour,
+	}
+	for in, want := range cases {
+		name, got := ParseRange(in)
+		if got != want {
+			t.Fatalf("ParseRange(%q) duration = %v, want %v", in, got, want)
+		}
+		if name == "" {
+			t.Fatalf("ParseRange(%q) returned an empty name", in)
+		}
+	}
+}
+
 func TestVisitBatchInsert(t *testing.T) {
 	ctx := context.Background()
 	dep := newShortLinkTestDep(t)
