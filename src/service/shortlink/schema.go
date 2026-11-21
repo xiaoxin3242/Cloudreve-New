@@ -188,10 +188,14 @@ func EnsureSchema(ctx context.Context, dep dependency.Dep, l logging.Logger) err
 			if l != nil {
 				l.Debug("Short link schema statement skipped: %s", err)
 			}
+			continue
+		}
+		if i == 0 {
+			// The core table is all the redirect path needs. Statistics tables are
+			// best-effort: when one of them cannot be created the module still
+			// serves links and the statistics degrade to the lifetime estimate.
+			inited.Store(true)
 		}
 	}
-	// Every table the module needs now exists: mark it ready even when the
-	// bootstrap was triggered directly (tests, retry after a transient failure).
-	inited.Store(true)
 	return nil
 }

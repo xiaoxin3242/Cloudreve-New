@@ -155,9 +155,13 @@ func List(ctx context.Context, dep dependency.Dep, f Filter, siteBase string) (*
 	// Window counters depend on the module's own tables; when the schema is not
 	// ready (bootstrap failed) they are skipped instead of failing the whole list.
 	ready := Ready()
+	collectVisits := settings.CollectVisits && ready
 	if ready && strings.TrimSpace(f.VisitRange) != "" {
 		if err := AttachVisitWindows(ctx, dep, items, f.VisitRange); err != nil {
-			return nil, err
+			// A missing statistics table (partial bootstrap) must not break the
+			// list: skip the counters and flag them as unavailable.
+			dep.Logger().Debug("Failed to attach short link visit windows: %s", err)
+			collectVisits = false
 		}
 	}
 
@@ -166,7 +170,7 @@ func List(ctx context.Context, dep dependency.Dep, f Filter, siteBase string) (*
 		Total:         total,
 		Page:          page,
 		PageSize:      pageSize,
-		CollectVisits: settings.CollectVisits && ready,
+		CollectVisits: collectVisits,
 	}, nil
 }
 

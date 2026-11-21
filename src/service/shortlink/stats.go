@@ -73,7 +73,6 @@ func LinkStatsFor(ctx context.Context, dep dependency.Dep, linkID int, rawRange 
 		Range:         rng,
 		Since:         time.Now().Add(-window),
 		Hits:          link.Hits,
-		CollectVisits: settings.CollectVisits,
 		RetentionDays: settings.RetentionDays,
 		Devices:       []Bucket{},
 		Browsers:      []Bucket{},
@@ -91,20 +90,25 @@ func LinkStatsFor(ctx context.Context, dep dependency.Dep, linkID int, rawRange 
 	if collected {
 		agents, truncated, err := visitAgents(ctx, dep, linkID, stats.Since)
 		if err != nil {
-			return nil, err
-		}
-		stats.Truncated = truncated
-		stats.Visits = int64(len(agents))
+			// A partially bootstrapped schema may miss the visit table; the panel
+			// then degrades to the lifetime estimate instead of a 500.
+			dep.Logger().Debug("Failed to read short link visits: %s", err)
+			collected = false
+		} else {
+			stats.Truncated = truncated
+			stats.Visits = int64(len(agents))
 
-		devices := map[string]int64{}
-		browsers := map[string]int64{}
-		for _, ua := range agents {
-			devices[ClassifyDevice(ua)]++
-			browsers[ClassifyBrowser(ua)]++
+			devices := map[string]int64{}
+			browsers := map[string]int64{}
+			for _, ua := range agents {
+				devices[ClassifyDevice(ua)]++
+				browsers[ClassifyBrowser(ua)]++
+			}
+			stats.Devices = sortedBuckets(devices)
+			stats.Browsers = sortedBuckets(browsers)
 		}
-		stats.Devices = sortedBuckets(devices)
-		stats.Browsers = sortedBuckets(browsers)
 	}
+	stats.CollectVisits = collected
 
 	if stats.Visits > 0 {
 		stats.EstimatedTraffic = saturatingProduct(stats.FileSize, stats.Visits)
