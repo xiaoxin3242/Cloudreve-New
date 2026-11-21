@@ -435,29 +435,37 @@ func AdminShortLinkExport(c *gin.Context) {
 	dep := dependency.FromContext(c)
 	siteBase := dep.SettingProvider().SiteURL(c).String()
 
-	items, err := shortlink.ExportList(c, dep, buildAdminFilter(c, dep), siteBase, 10000)
+	f := buildAdminFilter(c, dep)
+	items, err := shortlink.ExportList(c, dep, f, siteBase, 10000)
 	if err != nil {
 		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeDBError, "failed to export short links", err)))
 		return
 	}
 
 	if strings.EqualFold(c.DefaultQuery("format", "json"), "csv") {
-		writeShortLinkCSV(c, items)
+		writeShortLinkCSV(c, items, strings.TrimSpace(f.VisitRange) != "")
 		return
 	}
 	jsonDownload(c, "shortlinks.json", items)
 }
 
-func writeShortLinkCSV(c *gin.Context, items []*shortlink.Link) {
+// writeShortLinkCSV renders the export. withWindow adds the window counters:
+// the list request has already attached them when a visit_range was given,
+// and dropping them from the file would make the export disagree with the list.
+func writeShortLinkCSV(c *gin.Context, items []*shortlink.Link, withWindow bool) {
 	var buf bytes.Buffer
 	// The BOM keeps Excel from mangling Chinese file names.
 	buf.WriteString("\xEF\xBB\xBF")
 
 	writer := csv.NewWriter(&buf)
-	_ = writer.Write([]string{
+	header := []string{
 		"slug", "url", "direct_link_url", "file_name", "remark", "owner", "enabled", "invalidated",
 		"hits", "created_at", "last_access_at", "last_ip",
-	})
+	}
+	if withWindow {
+		header = append(header, "visits_window", "file_size", "estimated_traffic")
+	}
+	_ = writer.Write(header)
 	for _, item := range items {
 		owner := item.OwnerNick
 		if owner == "" {
@@ -471,13 +479,21 @@ func writeShortLinkCSV(c *gin.Context, items []*shortlink.Link) {
 		if fileName == "" {
 			fileName = item.FileName
 		}
-		_ = writer.Write([]string{
+		row := []string{
 			csvSafe(item.Slug), csvSafe(item.URL), csvSafe(item.DirectLinkURL), csvSafe(fileName),
 			csvSafe(item.Remark), csvSafe(owner),
 			strconv.FormatBool(item.Enabled), strconv.FormatBool(item.Invalidated),
 			strconv.FormatInt(item.Hits, 10), item.CreatedAt.Format(time.RFC3339),
 			lastAccess, csvSafe(item.LastIP),
-		})
+		}
+		if withWindow {
+			row = append(row,
+				strconv.FormatInt(item.VisitsWindow, 10),
+				strconv.FormatInt(item.FileSize, 10),
+				strconv.FormatInt(item.EstimatedTraffic, 10),
+			)
+		}
+		_ = writer.Write(row)
 	}
 	writer.Flush()
 

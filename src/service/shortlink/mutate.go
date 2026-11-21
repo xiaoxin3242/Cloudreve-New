@@ -525,7 +525,9 @@ func ExportList(ctx context.Context, dep dependency.Dep, f Filter, siteBase stri
 	finish := func() ([]*Link, error) {
 		if visitRange != "" && len(out) > 0 {
 			if err := AttachVisitWindows(ctx, dep, out, visitRange); err != nil {
-				return nil, err
+				// Same degradation as the list: a missing statistics table must
+				// not turn the whole export into an error.
+				dep.Logger().Debug("Failed to attach short link visit windows to export: %s", err)
 			}
 		}
 		return out, nil

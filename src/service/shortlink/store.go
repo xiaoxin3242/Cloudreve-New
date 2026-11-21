@@ -306,9 +306,9 @@ func buildWhere(f Filter) (string, []any) {
 	args := []any{}
 
 	if kw := strings.TrimSpace(f.Keyword); kw != "" {
-		if len(kw) > 200 {
-			kw = kw[:200]
-		}
+		// Cut by characters: a byte slice may end in the middle of a multi-byte
+		// rune, which makes MySQL reject the whole LIKE parameter.
+		kw = truncateRunes(kw, 200)
 		like := "%" + kw + "%"
 		cond = append(cond, "(s.slug LIKE ? OR s.file_name LIKE ? OR d.name LIKE ? OR s.remark LIKE ?)")
 		args = append(args, like, like, like, like)

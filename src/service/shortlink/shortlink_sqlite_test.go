@@ -719,3 +719,22 @@ func TestMatchPathAndMaskIP(t *testing.T) {
 		t.Fatalf("unexpected masked ip: %q", got)
 	}
 }
+
+func TestBuildWhereTruncatesKeywordByRune(t *testing.T) {
+	// A byte slice at 200 would split the third byte of a Chinese character and
+	// hand MySQL an invalid UTF-8 string, which rejects the whole query.
+	_, args := buildWhere(Filter{Keyword: strings.Repeat("测", 300)})
+	if len(args) != 4 {
+		t.Fatalf("expected four LIKE parameters, got %d", len(args))
+	}
+	like, ok := args[0].(string)
+	if !ok {
+		t.Fatalf("unexpected parameter type %T", args[0])
+	}
+	if !utf8.ValidString(like) {
+		t.Fatal("LIKE parameter must stay valid UTF-8")
+	}
+	if got := utf8.RuneCountInString(strings.Trim(like, "%")); got != 200 {
+		t.Fatalf("expected 200 characters, got %d", got)
+	}
+}
