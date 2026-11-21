@@ -29,7 +29,10 @@ const useNavigation = (index: number, initialPath?: string) => {
     }, [query]);
   } else {
     useEffect(() => {
-      dispatch(setTargetPath(index, initialPath ?? defaultPath));
+      // An empty initial path must fall back to the default root: the picker
+      // dialogs pass "" when nothing is selected yet, and taking it literally
+      // would reset the file manager to an empty, unusable state.
+      dispatch(setTargetPath(index, initialPath || defaultPath));
     }, []);
   }
 
