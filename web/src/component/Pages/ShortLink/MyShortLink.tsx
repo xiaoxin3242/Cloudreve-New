@@ -294,7 +294,7 @@ const MyShortLink = () => {
 
         <Paper variant="outlined" sx={{ p: 2 }}>
           <Box sx={{ overflowX: "auto" }}>
-            <Table size="small" sx={{ minWidth: isNarrow ? 560 : 820 }}>
+            <Table size="small" sx={{ minWidth: isNarrow ? 620 : 900 }}>
               <TableHead>
                 <TableRow>
                   <TableCell>{t("shortlink.colLink")}</TableCell>

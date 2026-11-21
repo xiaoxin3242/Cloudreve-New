@@ -326,7 +326,7 @@ const ShortLinkList = () => {
         </Box>
 
         {(stats?.top?.length ?? 0) > 0 && (
-          <Paper variant="outlined" sx={{ p: 1.5, mb: 2 }}>
+          <Paper variant="outlined" sx={{ p: 2, mb: 2 }}>
             <Typography variant="subtitle2" sx={{ mb: 1 }}>
               {t("shortlink.topLinks")}
             </Typography>
