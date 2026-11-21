@@ -1,0 +1,256 @@
+package shortlink
+
+import (
+	"context"
+	"database/sql"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"entgo.io/ent/dialect"
+	entsql "entgo.io/ent/dialect/sql"
+	"github.com/cloudreve/Cloudreve/v4/application/dependency"
+	"github.com/cloudreve/Cloudreve/v4/ent"
+	"github.com/cloudreve/Cloudreve/v4/inventory"
+	"github.com/cloudreve/Cloudreve/v4/pkg/hashid"
+	"github.com/cloudreve/Cloudreve/v4/pkg/logging"
+	_ "modernc.org/sqlite"
+)
+
+// shortLinkTestDep only overrides what the module touches: the database, the
+// hashid encoder (for URLs) and the logger. The settings client is nil, which
+// exercises the built-in defaults.
+type shortLinkTestDep struct {
+	dependency.Dep
+	client *ent.Client
+	hasher hashid.Encoder
+}
+
+func (d shortLinkTestDep) DBClient() *ent.Client { return d.client }
+func (d shortLinkTestDep) Logger() logging.Logger {
+	return logging.NewConsoleLogger(logging.LevelError)
+}
+func (d shortLinkTestDep) HashIDEncoder() hashid.Encoder          { return d.hasher }
+func (d shortLinkTestDep) SettingClient() inventory.SettingClient { return nil }
+
+func newShortLinkTestDep(t *testing.T) shortLinkTestDep {
+	t.Helper()
+
+	dsn := filepath.Join(t.TempDir(), "shortlink.db")
+	db, err := sql.Open("sqlite", dsn)
+	if err != nil {
+		t.Fatalf("open sqlite: %v", err)
+	}
+	db.SetMaxOpenConns(1)
+
+	// Only the tables the list query joins need to exist; the module creates its
+	// own three tables through EnsureSchema.
+	for _, stmt := range []string{
+		`CREATE TABLE "direct_links" ("id" integer PRIMARY KEY, "name" varchar(255), "file_id" bigint)`,
+		`CREATE TABLE "users" ("id" integer PRIMARY KEY, "nick" varchar(255), "email" varchar(255))`,
+	} {
+		if _, err := db.Exec(stmt); err != nil {
+			t.Fatalf("create join table: %v", err)
+		}
+	}
+
+	client := ent.NewClient(ent.Driver(entsql.OpenDB(dialect.SQLite, db)))
+	t.Cleanup(func() {
+		_ = client.Close()
+	})
+
+	encoder, err := hashid.New("shortlink-test")
+	if err != nil {
+		t.Fatalf("create hashid encoder: %v", err)
+	}
+	return shortLinkTestDep{client: client, hasher: encoder}
+}
+
+func TestSlugSyntaxAndKeywords(t *testing.T) {
+	ctx := context.Background()
+	dep := newShortLinkTestDep(t)
+	InvalidateKeywords()
+	defer InvalidateKeywords()
+	if err := EnsureSchema(ctx, dep, dep.Logger()); err != nil {
+		t.Fatalf("ensure schema: %v", err)
+	}
+
+	slug, err := GenerateSlug(8)
+	if err != nil {
+		t.Fatalf("generate slug: %v", err)
+	}
+	if len(slug) != 8 {
+		t.Fatalf("unexpected slug length: %q", slug)
+	}
+	for _, r := range slug {
+		if !strings.ContainsRune(slugAlphabet, r) {
+			t.Fatalf("slug %q contains a character outside the alphabet", slug)
+		}
+	}
+
+	settings := Settings{Length: 8}
+	cases := []string{"ab", "ab-cd", "中文abcd", strings.Repeat("a", maxSlugLen+1), "admin", "api"}
+	for _, invalid := range cases {
+		if err := ValidateSlug(ctx, dep, invalid, settings); err == nil {
+			t.Fatalf("slug %q should be rejected", invalid)
+		}
+	}
+	if err := ValidateSlug(ctx, dep, "promo2026", settings); err != nil {
+		t.Fatalf("valid slug rejected: %v", err)
+	}
+
+	if err := UpsertKeyword(ctx, dep, "spam", "black", ""); err != nil {
+		t.Fatalf("save black keyword: %v", err)
+	}
+	if err := ValidateSlug(ctx, dep, "spamlink", settings); err == nil {
+		t.Fatal("slug containing a blacklisted word should be rejected")
+	}
+	if _, err := DeleteKeywords(ctx, dep, []string{"spam"}); err != nil {
+		t.Fatalf("delete keyword: %v", err)
+	}
+
+	if err := UpsertKeyword(ctx, dep, "promo", "white", ""); err != nil {
+		t.Fatalf("save white keyword: %v", err)
+	}
+	if err := ValidateSlug(ctx, dep, "random123", settings); err == nil {
+		t.Fatal("slug must match the whitelist when it is not empty")
+	}
+	if err := ValidateSlug(ctx, dep, "promo123", settings); err != nil {
+		t.Fatalf("slug matching the whitelist rejected: %v", err)
+	}
+}
+
+func TestShortLinkLifecycleSQLite(t *testing.T) {
+	ctx := context.Background()
+	dep := newShortLinkTestDep(t)
+	InvalidateSettings()
+	InvalidateKeywords()
+	defer InvalidateSettings()
+	defer InvalidateKeywords()
+
+	if err := EnsureSchema(ctx, dep, dep.Logger()); err != nil {
+		t.Fatalf("ensure schema: %v", err)
+	}
+	// Boot runs this on every start.
+	if err := EnsureSchema(ctx, dep, dep.Logger()); err != nil {
+		t.Fatalf("schema must be idempotent: %v", err)
+	}
+
+	const siteBase = "https://pan.example.com"
+	settings := Settings{Enabled: true, AllowCustom: true, Length: 8, CollectVisits: true, RetentionDays: 30}
+
+	link, err := Create(ctx, dep, CreateInput{
+		Slug:          "promo123",
+		DirectLinkID:  7,
+		FileID:        3,
+		FileName:      "archive.zip",
+		OwnerID:       1,
+		CreatedBy:     1,
+		ForceDownload: true,
+	}, settings, siteBase)
+	if err != nil {
+		t.Fatalf("create short link: %v", err)
+	}
+	if link.URL != siteBase+"/l/promo123" {
+		t.Fatalf("unexpected short url: %q", link.URL)
+	}
+	if !strings.HasSuffix(link.DirectLinkURL, "/f/d/") && !strings.Contains(link.DirectLinkURL, "/f/d/") {
+		t.Fatalf("force download link should point at /f/d/: %q", link.DirectLinkURL)
+	}
+
+	if _, err := Create(ctx, dep, CreateInput{Slug: "promo123", DirectLinkID: 8, FileID: 4}, settings, siteBase); err == nil {
+		t.Fatal("duplicate slug must be rejected")
+	}
+	taken, err := SlugTaken(ctx, dep, "PROMO123")
+	if err != nil || !taken {
+		t.Fatalf("slug lookup must be case-insensitive, taken=%v err=%v", taken, err)
+	}
+
+	// Hits are folded asynchronously in production; the flush is called directly.
+	now := time.Now()
+	flushHits(dep, []hit{
+		{ID: link.ID, Slug: link.Slug, At: now, IP: "203.0.113.*", UA: "test", Ref: "example.com"},
+		{ID: link.ID, Slug: link.Slug, At: now, IP: "203.0.113.*", UA: "test", Ref: "example.com"},
+	})
+	insertVisits(dep, []hit{{ID: link.ID, Slug: link.Slug, At: now, IP: "203.0.113.*", UA: "test", Ref: "example.com"}})
+
+	list, err := List(ctx, dep, Filter{}, siteBase)
+	if err != nil {
+		t.Fatalf("list short links: %v", err)
+	}
+	if list.Total != 1 || len(list.Items) != 1 {
+		t.Fatalf("expected one short link, got total=%d items=%d", list.Total, len(list.Items))
+	}
+	if list.Items[0].Hits != 2 {
+		t.Fatalf("expected 2 hits, got %d", list.Items[0].Hits)
+	}
+
+	stats, err := Stats(ctx, dep, siteBase)
+	if err != nil {
+		t.Fatalf("stats: %v", err)
+	}
+	if stats.Total != 1 || stats.TotalHits != 2 || stats.TodayHits != 1 {
+		t.Fatalf("unexpected stats: %+v", stats)
+	}
+	if len(stats.Trend) != 7 {
+		t.Fatalf("trend should cover 7 days, got %d", len(stats.Trend))
+	}
+
+	visits, err := ListVisits(ctx, dep, VisitFilter{LinkID: link.ID})
+	if err != nil {
+		t.Fatalf("list visits: %v", err)
+	}
+	if visits.Total != 1 || len(visits.Items) != 1 {
+		t.Fatalf("expected one visit, got %+v", visits)
+	}
+
+	if err := UpdateSlug(ctx, dep, link.ID, "promo456", settings); err != nil {
+		t.Fatalf("update slug: %v", err)
+	}
+	updated, err := Get(ctx, dep, link.ID, siteBase)
+	if err != nil || updated == nil {
+		t.Fatalf("reload short link: %v", err)
+	}
+	if updated.Slug != "promo456" {
+		t.Fatalf("slug was not updated: %q", updated.Slug)
+	}
+
+	if _, err := SetEnabled(ctx, dep, []int{link.ID}, false); err != nil {
+		t.Fatalf("disable short link: %v", err)
+	}
+	disabled, _ := Get(ctx, dep, link.ID, siteBase)
+	if disabled == nil || disabled.Enabled {
+		t.Fatal("short link should be disabled")
+	}
+
+	if _, err := Delete(ctx, dep, []int{link.ID}); err != nil {
+		t.Fatalf("delete short link: %v", err)
+	}
+	after, err := List(ctx, dep, Filter{}, siteBase)
+	if err != nil {
+		t.Fatalf("list after delete: %v", err)
+	}
+	if after.Total != 0 {
+		t.Fatalf("short link was not deleted, total=%d", after.Total)
+	}
+	remaining, _ := ListVisits(ctx, dep, VisitFilter{LinkID: link.ID})
+	if remaining == nil || remaining.Total != 0 {
+		t.Fatal("visits should be removed together with the short link")
+	}
+}
+
+func TestMatchPathAndMaskIP(t *testing.T) {
+	if _, ok := MatchPath("/l/abc123", "l"); !ok {
+		t.Fatal("expected a match for /l/abc123")
+	}
+	if _, ok := MatchPath("/l/abc/def", "l"); ok {
+		t.Fatal("multi-segment paths must not match")
+	}
+	if _, ok := MatchPath("/f/abc123", "l"); ok {
+		t.Fatal("other prefixes must not match")
+	}
+	if got := maskIP("203.0.113.9"); got != "203.0.113.*" {
+		t.Fatalf("unexpected masked ip: %q", got)
+	}
+}
