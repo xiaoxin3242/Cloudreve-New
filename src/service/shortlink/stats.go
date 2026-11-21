@@ -152,7 +152,11 @@ func AttachVisitWindows(ctx context.Context, dep dependency.Dep, items []*Link, 
 	}
 	sizes, err := fileSizesFor(ctx, dep, fileIDs)
 	if err != nil {
-		return err
+		// Sizes are only needed for the traffic estimate. Failing the whole list
+		// because the upstream files table could not be read (or differs between
+		// versions) would take the page down for a nice-to-have column.
+		dep.Logger().Debug("Failed to read file sizes for short link statistics: %s", err)
+		sizes = map[int]int64{}
 	}
 
 	for _, item := range items {
