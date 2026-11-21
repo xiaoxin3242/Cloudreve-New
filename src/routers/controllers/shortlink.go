@@ -893,6 +893,11 @@ type shortLinkSettingsView struct {
 // AdminShortLinkSettings returns the module configuration.
 func AdminShortLinkSettings(c *gin.Context) {
 	dep := dependency.FromContext(c)
+	// The schema is created on boot; retry here so an operator who opens this page
+	// can recover from a transient database failure during startup.
+	if !shortlink.Ready() {
+		shortlink.Init(c, dep)
+	}
 	s := shortlink.LoadSettings(c, dep)
 	c.JSON(200, serializer.Response{Data: shortLinkSettingsView{
 		Enabled:       s.Enabled,

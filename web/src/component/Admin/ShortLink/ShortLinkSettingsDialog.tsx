@@ -186,6 +186,7 @@ const ShortLinkSettingsDialog = ({ open, onClose, onSaved }: ShortLinkSettingsDi
 
         {tab === 0 && settings && (
           <Stack spacing={2}>
+            {!settings.ready && <Alert severity="error">{t("shortlink.notReady")}</Alert>}
             <FormControlLabel
               control={
                 <Switch checked={settings.enabled} onChange={(e) => patchSettings({ enabled: e.target.checked })} />

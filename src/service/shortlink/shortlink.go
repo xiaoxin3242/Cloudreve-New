@@ -98,22 +98,27 @@ var (
 	settingsAt    time.Time
 	inited        atomic.Bool
 
-	// writerOnce guards the background goroutines started from Init.
-	writerOnce sync.Once
+	// initMu serializes Init: the schema bootstrap runs once, but a failure (for
+	// example the database not being ready at boot) must stay retryable.
+	initMu sync.Mutex
 )
 
 // Init creates the tables and starts the background writers. It is safe to call
-// more than once; failures disable only the affected feature.
+// more than once; failures disable only the affected feature and can be retried.
 func Init(ctx context.Context, dep dependency.Dep) {
-	writerOnce.Do(func() {
-		if err := EnsureSchema(ctx, dep, dep.Logger()); err != nil {
-			dep.Logger().Warning("Failed to initialize short link schema: %s", err)
-			return
-		}
-		startHitWriter(dep)
-		startVisitWriter(dep)
-		inited.Store(true)
-	})
+	initMu.Lock()
+	defer initMu.Unlock()
+
+	if inited.Load() {
+		return
+	}
+	if err := EnsureSchema(ctx, dep, dep.Logger()); err != nil {
+		dep.Logger().Warning("Failed to initialize short link schema: %s", err)
+		return
+	}
+	startHitWriter(dep)
+	startVisitWriter(dep)
+	inited.Store(true)
 }
 
 // Ready reports whether the schema was created successfully.
