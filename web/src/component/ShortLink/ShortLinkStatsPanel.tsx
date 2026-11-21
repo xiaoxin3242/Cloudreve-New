@@ -1,4 +1,4 @@
-import { Alert, Box, Paper, Stack, ToggleButton, ToggleButtonGroup, Typography } from "@mui/material";
+import { Alert, Box, LinearProgress, Paper, Stack, ToggleButton, ToggleButtonGroup, Typography } from "@mui/material";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Cell, Legend, Pie, PieChart, ResponsiveContainer, Tooltip } from "recharts";
@@ -44,6 +44,9 @@ const ShortLinkStatsPanel = ({ linkId, admin, ns = "dashboard" }: ShortLinkStats
   const load = useCallback(() => {
     setLoading(true);
     setError("");
+    // Drop the previous window immediately: showing last window's numbers next
+    // to the new selector would be read as if they belonged to it.
+    setData(null);
     const request = admin ? getShortLinkLinkStats : getFileShortLinkStats;
     dispatch(request(linkId, range))
       .then((res) => setData(res ?? null))
@@ -65,6 +68,7 @@ const ShortLinkStatsPanel = ({ linkId, admin, ns = "dashboard" }: ShortLinkStats
 
   return (
     <Stack spacing={2}>
+      {loading && <LinearProgress />}
       <Stack direction="row" alignItems="center" spacing={1} flexWrap="wrap" useFlexGap>
         <Typography variant="body2" color="text.secondary">
           {t("shortlink.visitRange")}

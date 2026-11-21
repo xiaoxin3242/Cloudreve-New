@@ -586,6 +586,7 @@
     "replaceTargetHint": "Leave it empty to keep the current file; pick a new file below and save to point the short link at it.",
     "pickFile": "Select file",
     "visitRange": "Statistics window",
+    "rangeAll": "Lifetime",
     "range24h": "Last 24 hours",
     "range7d": "Last 7 days",
     "range31d": "Last 31 days",

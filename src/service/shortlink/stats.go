@@ -3,6 +3,7 @@ package shortlink
 import (
 	"context"
 	"fmt"
+	"math"
 	"sort"
 	"strings"
 	"time"
@@ -102,14 +103,27 @@ func LinkStatsFor(ctx context.Context, dep dependency.Dep, linkID int, rawRange 
 	}
 
 	if stats.Visits > 0 {
-		stats.EstimatedTraffic = stats.FileSize * stats.Visits
+		stats.EstimatedTraffic = saturatingProduct(stats.FileSize, stats.Visits)
 	} else if !settings.CollectVisits {
 		// Without the visit trail the window count is unknown; the lifetime
 		// counter is the only available basis and is flagged as such.
 		stats.EstimateFromHits = true
-		stats.EstimatedTraffic = stats.FileSize * link.Hits
+		stats.EstimatedTraffic = saturatingProduct(stats.FileSize, link.Hits)
 	}
 	return stats, nil
+}
+
+// saturatingProduct multiplies two non-negative counters and clamps the result
+// to MaxInt64: a huge file with a huge visit count must not wrap around into a
+// negative traffic estimate.
+func saturatingProduct(a, b int64) int64 {
+	if a <= 0 || b <= 0 {
+		return 0
+	}
+	if a > math.MaxInt64/b {
+		return math.MaxInt64
+	}
+	return a * b
 }
 
 // AttachVisitWindows fills VisitsWindow, FileSize and EstimatedTraffic for one
@@ -144,7 +158,7 @@ func AttachVisitWindows(ctx context.Context, dep dependency.Dep, items []*Link, 
 	for _, item := range items {
 		item.VisitsWindow = counts[item.ID]
 		item.FileSize = sizes[item.FileID]
-		item.EstimatedTraffic = item.FileSize * item.VisitsWindow
+		item.EstimatedTraffic = saturatingProduct(item.FileSize, item.VisitsWindow)
 	}
 	return nil
 }

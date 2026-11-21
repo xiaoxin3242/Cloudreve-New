@@ -175,6 +175,7 @@
     "exportJsonList": "Export JSON",
     "exportCsv": "Export CSV",
     "visitRange": "Statistics window",
+    "rangeAll": "Lifetime",
     "range24h": "Last 24 hours",
     "range7d": "Last 7 days",
     "range31d": "Last 31 days",

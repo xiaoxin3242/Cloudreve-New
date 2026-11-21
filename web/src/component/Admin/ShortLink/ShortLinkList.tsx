@@ -61,7 +61,7 @@ interface AppliedFilters {
   visitRange: string;
 }
 
-const emptyFilters: AppliedFilters = { keyword: "", status: "", since: "", until: "", visitRange: "7d" };
+const emptyFilters: AppliedFilters = { keyword: "", status: "", since: "", until: "", visitRange: "" };
 
 const ShortLinkList = () => {
   const dispatch = useAppDispatch();
@@ -373,6 +373,7 @@ const ShortLinkList = () => {
                 value={filters.visitRange}
                 onChange={(e) => setFilters({ ...filters, visitRange: String(e.target.value) })}
               >
+                <MenuItem value="">{t("shortlink.rangeAll")}</MenuItem>
                 <MenuItem value="24h">{t("shortlink.range24h")}</MenuItem>
                 <MenuItem value="7d">{t("shortlink.range7d")}</MenuItem>
                 <MenuItem value="31d">{t("shortlink.range31d")}</MenuItem>

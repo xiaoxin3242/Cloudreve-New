@@ -175,6 +175,7 @@
     "exportJsonList": "导出 JSON",
     "exportCsv": "导出 CSV",
     "visitRange": "统计窗口",
+    "rangeAll": "累计",
     "range24h": "近 24 小时",
     "range7d": "近 7 天",
     "range31d": "近 31 天",
