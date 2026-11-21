@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"entgo.io/ent/dialect"
 	entsql "entgo.io/ent/dialect/sql"
@@ -231,6 +232,25 @@ func TestShortLinkLifecycleSQLite(t *testing.T) {
 		t.Fatalf("keyword search must match the remark: total=%d err=%v", byRemark.Total, err)
 	}
 
+	// "My short links" must filter by the creator, not by the owner of the
+	// target file: those are different users whenever a file is shared.
+	mine, err := List(ctx, dep, Filter{CreatedBy: 1}, siteBase)
+	if err != nil || mine.Total != 1 {
+		t.Fatalf("created_by filter should match the link: total=%d err=%v", mine.Total, err)
+	}
+	another, err := List(ctx, dep, Filter{CreatedBy: 2}, siteBase)
+	if err != nil || another.Total != 0 {
+		t.Fatalf("created_by filter must not match another user: total=%d err=%v", another.Total, err)
+	}
+	own, err := FindByDirectLink(ctx, dep, 7, 1, siteBase)
+	if err != nil || len(own) != 1 {
+		t.Fatalf("expected one link created by user 1: items=%d err=%v", len(own), err)
+	}
+	foreign, err := FindByDirectLink(ctx, dep, 7, 2, siteBase)
+	if err != nil || len(foreign) != 0 {
+		t.Fatalf("a link created by another user must stay hidden: items=%d err=%v", len(foreign), err)
+	}
+
 	stats, err := Stats(ctx, dep, siteBase)
 	if err != nil {
 		t.Fatalf("stats: %v", err)
@@ -282,6 +302,37 @@ func TestShortLinkLifecycleSQLite(t *testing.T) {
 	remaining, _ := ListVisits(ctx, dep, VisitFilter{LinkID: link.ID})
 	if remaining == nil || remaining.Total != 0 {
 		t.Fatal("visits should be removed together with the short link")
+	}
+
+	// A long multi-byte keyword has to be cut by character: splitting a rune in
+	// half would make the database reject the row.
+	if err := UpsertKeyword(ctx, dep, strings.Repeat("黑名单", 30), "black", strings.Repeat("备注", 200)); err != nil {
+		t.Fatalf("long multi-byte keyword must be accepted: %v", err)
+	}
+	keywords, err := ListKeywords(ctx, dep)
+	if err != nil {
+		t.Fatalf("list keywords: %v", err)
+	}
+	truncated := false
+	for _, kw := range keywords {
+		if kw.Type == "black" && utf8.RuneCountInString(kw.Keyword) == 64 {
+			truncated = true
+		}
+	}
+	if !truncated {
+		t.Fatal("long keyword should be truncated to 64 characters")
+	}
+}
+
+func TestTruncateRunes(t *testing.T) {
+	if got := truncateRunes("你好世界", 2); got != "你好" {
+		t.Fatalf("expected the first two characters, got %q", got)
+	}
+	if got := truncateRunes("abc", 10); got != "abc" {
+		t.Fatalf("a short string must be returned untouched, got %q", got)
+	}
+	if got := truncateRunes("abc", 0); got != "abc" {
+		t.Fatalf("a non-positive limit must keep the value, got %q", got)
 	}
 }
 

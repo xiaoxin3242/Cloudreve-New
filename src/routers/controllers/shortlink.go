@@ -144,7 +144,7 @@ func UserListShortLinks(c *gin.Context) {
 		return
 	}
 
-	items, err := shortlink.FindByDirectLink(c, dep, directLinkID, siteBase)
+	items, err := shortlink.FindByDirectLink(c, dep, directLinkID, user.ID, siteBase)
 	if err != nil {
 		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeDBError, "failed to list short links", err)))
 		return
@@ -175,7 +175,7 @@ func UserDeleteShortLink(c *gin.Context) {
 		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeNotFound, "short link not found", nil)))
 		return
 	}
-	if link.CreatedBy != user.ID && link.OwnerID != user.ID {
+	if link.CreatedBy != user.ID && !canAccessFile(user, link.OwnerID) {
 		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeNotFound, "short link not found", nil)))
 		return
 	}
@@ -202,7 +202,9 @@ func UserListMyShortLinks(c *gin.Context) {
 		OrderDirection: strings.TrimSpace(c.Query("order_direction")),
 		Page:           queryInt(c, "page", 1),
 		PageSize:       queryInt(c, "page_size", 20),
-		OwnerID:        user.ID,
+		// "My short links" means the links this user created; owner_id is the
+		// owner of the target file, which may be somebody else.
+		CreatedBy: user.ID,
 	}
 
 	res, err := shortlink.List(c, dep, f, dep.SettingProvider().SiteURL(c).String())
@@ -1053,10 +1055,10 @@ func AdminShortLinkVisitsExport(c *gin.Context) {
 	jsonDownload(c, fmt.Sprintf("shortlink-%d-visits.json", id), items)
 }
 
-// AdminShortLinkVisitsClear deletes the visits of one link (all when id is 0).
+// AdminShortLinkVisitsClear deletes the visits of one link. The link id must be
+// positive: a malformed or zero id must never wipe every visit in the table.
 func AdminShortLinkVisitsClear(c *gin.Context) {
 	dep := dependency.FromContext(c)
-	// A malformed id must never be treated as "clear everything".
 	id, err := strconv.Atoi(c.Param("id"))
 	if err != nil || id <= 0 {
 		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeParamErr, "invalid id", err)))

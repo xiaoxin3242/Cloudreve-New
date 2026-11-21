@@ -184,7 +184,11 @@ const MyShortLink = () => {
     const symbols = formatSymbols(allowedSymbols);
     return symbols ? t("shortlink.slugHintDynamic", { min, max, symbols }) : t("shortlink.slugHintPlain", { min, max });
   }, [allowedSymbols, policy, t]);
+  const slugEditable = policy?.allow_custom !== false;
   const slugValid = slugRegex.test(editing?.slug.trim() ?? "");
+  // A slug that was valid when it was created must not block editing the other
+  // fields (note, download mode, target) after the admin tightened the rules.
+  const slugBlocksSave = slugEditable && !slugValid;
 
   return (
     <Box sx={{ p: { xs: 2, md: 3 }, maxWidth: 1200, mx: "auto" }}>
@@ -368,7 +372,7 @@ const MyShortLink = () => {
               value={editing?.slug ?? ""}
               onChange={(e) => editing && setEditing({ ...editing, slug: e.target.value })}
               disabled={policy?.allow_custom === false}
-              error={!slugValid}
+              error={slugEditable && !slugValid}
               helperText={
                 policy?.allow_custom === false
                   ? t("shortlink.customDisabled")
@@ -425,7 +429,7 @@ const MyShortLink = () => {
         </DialogContent>
         <DialogActions>
           <Button onClick={() => setEditing(null)}>{t("shortlink.cancel")}</Button>
-          <Button variant="contained" disabled={saving || !slugValid} onClick={saveEdit}>
+          <Button variant="contained" disabled={saving || slugBlocksSave} onClick={saveEdit}>
             {t("shortlink.save")}
           </Button>
         </DialogActions>

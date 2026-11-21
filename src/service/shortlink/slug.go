@@ -174,6 +174,16 @@ func isAlnumRune(r rune) bool {
 	return (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9')
 }
 
+// truncateRunes cuts a string to at most limit characters. Database column
+// widths are counted in characters, so cutting by bytes could split a
+// multi-byte rune and make the database reject the whole insert.
+func truncateRunes(s string, limit int) string {
+	if limit <= 0 || utf8.RuneCountInString(s) <= limit {
+		return s
+	}
+	return string([]rune(s)[:limit])
+}
+
 // ValidateRemark checks the note attached to a link. An empty remark is valid
 // and means "no note"; the limit is counted in characters, not bytes.
 func ValidateRemark(remark string) error {

@@ -123,10 +123,12 @@ ORDER BY id DESC LIMIT 1`)
 	return Get(ctx, dep, id, siteBase)
 }
 
-// FindByDirectLink returns every short link pointing at one direct link.
-func FindByDirectLink(ctx context.Context, dep dependency.Dep, directLinkID int, siteBase string) ([]*Link, error) {
+// FindByDirectLink returns the short links pointing at one direct link. A
+// positive createdBy limits the result to the links that user created, which is
+// what the file dialog shows: a link created by somebody else is not theirs.
+func FindByDirectLink(ctx context.Context, dep dependency.Dep, directLinkID, createdBy int, siteBase string) ([]*Link, error) {
 	const size = 100
-	res, err := List(ctx, dep, Filter{DirectLinkID: directLinkID, Page: 1, PageSize: size, OrderBy: "created_at", OrderDirection: "desc"}, siteBase)
+	res, err := List(ctx, dep, Filter{DirectLinkID: directLinkID, CreatedBy: createdBy, Page: 1, PageSize: size, OrderBy: "created_at", OrderDirection: "desc"}, siteBase)
 	if err != nil {
 		return nil, err
 	}
@@ -313,13 +315,13 @@ func UpsertKeyword(ctx context.Context, dep dependency.Dep, keyword, kind, note 
 		return fmt.Errorf("keyword cannot be empty")
 	}
 	if len(keyword) > 64 {
-		keyword = keyword[:64]
+		keyword = truncateRunes(keyword, 64)
 	}
 	if kind != "white" {
 		kind = "black"
 	}
 	if len(note) > 255 {
-		note = note[:255]
+		note = truncateRunes(note, 255)
 	}
 
 	now := time.Now()

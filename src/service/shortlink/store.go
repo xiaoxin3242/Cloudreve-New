@@ -46,6 +46,7 @@ type Filter struct {
 	Keyword        string
 	Status         string // enabled | disabled | invalid | ""
 	OwnerID        int
+	CreatedBy      int
 	FileID         int
 	DirectLinkID   int
 	Since          *time.Time
@@ -286,6 +287,10 @@ func buildWhere(f Filter) (string, []any) {
 	if f.OwnerID > 0 {
 		cond = append(cond, "s.owner_id = ?")
 		args = append(args, f.OwnerID)
+	}
+	if f.CreatedBy > 0 {
+		cond = append(cond, "s.created_by = ?")
+		args = append(args, f.CreatedBy)
 	}
 	if f.FileID > 0 {
 		cond = append(cond, "s.file_id = ?")
