@@ -437,8 +437,8 @@ const ShortLinkDetailDialog = ({ link, open, onClose, onChanged }: ShortLinkDeta
                 size="small"
                 label={t("shortlink.remark")}
                 value={remark}
-                onChange={(e) => setRemark(clampRemark(e.target.value, 15))}
-                helperText={t("shortlink.remarkHint", { max: 15 })}
+                onChange={(e) => setRemark(clampRemark(e.target.value, policy?.remark_max ?? 15))}
+                helperText={t("shortlink.remarkHint", { max: policy?.remark_max ?? 15 })}
                 sx={{ flex: 1 }}
               />
               <Button
@@ -464,7 +464,11 @@ const ShortLinkDetailDialog = ({ link, open, onClose, onChanged }: ShortLinkDeta
 
             <FormControlLabel
               control={
-                <Switch checked={link.enabled} onChange={(e) => toggleEnabled(e.target.checked)} disabled={busy} />
+                <Switch
+                  checked={link.enabled && !link.invalidated}
+                  onChange={(e) => toggleEnabled(e.target.checked)}
+                  disabled={busy || link.invalidated}
+                />
               }
               label={t("shortlink.enabledLabel")}
             />

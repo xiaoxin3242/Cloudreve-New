@@ -114,7 +114,7 @@ const MyShortLink = () => {
       link,
       slug: link.slug,
       remark: link.remark ?? "",
-      enabled: link.enabled,
+      enabled: link.invalidated ? true : link.enabled,
       forceDownload: link.force_download,
       targetPath: "",
       targetPicked: false,
@@ -135,9 +135,13 @@ const MyShortLink = () => {
             : editing.slug.trim() !== editing.link.slug
               ? editing.slug.trim()
               : undefined,
-        // An invalid link cannot be switched on: the target no longer exists.
-        // Picking a new file below is what restores it.
-        enabled: editing.link.invalidated || editing.enabled === editing.link.enabled ? undefined : editing.enabled,
+        // A dead link is restored (and on by default) once a new target is picked; after
+        // that the switch is an explicit choice and must be honoured, including "off".
+        enabled: editing.link.invalidated
+          ? editing.enabled
+          : editing.enabled === editing.link.enabled
+            ? undefined
+            : editing.enabled,
         force_download: editing.forceDownload !== editing.link.force_download ? editing.forceDownload : undefined,
         remark: editing.remark.trim() !== (editing.link.remark ?? "") ? editing.remark.trim() : undefined,
         uri: editing.targetPicked ? editing.targetPath : undefined,
