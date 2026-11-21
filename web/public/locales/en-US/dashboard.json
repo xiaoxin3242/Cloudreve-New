@@ -199,7 +199,7 @@
     "noDetail": "No underlying error message",
     "copy": "Copy",
     "close": "Close",
-    "clearHint": "Clearing permanently deletes the records and cannot be undone.",
+    "clearHint": "Clearing permanently deletes the records and cannot be undone. Paths that have a 302 redirect rule are kept and never removed here.",
     "clearAll": "Delete everything",
     "clearBefore": "Delete older than {{days}} day(s)",
     "confirmClear": "Confirm",

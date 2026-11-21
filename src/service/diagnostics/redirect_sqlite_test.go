@@ -274,7 +274,9 @@ VALUES (NULL, 'a@example.com', 'alice')`); err != nil {
 		t.Fatalf("the stale counter must be pruned, %d left", stale)
 	}
 
-	// "Clear everything" in the log page must also reset the 404 report.
+	// "Clear everything" in the log page must also reset the 404 report, but the
+	// paths that have a redirect rule are configuration and must survive with
+	// their counters reset, so the 302 stays visible in the report.
 	if _, err := DeleteBefore(ctx, dep, 0); err != nil {
 		t.Fatalf("delete all: %v", err)
 	}
@@ -282,7 +284,73 @@ VALUES (NULL, 'a@example.com', 'alice')`); err != nil {
 	if err != nil {
 		t.Fatalf("stats after wipe: %v", err)
 	}
-	if stats.Total != 0 {
-		t.Fatalf("counters must be cleared together with the log, got %d", stats.Total)
+	if stats.Total != 2 {
+		t.Fatalf("paths with redirect rules must survive the wipe, got %d", stats.Total)
+	}
+	for _, item := range stats.Items {
+		if item.Count != 0 {
+			t.Fatalf("counters must be reset for %q, got %d", item.Path, item.Count)
+		}
+		if item.RuleID == 0 || item.TargetURL == "" {
+			t.Fatalf("surviving path %q lost its redirect rule", item.Path)
+		}
+	}
+}
+
+// TestEnsureRulePathsHaveHitsSQLite simulates a rule whose counter row was
+// deleted by an older build: the boot repair must bring the path back so the
+// configured 302 is visible again.
+func TestEnsureRulePathsHaveHitsSQLite(t *testing.T) {
+	ctx := context.Background()
+	dep := newDiagTestDep(t)
+
+	if err := EnsureSchema(ctx, dep.client, nil); err != nil {
+		t.Fatalf("ensure log schema: %v", err)
+	}
+	if err := EnsureRedirectSchema(ctx, dep, nil); err != nil {
+		t.Fatalf("ensure redirect schema: %v", err)
+	}
+	if err := EnsureNotFoundHitsSchema(ctx, dep, nil); err != nil {
+		t.Fatalf("ensure hit schema: %v", err)
+	}
+
+	now := time.Now()
+	var res sql.Result
+	if err := dep.client.Driver().Exec(ctx,
+		`INSERT INTO redirect_rules (created_at, updated_at, source_path, target_url, enabled) VALUES (?, ?, ?, ?, 1)`,
+		[]any{now, now, "/kept", "https://example.com/kept"}, &res); err != nil {
+		t.Fatalf("insert rule: %v", err)
+	}
+	// No counter row exists, exactly like a database wiped by the old cleanup.
+	if err := ensureRulePathsHaveHits(ctx, dep); err != nil {
+		t.Fatalf("repair rule paths: %v", err)
+	}
+	if err := ensureRulePathsHaveHits(ctx, dep); err != nil {
+		t.Fatalf("repair must be idempotent: %v", err)
+	}
+
+	rows := new(entsql.Rows)
+	if err := dep.client.Driver().Query(ctx, `SELECT path, hits FROM not_found_hits`, []any{}, rows); err != nil {
+		t.Fatalf("query hits: %v", err)
+	}
+	defer rows.Close()
+
+	count := 0
+	for rows.Next() {
+		var path string
+		var hits int64
+		if err := rows.Scan(&path, &hits); err != nil {
+			t.Fatalf("scan hit: %v", err)
+		}
+		if path != "/kept" {
+			t.Fatalf("unexpected restored path %q", path)
+		}
+		if hits != 0 {
+			t.Fatalf("restored row must start at zero hits, got %d", hits)
+		}
+		count++
+	}
+	if count != 1 {
+		t.Fatalf("expected exactly one restored row, got %d", count)
 	}
 }

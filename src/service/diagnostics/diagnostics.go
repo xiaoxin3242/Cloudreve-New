@@ -121,6 +121,11 @@ func Init(ctx context.Context, dep dependency.Dep) {
 			dep.Logger().Warning("Failed to initialize 404 hit table: %s", err)
 		} else {
 			go func() {
+				// Restore counter rows for rules whose statistics were cleared before
+				// this fix, then seed the legacy log and start the periodic flusher.
+				if err := ensureRulePathsHaveHits(context.Background(), dep); err != nil {
+					dep.Logger().Debug("Failed to seed hit rows for redirect rules: %s", err)
+				}
 				backfillNotFoundHits(context.Background(), dep)
 				runNotFoundHitFlusher(dep, 10*time.Second)
 			}()
@@ -820,9 +825,19 @@ func DeleteBefore(ctx context.Context, dep dependency.Dep, olderThan time.Durati
 	// "Clear everything" must also clear the 404 report: it reads its own
 	// counter table, and leaving those numbers behind would look like the wipe
 	// failed. A partial purge (older than N days) keeps the lifetime counters.
+	// Paths that still have a redirect rule are kept: the rule is user
+	// configuration and the report builds its rows from this table, so deleting
+	// them would make every configured 302 disappear from the UI.
 	if olderThan <= 0 {
 		var counters sql.Result
-		_ = drv.Exec(ctx, `DELETE FROM not_found_hits`, []any{}, &counters)
+		_ = drv.Exec(ctx, rebind(drv.Dialect(),
+			`DELETE FROM not_found_hits WHERE path NOT IN (SELECT source_path FROM redirect_rules)`),
+			[]any{}, &counters)
+		// The rows kept for their rule must still look cleared, otherwise the
+		// report would show old numbers right after a full wipe.
+		_ = drv.Exec(ctx, rebind(drv.Dialect(),
+			`UPDATE not_found_hits SET hits = 0 WHERE path IN (SELECT source_path FROM redirect_rules)`),
+			[]any{}, &counters)
 	}
 	return affected, nil
 }

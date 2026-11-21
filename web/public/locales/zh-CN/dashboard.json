@@ -199,7 +199,7 @@
     "noDetail": "无底层错误信息",
     "copy": "复制",
     "close": "关闭",
-    "clearHint": "清理会永久删除记录，无法恢复。",
+    "clearHint": "清理会永久删除记录，无法恢复。已设置 302 跳转的路径会保留，不会被一并清理。",
     "clearAll": "清空全部",
     "clearBefore": "清理 {{days}} 天前",
     "confirmClear": "确认清理",

@@ -221,9 +221,43 @@ func pruneNotFoundHits(ctx context.Context, dep dependency.Dep, olderThan time.D
 		return
 	}
 	cutoff := time.Now().Add(-olderThan)
-	query, args := rebind(drv.Dialect(), `DELETE FROM not_found_hits WHERE last_seen < ?`), []any{cutoff}
+	// Keep paths that have a redirect rule: dropping the row would hide the rule
+	// from the 404 report even though the rule itself still exists.
+	query, args := rebind(drv.Dialect(),
+		`DELETE FROM not_found_hits WHERE last_seen < ? AND path NOT IN (SELECT source_path FROM redirect_rules)`),
+		[]any{cutoff}
 	var res sql.Result
 	_ = drv.Exec(ctx, query, args, &res)
+}
+
+// ensureRulePathsHaveHits makes sure every redirect rule has a counter row, so a
+// rule stays visible after the statistics were cleared (including rows an older
+// build already deleted). Existing counters are never touched.
+func ensureRulePathsHaveHits(ctx context.Context, dep dependency.Dep) error {
+	drv := dep.DBClient().Driver()
+	if drv == nil {
+		return fmt.Errorf("database driver is unavailable")
+	}
+
+	var stmt string
+	switch drv.Dialect() {
+	case dialect.MySQL:
+		stmt = "INSERT IGNORE INTO `not_found_hits` (`path`, `hits`, `first_seen`, `last_seen`) " +
+			"SELECT `source_path`, 0, `created_at`, `created_at` FROM `redirect_rules`"
+	case dialect.Postgres:
+		stmt = `INSERT INTO "not_found_hits" ("path", "hits", "first_seen", "last_seen")
+SELECT "source_path", 0, "created_at", "created_at" FROM "redirect_rules"
+ON CONFLICT ("path") DO NOTHING`
+	default:
+		stmt = `INSERT OR IGNORE INTO not_found_hits (path, hits, first_seen, last_seen)
+SELECT source_path, 0, created_at, created_at FROM redirect_rules`
+	}
+
+	var res sql.Result
+	if err := drv.Exec(ctx, stmt, []any{}, &res); err != nil {
+		return fmt.Errorf("failed to seed hit rows for redirect rules: %w", err)
+	}
+	return nil
 }
 
 // backfillNotFoundHits seeds the counter from the existing error log the first
