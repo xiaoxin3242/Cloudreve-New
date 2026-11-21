@@ -85,7 +85,16 @@ func UserCreateShortLink(c *gin.Context) {
 	if s.ForceDownload != nil {
 		forceDownload = *s.ForceDownload
 	}
-	if existing, _ := shortlink.FindExisting(c, dep, directLinkID, user.ID, forceDownload, siteBase); existing != nil {
+
+	remark := strings.TrimSpace(s.Remark)
+	if err := shortlink.ValidateRemark(remark); err != nil {
+		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeParamErr, err.Error(), err)))
+		return
+	}
+
+	// Reuse only a link with the same target, download mode and note: the note
+	// describes what the link is used for, so a different note is a new link.
+	if existing, _ := shortlink.FindExisting(c, dep, directLinkID, user.ID, forceDownload, remark, siteBase); existing != nil {
 		c.JSON(200, serializer.Response{Data: existing})
 		return
 	}
@@ -93,12 +102,6 @@ func UserCreateShortLink(c *gin.Context) {
 	fileID, ownerID := directLinkMeta(c, dep, directLinkID)
 	if ownerID == 0 {
 		ownerID = user.ID
-	}
-
-	remark := strings.TrimSpace(s.Remark)
-	if err := shortlink.ValidateRemark(remark); err != nil {
-		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeParamErr, err.Error(), err)))
-		return
 	}
 
 	link, err := shortlink.Create(c, dep, shortlink.CreateInput{

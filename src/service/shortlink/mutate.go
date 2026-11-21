@@ -89,8 +89,9 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 0, 0)`)
 }
 
 // FindExisting returns an enabled short link already created by the same user
-// for the same direct link, so repeated clicks do not pile up duplicates.
-func FindExisting(ctx context.Context, dep dependency.Dep, directLinkID, createdBy int, forceDownload bool, siteBase string) (*Link, error) {
+// for the same direct link and with the same note, so repeated clicks do not
+// pile up duplicates while a different note still creates a separate link.
+func FindExisting(ctx context.Context, dep dependency.Dep, directLinkID, createdBy int, forceDownload bool, remark, siteBase string) (*Link, error) {
 	drv := dep.DBClient().Driver()
 	if drv == nil {
 		return nil, fmt.Errorf("database driver is unavailable")
@@ -101,20 +102,24 @@ func FindExisting(ctx context.Context, dep dependency.Dep, directLinkID, created
 		force = 1
 	}
 	query := rebind(drv.Dialect(), `SELECT id FROM short_links
-WHERE direct_link_id = ? AND created_by = ? AND force_download = ? AND enabled = 1 AND invalidated = 0
+WHERE direct_link_id = ? AND created_by = ? AND force_download = ? AND remark = ? AND enabled = 1 AND invalidated = 0
 ORDER BY id DESC LIMIT 1`)
 	var rows entsql.Rows
-	if err := drv.Query(ctx, query, []any{directLinkID, createdBy, force}, &rows); err != nil {
+	if err := drv.Query(ctx, query, []any{directLinkID, createdBy, force, remark}, &rows); err != nil {
 		return nil, fmt.Errorf("failed to query existing short link: %w", err)
 	}
-	defer rows.Close()
 	if !rows.Next() {
+		rows.Close()
 		return nil, nil
 	}
 	var id int
 	if err := rows.Scan(&id); err != nil {
+		rows.Close()
 		return nil, fmt.Errorf("failed to scan short link id: %w", err)
 	}
+	// Close before the next query: with a single database connection the open
+	// cursor would make Get below block forever.
+	rows.Close()
 	return Get(ctx, dep, id, siteBase)
 }
 

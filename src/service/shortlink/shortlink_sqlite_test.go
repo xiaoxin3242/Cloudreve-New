@@ -215,6 +215,15 @@ func TestShortLinkLifecycleSQLite(t *testing.T) {
 		t.Fatalf("remark was not stored: %q", list.Items[0].Remark)
 	}
 
+	// A different note must not reuse the existing link, otherwise the note of
+	// the first link would silently apply to the new one.
+	if existing, err := FindExisting(ctx, dep, 7, 1, true, "季度归档", siteBase); err != nil || existing == nil {
+		t.Fatalf("existing link with the same note not found: %v", err)
+	}
+	if other, err := FindExisting(ctx, dep, 7, 1, true, "另一个用途", siteBase); err != nil || other != nil {
+		t.Fatalf("a different note must not reuse the link: other=%+v err=%v", other, err)
+	}
+
 	// The keyword filter also searches the remark, so an operator can find a
 	// link by what it is used for.
 	byRemark, err := List(ctx, dep, Filter{Keyword: "季度"}, siteBase)
