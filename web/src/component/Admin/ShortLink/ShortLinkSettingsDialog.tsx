@@ -101,7 +101,7 @@ const ShortLinkSettingsDialog = ({ open, onClose, onSaved }: ShortLinkSettingsDi
         rate_limit: settings.rate_limit,
         ip_rate_limit: settings.ip_rate_limit,
         reserved_words: settings.reserved_words,
-        symbols: settings.symbols,
+        symbols: settings.symbols ?? "",
       }),
     )
       .then((res) => {
@@ -292,9 +292,9 @@ const ShortLinkSettingsDialog = ({ open, onClose, onSaved }: ShortLinkSettingsDi
                     control={
                       <Checkbox
                         size="small"
-                        checked={settings.symbols.includes(symbol)}
+                        checked={(settings.symbols ?? "").includes(symbol)}
                         onChange={(e) => {
-                          const next = new Set(settings.symbols.split(""));
+                          const next = new Set((settings.symbols ?? "").split(""));
                           if (e.target.checked) {
                             next.add(symbol);
                           } else {

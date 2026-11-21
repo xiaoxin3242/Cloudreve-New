@@ -279,6 +279,9 @@ const ShortLinkDetailDialog = ({ link, open, onClose, onChanged }: ShortLinkDeta
                     <strong>{t("shortlink.lastIp")}:</strong> {link.last_ip}
                   </Typography>
                 )}
+                <Typography variant="body2">
+                  <strong>{t("shortlink.remark")}:</strong> {link.remark || "-"}
+                </Typography>
                 {link.last_referer && (
                   <Typography variant="body2">
                     <strong>{t("shortlink.lastReferer")}:</strong> {link.last_referer}

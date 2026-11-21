@@ -673,6 +673,7 @@
     "shortLinkRemark": "备注（可选）",
     "shortLinkRemarkHint": "最多 {{max}} 个字符；留空则不添加备注",
     "shortLinkCustomDisabled": "管理员已关闭自定义关键词，将自动生成",
+    "shortLinkDisabled": "短链功能已被管理员关闭",
     "shortLinkClose": "关闭",
     "shortLinkLoading": "加载中...",
     "relativePathPlaceholder": "子文件的相对路径",

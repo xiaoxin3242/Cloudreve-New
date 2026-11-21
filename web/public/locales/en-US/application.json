@@ -673,6 +673,7 @@
     "shortLinkRemark": "Note (optional)",
     "shortLinkRemarkHint": "Up to {{max}} characters; leave empty for no note",
     "shortLinkCustomDisabled": "Custom keywords are disabled; a random one will be generated",
+    "shortLinkDisabled": "Short links are disabled by the administrator",
     "shortLinkClose": "Close",
     "shortLinkLoading": "Loading...",
     "relativePathPlaceholder": "relative_path",

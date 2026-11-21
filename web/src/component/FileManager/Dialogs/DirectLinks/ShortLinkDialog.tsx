@@ -131,6 +131,7 @@ const ShortLinkDialog = ({ open, uri, fileName, onClose }: ShortLinkDialogProps)
           <Typography variant="body2" color="text.secondary">
             {t("application:modals.shortLinkHint")}
           </Typography>
+          {policy?.enabled === false && <Alert severity="warning">{t("application:modals.shortLinkDisabled")}</Alert>}
 
           {error && (
             <Alert severity="error" onClose={() => setError("")}>
@@ -154,7 +155,7 @@ const ShortLinkDialog = ({ open, uri, fileName, onClose }: ShortLinkDialogProps)
               helperText={policy?.allow_custom === false ? t("application:modals.shortLinkCustomDisabled") : slugHint}
               sx={{ flex: 1 }}
             />
-            <Button variant="contained" onClick={create} disabled={creating || !uri}>
+            <Button variant="contained" onClick={create} disabled={creating || !uri || policy?.enabled === false}>
               {t("application:modals.shortLinkGenerate")}
             </Button>
           </Stack>
