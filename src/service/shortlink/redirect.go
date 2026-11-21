@@ -121,14 +121,19 @@ func TryServe(c *gin.Context, dep dependency.Dep) bool {
 		return true
 	}
 
-	recordHit(dep, hit{
-		ID:   rec.ID,
-		Slug: slug,
-		At:   time.Now(),
-		IP:   maskIP(clientIP(c)),
-		UA:   truncate(c.Request.UserAgent(), 512),
-		Ref:  truncate(refererHost(c), 512),
-	})
+	// The visit is only recorded once the redirect target is known: a link whose
+	// file has gone away answers 404 and must not inflate the counters (and keep
+	// the "most visited" list pointing at a dead link).
+	record := func() {
+		recordHit(dep, hit{
+			ID:   rec.ID,
+			Slug: slug,
+			At:   time.Now(),
+			IP:   maskIP(clientIP(c)),
+			UA:   truncate(c.Request.UserAgent(), 512),
+			Ref:  truncate(refererHost(c), 512),
+		})
+	}
 
 	// Folder direct links have to go through the /f/ route, which renders the
 	// browsable listing.
@@ -141,6 +146,7 @@ func TryServe(c *gin.Context, dep dependency.Dep) bool {
 		}
 		target := routes.MasterFolderDirectLink(dep.SettingProvider().SiteURL(c),
 			hashid.EncodeSourceLinkID(hasher, dl.ID), name)
+		record()
 		redirectTo(c, target.String())
 		return true
 	}
@@ -163,6 +169,7 @@ func TryServe(c *gin.Context, dep dependency.Dep) bool {
 
 	// A short link can be disabled at any moment, so the redirect itself must not
 	// be cached by the browser or a CDN.
+	record()
 	redirectTo(c, res)
 	return true
 }
