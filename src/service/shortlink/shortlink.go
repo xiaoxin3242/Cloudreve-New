@@ -42,7 +42,7 @@ const (
 	defaultSymbols       = "-_."
 	symbolAlphabet       = "-_.~"
 	settingsCacheTTL     = 30 * time.Second
-	defaultRetentionDays = 30
+	defaultRetentionDays = 31
 	defaultUserRateLimit = 20
 	defaultIPRateLimit   = 120
 )

@@ -50,6 +50,7 @@ func newShortLinkTestDep(t *testing.T) shortLinkTestDep {
 	for _, stmt := range []string{
 		`CREATE TABLE "direct_links" ("id" integer PRIMARY KEY, "name" varchar(255), "file_id" bigint)`,
 		`CREATE TABLE "users" ("id" integer PRIMARY KEY, "nick" varchar(255), "email" varchar(255))`,
+		`CREATE TABLE "files" ("id" integer PRIMARY KEY, "size" bigint)`,
 	} {
 		if _, err := db.Exec(stmt); err != nil {
 			t.Fatalf("create join table: %v", err)
@@ -390,6 +391,111 @@ func TestSetEnabledSkipsInvalidated(t *testing.T) {
 	}
 	if after.Enabled {
 		t.Fatal("an invalidated link must stay disabled")
+	}
+}
+
+func TestStatsWindowsAndBreakdown(t *testing.T) {
+	ctx := context.Background()
+	dep := newShortLinkTestDep(t)
+	InvalidateSettings()
+	InvalidateSlugCache()
+	defer InvalidateSettings()
+	defer InvalidateSlugCache()
+
+	if err := EnsureSchema(ctx, dep, dep.Logger()); err != nil {
+		t.Fatalf("ensure schema: %v", err)
+	}
+
+	drv := dep.DBClient().Driver()
+	var sqlRes sql.Result
+	if err := drv.Exec(ctx, `INSERT INTO files (id, size) VALUES (5, 1000)`, []any{}, &sqlRes); err != nil {
+		t.Fatalf("insert file: %v", err)
+	}
+
+	const siteBase = "https://pan.example.com"
+	settings := Settings{Enabled: true, AllowCustom: true, Length: 8}
+	link, err := Create(ctx, dep, CreateInput{
+		Slug: "statslink1", DirectLinkID: 41, FileID: 5, FileName: "movie.mp4", OwnerID: 6, CreatedBy: 6,
+	}, settings, siteBase)
+	if err != nil {
+		t.Fatalf("create short link: %v", err)
+	}
+
+	now := time.Now()
+	insertVisits(dep, []hit{
+		{ID: link.ID, Slug: link.Slug, At: now.Add(-2 * time.Hour), IP: "1.1.1.*",
+			UA: "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 Version/17.0 Mobile/15E148 Safari/604.1"},
+		{ID: link.ID, Slug: link.Slug, At: now.Add(-3 * time.Hour), IP: "1.1.1.*",
+			UA: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120.0 Safari/537.36 Edg/120.0"},
+		{ID: link.ID, Slug: link.Slug, At: now.AddDate(0, 0, -10), IP: "1.1.1.*",
+			UA: "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 Chrome/120.0 Mobile Safari/537.36"},
+	})
+
+	day, err := LinkStatsFor(ctx, dep, link.ID, "24h")
+	if err != nil {
+		t.Fatalf("stats for 24h: %v", err)
+	}
+	if day.Visits != 2 || day.FileSize != 1000 || day.EstimatedTraffic != 2000 {
+		t.Fatalf("unexpected 24h stats: %+v", day)
+	}
+	if len(day.Devices) != 2 || day.Devices[0].Key != "ios" || day.Devices[1].Key != "windows" {
+		t.Fatalf("unexpected 24h devices: %+v", day.Devices)
+	}
+	if len(day.Browsers) != 2 || day.Browsers[0].Key != "edge" || day.Browsers[1].Key != "safari" {
+		t.Fatalf("unexpected 24h browsers: %+v", day.Browsers)
+	}
+
+	week, err := LinkStatsFor(ctx, dep, link.ID, "7d")
+	if err != nil || week.Visits != 2 {
+		t.Fatalf("7d should include the two recent visits: %+v err=%v", week, err)
+	}
+
+	month, err := LinkStatsFor(ctx, dep, link.ID, "31d")
+	if err != nil {
+		t.Fatalf("stats for 31d: %v", err)
+	}
+	if month.Visits != 3 || month.EstimatedTraffic != 3000 {
+		t.Fatalf("unexpected 31d stats: %+v", month)
+	}
+	hasAndroid := false
+	for _, bucket := range month.Devices {
+		if bucket.Key == "android" && bucket.Count == 1 {
+			hasAndroid = true
+		}
+	}
+	if !hasAndroid {
+		t.Fatalf("android visit missing from 31d devices: %+v", month.Devices)
+	}
+
+	page, err := List(ctx, dep, Filter{CreatedBy: 6, VisitRange: "24h"}, siteBase)
+	if err != nil {
+		t.Fatalf("list with visit window: %v", err)
+	}
+	if len(page.Items) != 1 {
+		t.Fatalf("expected one link, got %d", len(page.Items))
+	}
+	item := page.Items[0]
+	if item.VisitsWindow != 2 || item.FileSize != 1000 || item.EstimatedTraffic != 2000 {
+		t.Fatalf("list window counters were not filled: %+v", item)
+	}
+
+	if ClassifyDevice("Mozilla/5.0 (iPad; CPU OS 16_0 like Mac OS X) Mobile/15E148 Safari/604.1") != "tablet" {
+		t.Fatal("iPad must be classified as tablet")
+	}
+	if ClassifyDevice("Mozilla/5.0 (Linux; Android 13; SM-X700) AppleWebKit/537.36 Chrome/120.0 Safari/537.36") != "tablet" {
+		t.Fatal("an Android tablet has no Mobile token and must be a tablet")
+	}
+	if ClassifyBrowser("Mozilla/5.0 (Macintosh) AppleWebKit/605.1.15 Version/16.0 Safari/605.1.15") != "safari" {
+		t.Fatal("Safari without Chrome must be classified as safari")
+	}
+	if ClassifyBrowser("Mozilla/5.0 OPR/104.0") != "opera" {
+		t.Fatal("Opera must be classified as opera")
+	}
+	if ClassifyBrowser("Mozilla/5.0 MicroMessenger/8.0") != "wechat" {
+		t.Fatal("WeChat must be classified as wechat")
+	}
+	if ClassifyDevice("") != "other" || ClassifyBrowser("") != "other" {
+		t.Fatal("an empty user agent must be classified as other")
 	}
 }
 

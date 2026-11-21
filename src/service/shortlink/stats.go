@@ -1,0 +1,328 @@
+package shortlink
+
+import (
+	"context"
+	"fmt"
+	"sort"
+	"strings"
+	"time"
+
+	entsql "entgo.io/ent/dialect/sql"
+	"github.com/cloudreve/Cloudreve/v4/application/dependency"
+)
+
+// Statistics windows offered by the list column and the detail panel.
+const (
+	Range24h = "24h"
+	Range7d  = "7d"
+	Range31d = "31d"
+
+	defaultRange = Range7d
+	maxStatRows  = 100000
+)
+
+// ParseRange normalises a requested window. Unknown or empty values fall back
+// to the last seven days.
+func ParseRange(raw string) (string, time.Duration) {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case Range24h:
+		return Range24h, 24 * time.Hour
+	case Range31d:
+		return Range31d, 31 * 24 * time.Hour
+	default:
+		return defaultRange, 7 * 24 * time.Hour
+	}
+}
+
+// Bucket is one slice of a pie chart.
+type Bucket struct {
+	Key   string `json:"key"`
+	Count int64  `json:"count"`
+}
+
+// LinkStats is the payload behind the statistics panel.
+type LinkStats struct {
+	Range            string    `json:"range"`
+	Since            time.Time `json:"since"`
+	Visits           int64     `json:"visits"`
+	Hits             int64     `json:"hits"`
+	CollectVisits    bool      `json:"collect_visits"`
+	RetentionDays    int       `json:"retention_days"`
+	FileSize         int64     `json:"file_size"`
+	EstimatedTraffic int64     `json:"estimated_traffic"`
+	EstimateFromHits bool      `json:"estimate_from_hits"`
+	Devices          []Bucket  `json:"devices"`
+	Browsers         []Bucket  `json:"browsers"`
+	Truncated        bool      `json:"truncated"`
+}
+
+// LinkStatsFor aggregates one window of visits for a single short link.
+func LinkStatsFor(ctx context.Context, dep dependency.Dep, linkID int, rawRange string) (*LinkStats, error) {
+	link, err := Get(ctx, dep, linkID, "")
+	if err != nil {
+		return nil, err
+	}
+	if link == nil {
+		return nil, fmt.Errorf("short link not found")
+	}
+
+	settings := LoadSettings(ctx, dep)
+	rng, window := ParseRange(rawRange)
+	stats := &LinkStats{
+		Range:         rng,
+		Since:         time.Now().Add(-window),
+		Hits:          link.Hits,
+		CollectVisits: settings.CollectVisits,
+		RetentionDays: settings.RetentionDays,
+		Devices:       []Bucket{},
+		Browsers:      []Bucket{},
+	}
+	if link.FileID > 0 {
+		if sizes, err := fileSizesFor(ctx, dep, []int{link.FileID}); err == nil {
+			stats.FileSize = sizes[link.FileID]
+		}
+	}
+
+	if settings.CollectVisits {
+		agents, truncated, err := visitAgents(ctx, dep, linkID, stats.Since)
+		if err != nil {
+			return nil, err
+		}
+		stats.Truncated = truncated
+		stats.Visits = int64(len(agents))
+
+		devices := map[string]int64{}
+		browsers := map[string]int64{}
+		for _, ua := range agents {
+			devices[ClassifyDevice(ua)]++
+			browsers[ClassifyBrowser(ua)]++
+		}
+		stats.Devices = sortedBuckets(devices)
+		stats.Browsers = sortedBuckets(browsers)
+	}
+
+	if stats.Visits > 0 {
+		stats.EstimatedTraffic = stats.FileSize * stats.Visits
+	} else if !settings.CollectVisits {
+		// Without the visit trail the window count is unknown; the lifetime
+		// counter is the only available basis and is flagged as such.
+		stats.EstimateFromHits = true
+		stats.EstimatedTraffic = stats.FileSize * link.Hits
+	}
+	return stats, nil
+}
+
+// AttachVisitWindows fills VisitsWindow, FileSize and EstimatedTraffic for one
+// page of links. Only called when the caller asked for a window, so the regular
+// list stays as cheap as before.
+func AttachVisitWindows(ctx context.Context, dep dependency.Dep, items []*Link, rawRange string) error {
+	if len(items) == 0 {
+		return nil
+	}
+
+	_, window := ParseRange(rawRange)
+	since := time.Now().Add(-window)
+
+	ids := make([]int, 0, len(items))
+	fileIDs := make([]int, 0, len(items))
+	for _, item := range items {
+		ids = append(ids, item.ID)
+		if item.FileID > 0 {
+			fileIDs = append(fileIDs, item.FileID)
+		}
+	}
+
+	counts, err := visitBucketRows(ctx, dep, ids, since)
+	if err != nil {
+		return err
+	}
+	sizes, err := fileSizesFor(ctx, dep, fileIDs)
+	if err != nil {
+		return err
+	}
+
+	for _, item := range items {
+		item.VisitsWindow = counts[item.ID]
+		item.FileSize = sizes[item.FileID]
+		item.EstimatedTraffic = item.FileSize * item.VisitsWindow
+	}
+	return nil
+}
+
+// visitAgents returns the user agents of one link inside the window, newest
+// first is not needed: the rows are only counted and classified.
+func visitAgents(ctx context.Context, dep dependency.Dep, linkID int, since time.Time) ([]string, bool, error) {
+	drv := dep.DBClient().Driver()
+	if drv == nil {
+		return nil, false, fmt.Errorf("database driver is unavailable")
+	}
+
+	query := rebind(drv.Dialect(), `SELECT user_agent FROM short_link_visits
+WHERE short_link_id = ? AND created_at >= ? LIMIT ?`)
+	var rows entsql.Rows
+	if err := drv.Query(ctx, query, []any{linkID, since, maxStatRows + 1}, &rows); err != nil {
+		return nil, false, fmt.Errorf("failed to query visits: %w", err)
+	}
+	defer rows.Close()
+
+	agents := make([]string, 0, 256)
+	for rows.Next() {
+		var ua string
+		if err := rows.Scan(&ua); err != nil {
+			return nil, false, fmt.Errorf("failed to scan visit: %w", err)
+		}
+		agents = append(agents, ua)
+	}
+
+	truncated := len(agents) > maxStatRows
+	if truncated {
+		agents = agents[:maxStatRows]
+	}
+	return agents, truncated, nil
+}
+
+// visitBucketRows counts the visits of several links in one query.
+func visitBucketRows(ctx context.Context, dep dependency.Dep, ids []int, since time.Time) (map[int]int64, error) {
+	ids = uniqueIDs(ids)
+	if len(ids) == 0 {
+		return map[int]int64{}, nil
+	}
+
+	drv := dep.DBClient().Driver()
+	if drv == nil {
+		return nil, fmt.Errorf("database driver is unavailable")
+	}
+
+	args := make([]any, 0, len(ids)+1)
+	args = append(args, since)
+	for _, id := range ids {
+		args = append(args, id)
+	}
+	query := rebind(drv.Dialect(), `SELECT short_link_id, COUNT(*) FROM short_link_visits
+WHERE created_at >= ? AND short_link_id IN (`+placeholders(len(ids))+`) GROUP BY short_link_id`)
+
+	var rows entsql.Rows
+	if err := drv.Query(ctx, query, args, &rows); err != nil {
+		return nil, fmt.Errorf("failed to count visits: %w", err)
+	}
+	defer rows.Close()
+
+	counts := make(map[int]int64, len(ids))
+	for rows.Next() {
+		var id int
+		var count int64
+		if err := rows.Scan(&id, &count); err != nil {
+			return nil, fmt.Errorf("failed to scan visit count: %w", err)
+		}
+		counts[id] = count
+	}
+	return counts, nil
+}
+
+// fileSizesFor returns the current size of every requested file.
+func fileSizesFor(ctx context.Context, dep dependency.Dep, ids []int) (map[int]int64, error) {
+	ids = uniqueIDs(ids)
+	if len(ids) == 0 {
+		return map[int]int64{}, nil
+	}
+
+	drv := dep.DBClient().Driver()
+	if drv == nil {
+		return nil, fmt.Errorf("database driver is unavailable")
+	}
+
+	args := make([]any, 0, len(ids))
+	for _, id := range ids {
+		args = append(args, id)
+	}
+	query := rebind(drv.Dialect(), `SELECT id, size FROM files WHERE id IN (`+placeholders(len(ids))+`)`)
+
+	var rows entsql.Rows
+	if err := drv.Query(ctx, query, args, &rows); err != nil {
+		return nil, fmt.Errorf("failed to query file sizes: %w", err)
+	}
+	defer rows.Close()
+
+	sizes := make(map[int]int64, len(ids))
+	for rows.Next() {
+		var id int
+		var size int64
+		if err := rows.Scan(&id, &size); err != nil {
+			return nil, fmt.Errorf("failed to scan file size: %w", err)
+		}
+		sizes[id] = size
+	}
+	return sizes, nil
+}
+
+// ClassifyDevice maps a user agent to a device family key. The keys are
+// translated on the client, so they must stay stable.
+func ClassifyDevice(ua string) string {
+	if ua == "" {
+		return "other"
+	}
+	s := strings.ToLower(ua)
+	switch {
+	case strings.Contains(s, "ipad"), strings.Contains(s, "tablet"),
+		strings.Contains(s, "kindle"), strings.Contains(s, "playbook"):
+		return "tablet"
+	case strings.Contains(s, "iphone"), strings.Contains(s, "ipod"), strings.Contains(s, "ios"):
+		return "ios"
+	case strings.Contains(s, "android"):
+		if strings.Contains(s, "mobile") {
+			return "android"
+		}
+		// Most Android tablets omit "Mobile" from their user agent.
+		return "tablet"
+	case strings.Contains(s, "windows"):
+		return "windows"
+	case strings.Contains(s, "mac os"), strings.Contains(s, "macintosh"):
+		return "macos"
+	case strings.Contains(s, "linux"), strings.Contains(s, "x11"):
+		return "linux"
+	default:
+		return "other"
+	}
+}
+
+// ClassifyBrowser maps a user agent to a browser family key.
+func ClassifyBrowser(ua string) string {
+	if ua == "" {
+		return "other"
+	}
+	s := strings.ToLower(ua)
+	switch {
+	case strings.Contains(s, "micromessenger"):
+		return "wechat"
+	case strings.Contains(s, "edg/"), strings.Contains(s, "edga/"), strings.Contains(s, "edgios"):
+		return "edge"
+	case strings.Contains(s, "opr/"), strings.Contains(s, "opera"):
+		return "opera"
+	case strings.Contains(s, "firefox"):
+		return "firefox"
+	// Chrome must be checked before Safari: its user agent contains both.
+	case strings.Contains(s, "chrome"), strings.Contains(s, "crios"):
+		return "chrome"
+	case strings.Contains(s, "safari"):
+		return "safari"
+	default:
+		return "other"
+	}
+}
+
+func sortedBuckets(counts map[string]int64) []Bucket {
+	out := make([]Bucket, 0, len(counts))
+	for key, count := range counts {
+		if count <= 0 {
+			continue
+		}
+		out = append(out, Bucket{Key: key, Count: count})
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Count != out[j].Count {
+			return out[i].Count > out[j].Count
+		}
+		return out[i].Key < out[j].Key
+	})
+	return out
+}

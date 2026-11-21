@@ -516,6 +516,9 @@ func ExportList(ctx context.Context, dep dependency.Dep, f Filter, siteBase stri
 	out := make([]*Link, 0, 256)
 	f.Page = 1
 	f.PageSize = maxPageSize
+	// The export keeps the lifetime counters only: attaching the window
+	// statistics to every page would multiply the query count for no gain.
+	f.VisitRange = ""
 	for {
 		res, err := List(ctx, dep, f, siteBase)
 		if err != nil {

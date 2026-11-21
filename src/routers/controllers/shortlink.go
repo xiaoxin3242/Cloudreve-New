@@ -187,6 +187,38 @@ func UserDeleteShortLink(c *gin.Context) {
 	c.JSON(200, serializer.Response{Data: nil})
 }
 
+// UserShortLinkStats returns the visit statistics of one of the user's links.
+func UserShortLinkStats(c *gin.Context) {
+	dep := dependency.FromContext(c)
+	user := inventory.UserFromContext(c)
+	if user == nil {
+		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeNotFound, "user not found", nil)))
+		return
+	}
+
+	id, err := strconv.Atoi(c.Param("id"))
+	if err != nil {
+		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeParamErr, "invalid id", err)))
+		return
+	}
+	link, err := shortlink.Get(c, dep, id, "")
+	if err != nil {
+		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeDBError, "failed to read short link", err)))
+		return
+	}
+	if link == nil || (link.CreatedBy != user.ID && !canAccessFile(user, link.OwnerID)) {
+		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeNotFound, "short link not found", nil)))
+		return
+	}
+
+	res, err := shortlink.LinkStatsFor(c, dep, id, c.Query("range"))
+	if err != nil {
+		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeDBError, "failed to aggregate visits", err)))
+		return
+	}
+	c.JSON(200, serializer.Response{Data: res})
+}
+
 // UserListMyShortLinks returns every short link owned by the current user.
 func UserListMyShortLinks(c *gin.Context) {
 	dep := dependency.FromContext(c)
@@ -212,7 +244,8 @@ func UserListMyShortLinks(c *gin.Context) {
 		PageSize:       queryInt(c, "page_size", 20),
 		// "My short links" means the links this user created; owner_id is the
 		// owner of the target file, which may be somebody else.
-		CreatedBy: user.ID,
+		CreatedBy:  user.ID,
+		VisitRange: strings.TrimSpace(c.Query("visit_range")),
 	}
 
 	res, err := shortlink.List(c, dep, f, dep.SettingProvider().SiteURL(c).String())
@@ -383,6 +416,7 @@ func buildAdminFilter(c *gin.Context, dep dependency.Dep) shortlink.Filter {
 		Page:           queryInt(c, "page", 1),
 		PageSize:       queryInt(c, "page_size", 20),
 		FileID:         queryInt(c, "file_id", 0),
+		VisitRange:     strings.TrimSpace(c.Query("visit_range")),
 	}
 	if owner := strings.TrimSpace(c.Query("owner")); owner != "" {
 		if decoded, err := dep.HashIDEncoder().Decode(owner, hashid.UserID); err == nil {
@@ -494,6 +528,31 @@ func AdminShortLinkGet(c *gin.Context) {
 		return
 	}
 	c.JSON(200, serializer.Response{Data: link})
+}
+
+// AdminShortLinkStatsOfLink returns the visit statistics of one link.
+func AdminShortLinkStatsOfLink(c *gin.Context) {
+	dep := dependency.FromContext(c)
+	id, err := strconv.Atoi(c.Param("id"))
+	if err != nil {
+		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeParamErr, "invalid id", err)))
+		return
+	}
+	link, err := shortlink.Get(c, dep, id, "")
+	if err != nil {
+		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeDBError, "failed to read short link", err)))
+		return
+	}
+	if link == nil {
+		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeNotFound, "short link not found", nil)))
+		return
+	}
+	res, err := shortlink.LinkStatsFor(c, dep, id, c.Query("range"))
+	if err != nil {
+		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeDBError, "failed to aggregate visits", err)))
+		return
+	}
+	c.JSON(200, serializer.Response{Data: res})
 }
 
 // AdminShortLinkCreate creates a short link for any direct link.

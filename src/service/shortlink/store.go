@@ -16,41 +16,48 @@ import (
 // Link is one short link as returned to the admin page and to the direct link
 // dialog.
 type Link struct {
-	ID            int        `json:"id"`
-	Slug          string     `json:"slug"`
-	URL           string     `json:"url"`
-	DirectLinkID  int        `json:"direct_link_id"`
-	DirectLinkURL string     `json:"direct_link_url"`
-	FileID        int        `json:"file_id"`
-	FileName      string     `json:"file_name"`
-	FileNameLive  string     `json:"file_name_live"`
-	OwnerID       int        `json:"owner_id"`
-	OwnerNick     string     `json:"owner_nick"`
-	OwnerEmail    string     `json:"owner_email"`
-	CreatedBy     int        `json:"created_by"`
-	Remark        string     `json:"remark"`
-	ForceDownload bool       `json:"force_download"`
-	Enabled       bool       `json:"enabled"`
-	Invalidated   bool       `json:"invalidated"`
-	Hits          int64      `json:"hits"`
-	LastAccessAt  *time.Time `json:"last_access_at,omitempty"`
-	LastIP        string     `json:"last_ip,omitempty"`
-	LastUserAgent string     `json:"last_user_agent,omitempty"`
-	LastReferer   string     `json:"last_referer,omitempty"`
-	CreatedAt     time.Time  `json:"created_at"`
-	UpdatedAt     time.Time  `json:"updated_at"`
+	ID            int    `json:"id"`
+	Slug          string `json:"slug"`
+	URL           string `json:"url"`
+	DirectLinkID  int    `json:"direct_link_id"`
+	DirectLinkURL string `json:"direct_link_url"`
+	FileID        int    `json:"file_id"`
+	FileName      string `json:"file_name"`
+	FileNameLive  string `json:"file_name_live"`
+	OwnerID       int    `json:"owner_id"`
+	OwnerNick     string `json:"owner_nick"`
+	OwnerEmail    string `json:"owner_email"`
+	CreatedBy     int    `json:"created_by"`
+	Remark        string `json:"remark"`
+	ForceDownload bool   `json:"force_download"`
+	Enabled       bool   `json:"enabled"`
+	Invalidated   bool   `json:"invalidated"`
+	Hits          int64  `json:"hits"`
+	// VisitsWindow is the number of visits inside the requested statistics
+	// window; FileSize and EstimatedTraffic come from the target file.
+	VisitsWindow     int64      `json:"visits_window"`
+	FileSize         int64      `json:"file_size"`
+	EstimatedTraffic int64      `json:"estimated_traffic"`
+	LastAccessAt     *time.Time `json:"last_access_at,omitempty"`
+	LastIP           string     `json:"last_ip,omitempty"`
+	LastUserAgent    string     `json:"last_user_agent,omitempty"`
+	LastReferer      string     `json:"last_referer,omitempty"`
+	CreatedAt        time.Time  `json:"created_at"`
+	UpdatedAt        time.Time  `json:"updated_at"`
 }
 
 // Filter narrows the short link list.
 type Filter struct {
-	Keyword        string
-	Status         string // enabled | disabled | invalid | ""
-	OwnerID        int
-	CreatedBy      int
-	FileID         int
-	DirectLinkID   int
-	Since          *time.Time
-	Until          *time.Time
+	Keyword      string
+	Status       string // enabled | disabled | invalid | ""
+	OwnerID      int
+	CreatedBy    int
+	FileID       int
+	DirectLinkID int
+	Since        *time.Time
+	Until        *time.Time
+	// VisitRange (24h/7d/31d) asks List to fill the per-link window counters.
+	VisitRange     string
 	OrderBy        string
 	OrderDirection string
 	Page           int
@@ -137,6 +144,12 @@ func List(ctx context.Context, dep dependency.Dep, f Filter, siteBase string) (*
 			return nil, err
 		}
 		items = append(items, link)
+	}
+
+	if strings.TrimSpace(f.VisitRange) != "" {
+		if err := AttachVisitWindows(ctx, dep, items, f.VisitRange); err != nil {
+			return nil, err
+		}
 	}
 
 	return &ListResult{Items: items, Total: total, Page: page, PageSize: pageSize}, nil

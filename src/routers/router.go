@@ -774,6 +774,10 @@ func initMasterRouter(dep dependency.Dep) *gin.Engine {
 				middleware.RequiredScopes(types.ScopeFilesRead),
 				controllers.UserDeleteShortLink,
 			)
+			file.GET("shortlink/stats/:id",
+				middleware.RequiredScopes(types.ScopeFilesRead),
+				controllers.UserShortLinkStats,
+			)
 			// Update file content
 			file.PUT("content",
 				middleware.RequiredScopes(types.ScopeFilesWrite),
@@ -1200,6 +1204,7 @@ func initMasterRouter(dep dependency.Dep) *gin.Engine {
 						controllers.AdminShortLinkCreate,
 					)
 					shortLinks.GET(":id", controllers.AdminShortLinkGet)
+					shortLinks.GET(":id/stats", controllers.AdminShortLinkStatsOfLink)
 					shortLinks.PATCH(":id",
 						middleware.RequiredScopes(types.ScopeAdminWrite),
 						controllers.AdminShortLinkUpdate,
