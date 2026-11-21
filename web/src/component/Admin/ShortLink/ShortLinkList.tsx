@@ -539,7 +539,7 @@ const ShortLinkList = () => {
                   onClick={applied.visitRange ? undefined : () => toggleSort("hits")}
                 >
                   {applied.visitRange ? t("shortlink.visitsWindow", { range: rangeLabel }) : t("shortlink.colHits")}
-                  {orderBy === "hits" ? (orderDirection === "desc" ? " ↓" : " ↑") : ""}
+                  {orderBy === "hits" && !applied.visitRange ? (orderDirection === "desc" ? " ↓" : " ↑") : ""}
                 </TableCell>
                 {!isNarrow && <TableCell>{t("shortlink.colLastAccess")}</TableCell>}
                 {!isNarrow && (

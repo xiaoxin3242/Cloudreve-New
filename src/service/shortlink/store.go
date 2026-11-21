@@ -240,13 +240,16 @@ FROM short_links`)
 	}
 	rows.Close()
 
-	if settings.CollectVisits {
+	// Trend and the "today" counter only exist when the module can actually
+	// record visits: a disabled switch or a missing schema both mean zero.
+	collectVisits := settings.CollectVisits && Ready()
+	if collectVisits {
 		trend, today, err := visitTrend(ctx, dep)
 		if err == nil {
 			res.Trend, res.TodayHits = trend, today
 		}
 	}
-	res.CollectVisits = settings.CollectVisits
+	res.CollectVisits = collectVisits
 	return res, nil
 }
 
