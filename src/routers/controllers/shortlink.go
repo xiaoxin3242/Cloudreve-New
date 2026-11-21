@@ -28,7 +28,7 @@ type shortLinkCreateService struct {
 	Uri           string `json:"uri"`
 	DirectLinkID  string `json:"direct_link_id"`
 	Slug          string `json:"slug"`
-	ForceDownload bool   `json:"force_download"`
+	ForceDownload *bool  `json:"force_download"`
 }
 
 // UserCreateShortLink creates a short link for one of the current user's files.
@@ -63,7 +63,12 @@ func UserCreateShortLink(c *gin.Context) {
 		return
 	}
 
-	forceDownload := s.ForceDownload || settings.ForceDownload
+	// A missing force_download keeps the configured default; an explicit value from
+	// the dialog always wins, so the user can turn the default off for one link.
+	forceDownload := settings.ForceDownload
+	if s.ForceDownload != nil {
+		forceDownload = *s.ForceDownload
+	}
 	if existing, _ := shortlink.FindExisting(c, dep, directLinkID, user.ID, forceDownload, siteBase); existing != nil {
 		c.JSON(200, serializer.Response{Data: existing})
 		return
@@ -220,12 +225,56 @@ func UserUpdateShortLink(c *gin.Context) {
 	}
 
 	settings := shortlink.LoadSettings(c, dep)
+
+	// Resolve and validate everything before the first write. These writes are
+	// separate statements, so the most likely failure (an unreachable target
+	// file or an invalid keyword) must not leave a half-applied edit behind.
+	var targetDirectLinkID, targetFileID, targetOwnerID int
+	var targetFileName string
+	if s.Uri != nil {
+		uri := strings.TrimSpace(*s.Uri)
+		if uri == "" {
+			c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeParamErr, "target file is required", nil)))
+			return
+		}
+		directLinkID, fileName, err := resolveOwnedDirectLink(c, dep, user, shortLinkCreateService{Uri: uri})
+		if err != nil {
+			c.JSON(200, serializer.Err(c, err))
+			return
+		}
+		targetDirectLinkID, targetFileName = directLinkID, fileName
+		targetFileID, targetOwnerID = directLinkMeta(c, dep, directLinkID)
+	}
 	if s.Slug != nil {
 		if !settings.AllowCustom {
 			c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeGroupNotAllowed, "custom keywords are disabled", nil)))
 			return
 		}
-		if err := shortlink.UpdateSlug(c, dep, id, *s.Slug, settings); err != nil {
+		trimmed := strings.TrimSpace(*s.Slug)
+		if err := shortlink.ValidateSlug(c, dep, trimmed, settings); err != nil {
+			c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeParamErr, err.Error(), err)))
+			return
+		}
+		if trimmed != link.Slug {
+			taken, err := shortlink.SlugTakenExcept(c, dep, trimmed, id)
+			if err != nil {
+				c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeDBError, "failed to check the keyword", err)))
+				return
+			}
+			if taken {
+				c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeParamErr, "the keyword is already in use", nil)))
+				return
+			}
+		}
+	}
+	if s.Enabled != nil && *s.Enabled && link.Invalidated && targetDirectLinkID == 0 {
+		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeParamErr,
+			"this short link has no target file, pick a new file first", nil)))
+		return
+	}
+
+	if s.Slug != nil {
+		if err := shortlink.UpdateSlug(c, dep, id, strings.TrimSpace(*s.Slug), settings); err != nil {
 			c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeParamErr, err.Error(), err)))
 			return
 		}
@@ -242,19 +291,8 @@ func UserUpdateShortLink(c *gin.Context) {
 			return
 		}
 	}
-	if s.Uri != nil {
-		uri := strings.TrimSpace(*s.Uri)
-		if uri == "" {
-			c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeParamErr, "target file is required", nil)))
-			return
-		}
-		directLinkID, fileName, err := resolveOwnedDirectLink(c, dep, user, shortLinkCreateService{Uri: uri})
-		if err != nil {
-			c.JSON(200, serializer.Err(c, err))
-			return
-		}
-		fileID, ownerID := directLinkMeta(c, dep, directLinkID)
-		if err := shortlink.ReplaceTarget(c, dep, id, directLinkID, fileID, ownerID, fileName); err != nil {
+	if targetDirectLinkID > 0 {
+		if err := shortlink.ReplaceTarget(c, dep, id, targetDirectLinkID, targetFileID, targetOwnerID, targetFileName); err != nil {
 			c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeDBError, err.Error(), err)))
 			return
 		}
@@ -425,6 +463,11 @@ func AdminShortLinkCreate(c *gin.Context) {
 		createdBy = admin.ID
 	}
 
+	forceDownload := false
+	if s.ForceDownload != nil {
+		forceDownload = *s.ForceDownload
+	}
+
 	link, err := shortlink.Create(c, dep, shortlink.CreateInput{
 		Slug:          s.Slug,
 		DirectLinkID:  directLinkID,
@@ -432,7 +475,7 @@ func AdminShortLinkCreate(c *gin.Context) {
 		FileName:      fileName,
 		OwnerID:       ownerID,
 		CreatedBy:     createdBy,
-		ForceDownload: s.ForceDownload,
+		ForceDownload: forceDownload,
 	}, settings, siteBase)
 	if err != nil {
 		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeParamErr, err.Error(), err)))

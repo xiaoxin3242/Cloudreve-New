@@ -162,6 +162,8 @@
     "deleteKeywordConfirm": "Delete the keyword \"{{keyword}}\"?",
     "emptyKeywords": "No keywords yet",
     "purgeInvalid": "Delete invalid links",
+    "purgeInvalidTitle": "Delete invalid short links",
+    "purgeInvalidConfirm": "Every short link whose target file no longer exists is deleted together with its visit history. This cannot be undone. Continue?",
     "purgedInvalid": "Invalid short links deleted",
     "exportJsonList": "Export JSON",
     "exportCsv": "Export CSV"

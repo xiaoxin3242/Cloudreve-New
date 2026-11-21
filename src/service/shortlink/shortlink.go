@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/cloudreve/Cloudreve/v4/application/dependency"
@@ -69,7 +70,7 @@ var (
 	settingsMu    sync.RWMutex
 	settingsCache *Settings
 	settingsAt    time.Time
-	inited        bool
+	inited        atomic.Bool
 
 	// writerOnce guards the background goroutines started from Init.
 	writerOnce sync.Once
@@ -85,13 +86,13 @@ func Init(ctx context.Context, dep dependency.Dep) {
 		}
 		startHitWriter(dep)
 		startVisitWriter(dep)
-		inited = true
+		inited.Store(true)
 	})
 }
 
 // Ready reports whether the schema was created successfully.
 func Ready() bool {
-	return inited
+	return inited.Load()
 }
 
 // LoadSettings resolves the module configuration with a short in-process cache:

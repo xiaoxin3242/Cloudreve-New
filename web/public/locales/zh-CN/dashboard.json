@@ -162,6 +162,8 @@
     "deleteKeywordConfirm": "确定删除关键词「{{keyword}}」？",
     "emptyKeywords": "暂无关键词",
     "purgeInvalid": "清理失效短链",
+    "purgeInvalidTitle": "清理失效短链",
+    "purgeInvalidConfirm": "将删除所有“目标文件已不存在”的短链及其访问记录，此操作不可恢复。确定继续？",
     "purgedInvalid": "已清理失效短链",
     "exportJsonList": "导出 JSON",
     "exportCsv": "导出 CSV"

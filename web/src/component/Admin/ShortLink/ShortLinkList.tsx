@@ -85,6 +85,7 @@ const ShortLinkList = () => {
   const [detail, setDetail] = useState<ShortLink | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [deleteTargets, setDeleteTargets] = useState<number[]>([]);
+  const [invalidConfirm, setInvalidConfirm] = useState(false);
 
   const buildParams = useCallback(() => {
     const toIso = (value: string, endOfMinute: boolean) => {
@@ -426,12 +427,7 @@ const ShortLinkList = () => {
             >
               {t("shortlink.disableAll")}
             </Button>
-            <Button
-              size="small"
-              color="warning"
-              disabled={busy}
-              onClick={() => runBatch([], "delete_invalid", t("shortlink.purgedInvalid"))}
-            >
+            <Button size="small" color="warning" disabled={busy} onClick={() => setInvalidConfirm(true)}>
               {t("shortlink.purgeInvalid")}
             </Button>
             <Button size="small" disabled={busy} onClick={() => exportList("json")}>
@@ -632,6 +628,26 @@ const ShortLinkList = () => {
           <Button onClick={() => setDeleteTargets([])}>{t("shortlink.cancel")}</Button>
           <Button color="error" variant="contained" onClick={confirmDelete}>
             {t("shortlink.delete")}
+          </Button>
+        </DialogActions>
+      </Dialog>
+
+      <Dialog open={invalidConfirm} onClose={() => setInvalidConfirm(false)} maxWidth="xs" fullWidth>
+        <DialogTitle>{t("shortlink.purgeInvalidTitle")}</DialogTitle>
+        <DialogContent>
+          <Typography variant="body2">{t("shortlink.purgeInvalidConfirm")}</Typography>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setInvalidConfirm(false)}>{t("shortlink.cancel")}</Button>
+          <Button
+            color="error"
+            variant="contained"
+            onClick={() => {
+              setInvalidConfirm(false);
+              runBatch([], "delete_invalid", t("shortlink.purgedInvalid"));
+            }}
+          >
+            {t("shortlink.purgeInvalid")}
           </Button>
         </DialogActions>
       </Dialog>
