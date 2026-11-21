@@ -1,8 +1,15 @@
 import { Alert, Box, Button, DialogContent, FormControlLabel, Stack, TextField, Typography } from "@mui/material";
 import { QRCodeSVG } from "qrcode.react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { createFileShortLink, deleteFileShortLink, listFileShortLinks, ShortLink } from "../../../../api/shortlink.ts";
+import {
+  createFileShortLink,
+  deleteFileShortLink,
+  getShortLinkPolicy,
+  listFileShortLinks,
+  ShortLink,
+  ShortLinkPolicy,
+} from "../../../../api/shortlink.ts";
 import { useAppDispatch } from "../../../../redux/hooks.ts";
 import { copyToClipboard } from "../../../../util/index.ts";
 import { StyledCheckbox } from "../../../Common/StyledComponents.tsx";
@@ -23,6 +30,8 @@ const ShortLinkDialog = ({ open, uri, fileName, onClose }: ShortLinkDialogProps)
   const dispatch = useAppDispatch();
 
   const [slug, setSlug] = useState("");
+  const [remark, setRemark] = useState("");
+  const [policy, setPolicy] = useState<ShortLinkPolicy | null>(null);
   const [forceDownload, setForceDownload] = useState(false);
   const [items, setItems] = useState<ShortLink[]>([]);
   const [created, setCreated] = useState<ShortLink | null>(null);
@@ -30,6 +39,22 @@ const ShortLinkDialog = ({ open, uri, fileName, onClose }: ShortLinkDialogProps)
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+
+  // The punctuation allowed in a slug comes from the admin settings; the hint
+  // and the client-side check mirror the server rules.
+  const allowedSymbols = policy?.symbols ?? "-_.";
+  const slugRegex = useMemo(() => {
+    const escaped = allowedSymbols.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    return new RegExp(`^[A-Za-z0-9][A-Za-z0-9${escaped}]{2,30}[A-Za-z0-9]$`);
+  }, [allowedSymbols]);
+  const slugHint = useMemo(() => {
+    const min = policy?.min_length ?? 4;
+    const max = policy?.max_length ?? 32;
+    const symbols = allowedSymbols.split("").join(" ");
+    return symbols
+      ? t("application:modals.shortLinkSlugHintDynamic", { min, max, symbols })
+      : t("application:modals.shortLinkSlugHintPlain", { min, max });
+  }, [allowedSymbols, policy, t]);
 
   const load = useCallback(() => {
     if (!uri) return;
@@ -46,7 +71,11 @@ const ShortLinkDialog = ({ open, uri, fileName, onClose }: ShortLinkDialogProps)
       setNotice("");
       setCreated(null);
       setSlug("");
+      setRemark("");
       load();
+      dispatch(getShortLinkPolicy())
+        .then((res) => setPolicy(res ?? null))
+        .catch(() => undefined);
     }
   }, [open, uri, load]);
 
@@ -59,6 +88,7 @@ const ShortLinkDialog = ({ open, uri, fileName, onClose }: ShortLinkDialogProps)
       createFileShortLink({
         uri,
         slug: slug.trim() || undefined,
+        remark: remark.trim() || undefined,
         force_download: forceDownload,
       }),
     )
@@ -121,18 +151,23 @@ const ShortLinkDialog = ({ open, uri, fileName, onClose }: ShortLinkDialogProps)
               label={t("application:modals.shortLinkSlug")}
               value={slug}
               onChange={(e) => setSlug(e.target.value)}
-              error={Boolean(slug) && !/^[A-Za-z0-9]{4,32}$/.test(slug.trim())}
-              helperText={
-                Boolean(slug) && !/^[A-Za-z0-9]{4,32}$/.test(slug.trim())
-                  ? t("application:modals.shortLinkSlugHint")
-                  : " "
-              }
+              error={Boolean(slug) && !slugRegex.test(slug.trim())}
+              helperText={slugHint}
               sx={{ flex: 1 }}
             />
             <Button variant="contained" onClick={create} disabled={creating || !uri}>
               {t("application:modals.shortLinkGenerate")}
             </Button>
           </Stack>
+
+          <TextField
+            size="small"
+            label={t("application:modals.shortLinkRemark")}
+            value={remark}
+            onChange={(e) => setRemark(e.target.value.slice(0, policy?.remark_max ?? 15))}
+            helperText={t("application:modals.shortLinkRemarkHint", { max: policy?.remark_max ?? 15 })}
+            fullWidth
+          />
 
           <FormControlLabel
             sx={{ ml: 0 }}
@@ -194,6 +229,11 @@ const ShortLinkDialog = ({ open, uri, fileName, onClose }: ShortLinkDialogProps)
                     <Typography variant="body2" sx={{ fontFamily: "monospace" }} noWrap>
                       {item.url}
                     </Typography>
+                    {item.remark && (
+                      <Typography variant="caption" color="text.secondary" noWrap sx={{ display: "block" }}>
+                        {item.remark}
+                      </Typography>
+                    )}
                     <Typography variant="caption" color="text.secondary">
                       {item.hits} · {item.force_download ? t("application:modals.forceDownload") : ""}
                     </Typography>

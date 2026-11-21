@@ -28,7 +28,23 @@ type shortLinkCreateService struct {
 	Uri           string `json:"uri"`
 	DirectLinkID  string `json:"direct_link_id"`
 	Slug          string `json:"slug"`
+	Remark        string `json:"remark"`
 	ForceDownload *bool  `json:"force_download"`
+}
+
+// UserShortLinkPolicy describes the slug and remark rules for the create/edit
+// dialogs, so the hint always matches the server configuration.
+func UserShortLinkPolicy(c *gin.Context) {
+	dep := dependency.FromContext(c)
+	s := shortlink.LoadSettings(c, dep)
+	c.JSON(200, serializer.Response{Data: struct {
+		Enabled     bool   `json:"enabled"`
+		AllowCustom bool   `json:"allow_custom"`
+		Symbols     string `json:"symbols"`
+		MinLength   int    `json:"min_length"`
+		MaxLength   int    `json:"max_length"`
+		RemarkMax   int    `json:"remark_max"`
+	}{s.Enabled, s.AllowCustom, s.SymbolSet(), shortlink.SlugMinLen, shortlink.SlugMaxLen, shortlink.RemarkMaxLen}})
 }
 
 // UserCreateShortLink creates a short link for one of the current user's files.
@@ -79,6 +95,12 @@ func UserCreateShortLink(c *gin.Context) {
 		ownerID = user.ID
 	}
 
+	remark := strings.TrimSpace(s.Remark)
+	if err := shortlink.ValidateRemark(remark); err != nil {
+		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeParamErr, err.Error(), err)))
+		return
+	}
+
 	link, err := shortlink.Create(c, dep, shortlink.CreateInput{
 		Slug:          s.Slug,
 		DirectLinkID:  directLinkID,
@@ -86,6 +108,7 @@ func UserCreateShortLink(c *gin.Context) {
 		FileName:      fileName,
 		OwnerID:       ownerID,
 		CreatedBy:     user.ID,
+		Remark:        remark,
 		ForceDownload: forceDownload,
 	}, settings, siteBase)
 	if err != nil {
@@ -218,6 +241,7 @@ func UserUpdateShortLink(c *gin.Context) {
 		Enabled       *bool   `json:"enabled"`
 		ForceDownload *bool   `json:"force_download"`
 		Uri           *string `json:"uri"`
+		Remark        *string `json:"remark"`
 	}
 	if err := c.ShouldBindJSON(&s); err != nil {
 		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeParamErr, "invalid request", err)))
@@ -272,6 +296,12 @@ func UserUpdateShortLink(c *gin.Context) {
 			"this short link has no target file, pick a new file first", nil)))
 		return
 	}
+	if s.Remark != nil {
+		if err := shortlink.ValidateRemark(strings.TrimSpace(*s.Remark)); err != nil {
+			c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeParamErr, err.Error(), err)))
+			return
+		}
+	}
 
 	if s.Slug != nil {
 		if err := shortlink.UpdateSlug(c, dep, id, strings.TrimSpace(*s.Slug), settings); err != nil {
@@ -295,6 +325,12 @@ func UserUpdateShortLink(c *gin.Context) {
 	// the same request must win, so it is applied last.
 	if s.Enabled != nil {
 		if _, err := shortlink.SetEnabled(c, dep, []int{id}, *s.Enabled); err != nil {
+			c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeDBError, err.Error(), err)))
+			return
+		}
+	}
+	if s.Remark != nil {
+		if err := shortlink.SetRemark(c, dep, id, strings.TrimSpace(*s.Remark)); err != nil {
 			c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeDBError, err.Error(), err)))
 			return
 		}
@@ -369,7 +405,7 @@ func writeShortLinkCSV(c *gin.Context, items []*shortlink.Link) {
 
 	writer := csv.NewWriter(&buf)
 	_ = writer.Write([]string{
-		"slug", "url", "direct_link_url", "file_name", "owner", "enabled", "invalidated",
+		"slug", "url", "direct_link_url", "file_name", "remark", "owner", "enabled", "invalidated",
 		"hits", "created_at", "last_access_at", "last_ip",
 	})
 	for _, item := range items {
@@ -386,7 +422,7 @@ func writeShortLinkCSV(c *gin.Context, items []*shortlink.Link) {
 			fileName = item.FileName
 		}
 		_ = writer.Write([]string{
-			item.Slug, item.URL, item.DirectLinkURL, fileName, owner,
+			item.Slug, item.URL, item.DirectLinkURL, fileName, item.Remark, owner,
 			strconv.FormatBool(item.Enabled), strconv.FormatBool(item.Invalidated),
 			strconv.FormatInt(item.Hits, 10), item.CreatedAt.Format(time.RFC3339),
 			lastAccess, item.LastIP,
@@ -470,6 +506,12 @@ func AdminShortLinkCreate(c *gin.Context) {
 		forceDownload = *s.ForceDownload
 	}
 
+	remark := strings.TrimSpace(s.Remark)
+	if err := shortlink.ValidateRemark(remark); err != nil {
+		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeParamErr, err.Error(), err)))
+		return
+	}
+
 	link, err := shortlink.Create(c, dep, shortlink.CreateInput{
 		Slug:          s.Slug,
 		DirectLinkID:  directLinkID,
@@ -477,6 +519,7 @@ func AdminShortLinkCreate(c *gin.Context) {
 		FileName:      fileName,
 		OwnerID:       ownerID,
 		CreatedBy:     createdBy,
+		Remark:        remark,
 		ForceDownload: forceDownload,
 	}, settings, siteBase)
 	if err != nil {
@@ -498,6 +541,7 @@ func AdminShortLinkUpdate(c *gin.Context) {
 	var s struct {
 		Slug          *string `json:"slug"`
 		ForceDownload *bool   `json:"force_download"`
+		Remark        *string `json:"remark"`
 	}
 	if err := c.ShouldBindJSON(&s); err != nil {
 		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeParamErr, "invalid request", err)))
@@ -516,6 +560,17 @@ func AdminShortLinkUpdate(c *gin.Context) {
 	}
 	if s.ForceDownload != nil {
 		if err := shortlink.SetForceDownload(c, dep, id, *s.ForceDownload); err != nil {
+			c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeDBError, err.Error(), err)))
+			return
+		}
+	}
+	if s.Remark != nil {
+		remark := strings.TrimSpace(*s.Remark)
+		if err := shortlink.ValidateRemark(remark); err != nil {
+			c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeParamErr, err.Error(), err)))
+			return
+		}
+		if err := shortlink.SetRemark(c, dep, id, remark); err != nil {
 			c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeDBError, err.Error(), err)))
 			return
 		}
@@ -784,6 +839,7 @@ type shortLinkSettingsView struct {
 	RateLimit     int    `json:"rate_limit"`
 	IPRateLimit   int    `json:"ip_rate_limit"`
 	ReservedWords string `json:"reserved_words"`
+	Symbols       string `json:"symbols"`
 	Ready         bool   `json:"ready"`
 }
 
@@ -803,6 +859,7 @@ func AdminShortLinkSettings(c *gin.Context) {
 		RateLimit:     s.UserRateLimit,
 		IPRateLimit:   s.IPRateLimit,
 		ReservedWords: strings.Join(s.ReservedWords, ","),
+		Symbols:       s.SymbolSet(),
 		Ready:         shortlink.Ready(),
 	}})
 }
@@ -823,6 +880,7 @@ func AdminShortLinkSaveSettings(c *gin.Context) {
 		RateLimit     *int    `json:"rate_limit"`
 		IPRateLimit   *int    `json:"ip_rate_limit"`
 		ReservedWords *string `json:"reserved_words"`
+		Symbols       *string `json:"symbols"`
 	}
 	if err := c.ShouldBindJSON(&s); err != nil {
 		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeParamErr, "invalid request", err)))
@@ -866,6 +924,9 @@ func AdminShortLinkSaveSettings(c *gin.Context) {
 	}
 	if s.ReservedWords != nil {
 		updates[shortlink.SettingReservedWords] = strings.TrimSpace(*s.ReservedWords)
+	}
+	if s.Symbols != nil {
+		updates[shortlink.SettingSymbols] = shortlink.NormalizeSymbolsString(*s.Symbols)
 	}
 
 	if len(updates) == 0 {

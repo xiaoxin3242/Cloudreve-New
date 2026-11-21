@@ -789,6 +789,7 @@ var DefaultSettings = map[string]string{
 	"shortlink_rate_limit":             "20",
 	"shortlink_ip_rate_limit":          "120",
 	"shortlink_reserved_words":         "",
+	"shortlink_symbols":                "-_.",
 }
 
 var RedactedSettings = map[string]struct{}{

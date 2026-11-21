@@ -25,9 +25,16 @@ import {
   useMediaQuery,
   useTheme,
 } from "@mui/material";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { deleteFileShortLink, listMyShortLinks, ShortLink, updateFileShortLink } from "../../../api/shortlink.ts";
+import {
+  deleteFileShortLink,
+  getShortLinkPolicy,
+  listMyShortLinks,
+  ShortLink,
+  ShortLinkPolicy,
+  updateFileShortLink,
+} from "../../../api/shortlink.ts";
 import { useAppDispatch } from "../../../redux/hooks.ts";
 import { copyToClipboard } from "../../../util";
 import TablePagination from "../../Admin/Common/TablePagination";
@@ -40,6 +47,7 @@ import Open from "../../Icons/Open";
 interface EditState {
   link: ShortLink;
   slug: string;
+  remark: string;
   enabled: boolean;
   forceDownload: boolean;
   targetPath: string;
@@ -66,6 +74,13 @@ const MyShortLink = () => {
   const [saving, setSaving] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<ShortLink | null>(null);
   const [busy, setBusy] = useState(false);
+  const [policy, setPolicy] = useState<ShortLinkPolicy | null>(null);
+
+  useEffect(() => {
+    dispatch(getShortLinkPolicy())
+      .then((res) => setPolicy(res ?? null))
+      .catch(() => undefined);
+  }, [dispatch]);
 
   const load = useCallback(() => {
     setLoading(true);
@@ -97,6 +112,7 @@ const MyShortLink = () => {
     setEditing({
       link,
       slug: link.slug,
+      remark: link.remark ?? "",
       enabled: link.enabled,
       forceDownload: link.force_download,
       targetPath: "",
@@ -117,6 +133,7 @@ const MyShortLink = () => {
         // Picking a new file below is what restores it.
         enabled: editing.link.invalidated || editing.enabled === editing.link.enabled ? undefined : editing.enabled,
         force_download: editing.forceDownload !== editing.link.force_download ? editing.forceDownload : undefined,
+        remark: editing.remark.trim() !== (editing.link.remark ?? "") ? editing.remark.trim() : undefined,
         uri: editing.targetPicked ? editing.targetPath : undefined,
       }),
     )
@@ -153,7 +170,18 @@ const MyShortLink = () => {
       .finally(() => setBusy(false));
   };
 
-  const slugValid = /^[A-Za-z0-9]{4,32}$/.test(editing?.slug.trim() ?? "");
+  const allowedSymbols = policy?.symbols ?? "-_.";
+  const slugRegex = useMemo(() => {
+    const escaped = allowedSymbols.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    return new RegExp(`^[A-Za-z0-9][A-Za-z0-9${escaped}]{2,30}[A-Za-z0-9]$`);
+  }, [allowedSymbols]);
+  const slugHint = useMemo(() => {
+    const min = policy?.min_length ?? 4;
+    const max = policy?.max_length ?? 32;
+    const symbols = allowedSymbols.split("").join(" ");
+    return symbols ? t("shortlink.slugHintDynamic", { min, max, symbols }) : t("shortlink.slugHintPlain", { min, max });
+  }, [allowedSymbols, policy, t]);
+  const slugValid = slugRegex.test(editing?.slug.trim() ?? "");
 
   return (
     <Box sx={{ p: { xs: 2, md: 3 }, maxWidth: 1200, mx: "auto" }}>
@@ -253,6 +281,11 @@ const MyShortLink = () => {
                     <Typography variant="body2" noWrap sx={{ maxWidth: 260 }}>
                       {link.file_name_live || link.file_name || "-"}
                     </Typography>
+                    {link.remark && (
+                      <Typography variant="caption" color="text.secondary" noWrap sx={{ display: "block" }}>
+                        {link.remark}
+                      </Typography>
+                    )}
                   </TableCell>
                   <TableCell>
                     <Stack direction="row" alignItems="center" spacing={0.5}>
@@ -332,7 +365,16 @@ const MyShortLink = () => {
               value={editing?.slug ?? ""}
               onChange={(e) => editing && setEditing({ ...editing, slug: e.target.value })}
               error={!slugValid}
-              helperText={slugValid ? t("shortlink.slugHint") : t("shortlink.slugInvalid")}
+              helperText={slugValid ? slugHint : t("shortlink.slugInvalid")}
+            />
+            <TextField
+              size="small"
+              label={t("shortlink.remark")}
+              value={editing?.remark ?? ""}
+              onChange={(e) =>
+                editing && setEditing({ ...editing, remark: e.target.value.slice(0, policy?.remark_max ?? 15) })
+              }
+              helperText={t("shortlink.remarkHint", { max: policy?.remark_max ?? 15 })}
             />
             <FormControlLabel
               control={

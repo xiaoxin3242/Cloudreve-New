@@ -34,6 +34,7 @@ func EnsureSchema(ctx context.Context, dep dependency.Dep, l logging.Logger) err
 				"`file_name` varchar(255) NOT NULL DEFAULT ''," +
 				"`owner_id` bigint NOT NULL DEFAULT 0," +
 				"`created_by` bigint NOT NULL DEFAULT 0," +
+				"`remark` varchar(64) NOT NULL DEFAULT ''," +
 				"`force_download` tinyint NOT NULL DEFAULT 0," +
 				"`enabled` tinyint NOT NULL DEFAULT 1," +
 				"`invalidated` tinyint NOT NULL DEFAULT 0," +
@@ -83,6 +84,7 @@ func EnsureSchema(ctx context.Context, dep dependency.Dep, l logging.Logger) err
   "file_name" varchar(255) NOT NULL DEFAULT '',
   "owner_id" bigint NOT NULL DEFAULT 0,
   "created_by" bigint NOT NULL DEFAULT 0,
+  "remark" varchar(64) NOT NULL DEFAULT '',
   "force_download" smallint NOT NULL DEFAULT 0,
   "enabled" smallint NOT NULL DEFAULT 1,
   "invalidated" smallint NOT NULL DEFAULT 0,
@@ -129,6 +131,7 @@ func EnsureSchema(ctx context.Context, dep dependency.Dep, l logging.Logger) err
   "file_name" varchar(255) NOT NULL DEFAULT '',
   "owner_id" bigint NOT NULL DEFAULT 0,
   "created_by" bigint NOT NULL DEFAULT 0,
+  "remark" varchar(64) NOT NULL DEFAULT '',
   "force_download" integer NOT NULL DEFAULT 0,
   "enabled" integer NOT NULL DEFAULT 1,
   "invalidated" integer NOT NULL DEFAULT 0,
@@ -163,6 +166,17 @@ func EnsureSchema(ctx context.Context, dep dependency.Dep, l logging.Logger) err
   "created_at" datetime NOT NULL
 )`,
 		}
+	}
+
+	// Best-effort patch for installations created before the remark column
+	// existed; a duplicate-column error is ignored below like the other patches.
+	switch drv.Dialect() {
+	case dialect.MySQL:
+		stmts = append(stmts, "ALTER TABLE `short_links` ADD COLUMN `remark` varchar(64) NOT NULL DEFAULT ''")
+	case dialect.Postgres:
+		stmts = append(stmts, `ALTER TABLE "short_links" ADD COLUMN IF NOT EXISTS "remark" varchar(64) NOT NULL DEFAULT ''`)
+	default:
+		stmts = append(stmts, `ALTER TABLE short_links ADD COLUMN remark varchar(64) NOT NULL DEFAULT ''`)
 	}
 
 	for i, stmt := range stmts {

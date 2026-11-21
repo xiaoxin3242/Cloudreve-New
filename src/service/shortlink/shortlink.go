@@ -26,6 +26,10 @@ const (
 	SettingRateLimit          = "shortlink_rate_limit"
 	SettingIPRateLimit        = "shortlink_ip_rate_limit"
 	SettingReservedWords      = "shortlink_reserved_words"
+	// SettingSymbols lists the punctuation characters that may appear inside a
+	// custom slug (for example "ceshi.akk"). Letters and digits are always
+	// allowed; this only controls the extra characters.
+	SettingSymbols = "shortlink_symbols"
 )
 
 const (
@@ -34,10 +38,20 @@ const (
 	minLength            = 4
 	maxLength            = 16
 	maxSlugLen           = 32
+	maxRemarkLen         = 15
+	defaultSymbols       = "-_."
+	symbolAlphabet       = "-_.~"
 	settingsCacheTTL     = 30 * time.Second
 	defaultRetentionDays = 30
 	defaultUserRateLimit = 20
 	defaultIPRateLimit   = 120
+)
+
+// Exported limits so the API can describe the rules without duplicating them.
+const (
+	SlugMinLen   = minLength
+	SlugMaxLen   = maxSlugLen
+	RemarkMaxLen = maxRemarkLen
 )
 
 // reservedPrefixes are root paths owned by the backend or by the built-in
@@ -64,6 +78,13 @@ type Settings struct {
 	UserRateLimit int
 	IPRateLimit   int
 	ReservedWords []string
+	// Symbols are the punctuation characters accepted in a custom slug.
+	Symbols []string
+}
+
+// SymbolSet returns the configured punctuation as one string, for messages.
+func (s Settings) SymbolSet() string {
+	return strings.Join(s.Symbols, "")
 }
 
 var (
@@ -159,6 +180,7 @@ func readSettings(ctx context.Context, dep dependency.Dep) Settings {
 		ForceDownload: get(SettingForceDownload, "0") == "1",
 		CollectVisits: get(SettingCollectVisits, "1") == "1",
 		ReservedWords: splitWords(get(SettingReservedWords, "")),
+		Symbols:       normalizeSymbols(get(SettingSymbols, defaultSymbols)),
 	}
 	s.Length = atoi(SettingLength, defaultLength, minLength, maxLength)
 	s.RetentionDays = atoi(SettingVisitRetentionDays, defaultRetentionDays, 1, 365)
@@ -207,6 +229,30 @@ func splitWords(raw string) []string {
 		}
 	}
 	return out
+}
+
+// normalizeSymbols keeps only the punctuation characters the URL path can carry
+// safely. Slashes, percent signs, question marks and spaces are never allowed.
+func normalizeSymbols(raw string) []string {
+	seen := map[rune]struct{}{}
+	out := make([]string, 0, len(symbolAlphabet))
+	for _, r := range raw {
+		if !strings.ContainsRune(symbolAlphabet, r) {
+			continue
+		}
+		if _, ok := seen[r]; ok {
+			continue
+		}
+		seen[r] = struct{}{}
+		out = append(out, string(r))
+	}
+	return out
+}
+
+// NormalizeSymbolsString filters an arbitrary string down to the punctuation
+// characters a slug may contain; used when the admin saves the whitelist.
+func NormalizeSymbolsString(raw string) string {
+	return strings.Join(normalizeSymbols(raw), "")
 }
 
 // PublicURL builds the user-facing short URL. When a dedicated short domain is

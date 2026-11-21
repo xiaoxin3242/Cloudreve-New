@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	entsql "entgo.io/ent/dialect/sql"
 	"github.com/cloudreve/Cloudreve/v4/application/dependency"
@@ -52,10 +53,25 @@ func ValidateSlug(ctx context.Context, dep dependency.Dep, slug string, settings
 	if len(slug) < minLength || len(slug) > maxSlugLen {
 		return fmt.Errorf("slug must be %d-%d characters long", minLength, maxSlugLen)
 	}
+	symbols := settings.SymbolSet()
 	for _, r := range slug {
-		if !(r >= 'a' && r <= 'z') && !(r >= 'A' && r <= 'Z') && !(r >= '0' && r <= '9') {
-			return fmt.Errorf("slug may only contain letters and digits")
+		if isAlnumRune(r) {
+			continue
 		}
+		if symbols == "" || !strings.ContainsRune(symbols, r) {
+			if symbols == "" {
+				return fmt.Errorf("slug may only contain letters and digits")
+			}
+			return fmt.Errorf("slug may only contain letters, digits and %s", symbols)
+		}
+	}
+	// A slug that starts or ends with punctuation (or repeats a dot) is easy to
+	// mistype in a chat and can look like a separate path segment.
+	if !isAlnumRune(rune(slug[0])) || !isAlnumRune(rune(slug[len(slug)-1])) {
+		return fmt.Errorf("slug must start and end with a letter or digit")
+	}
+	if strings.Contains(slug, "..") {
+		return fmt.Errorf("slug cannot contain two dots in a row")
 	}
 
 	lower := strings.ToLower(slug)
@@ -147,11 +163,24 @@ func isASCIISlugWord(word string) bool {
 		return false
 	}
 	for _, r := range word {
-		if !(r >= 'a' && r <= 'z') && !(r >= 'A' && r <= 'Z') && !(r >= '0' && r <= '9') {
+		if !isAlnumRune(r) {
 			return false
 		}
 	}
 	return true
+}
+
+func isAlnumRune(r rune) bool {
+	return (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9')
+}
+
+// ValidateRemark checks the note attached to a link. An empty remark is valid
+// and means "no note"; the limit is counted in characters, not bytes.
+func ValidateRemark(remark string) error {
+	if utf8.RuneCountInString(remark) > maxRemarkLen {
+		return fmt.Errorf("remark must be at most %d characters", maxRemarkLen)
+	}
+	return nil
 }
 
 // UniqueSlug returns a random slug that is not used yet. A non-empty whitelist

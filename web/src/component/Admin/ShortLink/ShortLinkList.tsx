@@ -511,6 +511,11 @@ const ShortLinkList = () => {
                     <Typography variant="body2" noWrap sx={{ maxWidth: 260 }}>
                       {link.file_name_live || link.file_name || "-"}
                     </Typography>
+                    {link.remark && (
+                      <Typography variant="caption" color="text.secondary" noWrap sx={{ display: "block" }}>
+                        {link.remark}
+                      </Typography>
+                    )}
                   </TableCell>
                   {!isNarrow && (
                     <TableCell>

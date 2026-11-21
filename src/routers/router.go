@@ -762,6 +762,10 @@ func initMasterRouter(dep dependency.Dep) *gin.Engine {
 				middleware.RequiredScopes(types.ScopeFilesRead),
 				controllers.UserListMyShortLinks,
 			)
+			file.GET("shortlink/policy",
+				middleware.RequiredScopes(types.ScopeFilesRead),
+				controllers.UserShortLinkPolicy,
+			)
 			file.PATCH("shortlink/:id",
 				middleware.RequiredScopes(types.ScopeFilesRead),
 				controllers.UserUpdateShortLink,

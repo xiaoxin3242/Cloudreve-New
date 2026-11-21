@@ -19,6 +19,7 @@ type CreateInput struct {
 	FileName      string
 	OwnerID       int
 	CreatedBy     int
+	Remark        string
 	ForceDownload bool
 }
 
@@ -58,9 +59,9 @@ func Create(ctx context.Context, dep dependency.Dep, in CreateInput, settings Se
 
 	now := time.Now()
 	insert := rebind(drv.Dialect(), `INSERT INTO short_links
-(created_at, updated_at, slug, direct_link_id, file_id, file_name, owner_id, created_by,
+(created_at, updated_at, slug, direct_link_id, file_id, file_name, owner_id, created_by, remark,
 force_download, enabled, invalidated, hits)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 0, 0)`)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 0, 0)`)
 
 	force := 0
 	if in.ForceDownload {
@@ -68,7 +69,7 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 0, 0)`)
 	}
 	var res sql.Result
 	if err := drv.Exec(ctx, insert, []any{now, now, slug, in.DirectLinkID, in.FileID, in.FileName,
-		in.OwnerID, in.CreatedBy, force}, &res); err != nil {
+		in.OwnerID, in.CreatedBy, in.Remark, force}, &res); err != nil {
 		return nil, fmt.Errorf("failed to create short link: %w", err)
 	}
 	InvalidateSlugCache()
@@ -162,6 +163,20 @@ func UpdateSlug(ctx context.Context, dep dependency.Dep, id int, slug string, se
 		return fmt.Errorf("failed to update short link: %w", err)
 	}
 	InvalidateSlugCache()
+	return nil
+}
+
+// SetRemark stores the note shown next to a link. An empty value clears it.
+func SetRemark(ctx context.Context, dep dependency.Dep, id int, remark string) error {
+	drv := dep.DBClient().Driver()
+	if drv == nil {
+		return fmt.Errorf("database driver is unavailable")
+	}
+	var res sql.Result
+	query := rebind(drv.Dialect(), `UPDATE short_links SET remark = ?, updated_at = ? WHERE id = ?`)
+	if err := drv.Exec(ctx, query, []any{remark, time.Now(), id}, &res); err != nil {
+		return fmt.Errorf("failed to update short link remark: %w", err)
+	}
 	return nil
 }
 

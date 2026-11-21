@@ -14,6 +14,8 @@ export interface ShortLink {
   owner_nick?: string;
   owner_email?: string;
   created_by: number;
+  /** Short note shown next to the link; empty means "no note". */
+  remark: string;
   force_download: boolean;
   enabled: boolean;
   /** The direct link behind the short link no longer exists. */
@@ -62,7 +64,19 @@ export interface ShortLinkSettings {
   rate_limit: number;
   ip_rate_limit: number;
   reserved_words: string;
+  /** Punctuation characters allowed in a custom slug, e.g. "-_.". */
+  symbols: string;
   ready: boolean;
+}
+
+/** Rules shown by the create/edit dialogs. */
+export interface ShortLinkPolicy {
+  enabled: boolean;
+  allow_custom: boolean;
+  symbols: string;
+  min_length: number;
+  max_length: number;
+  remark_max: number;
 }
 
 export interface ShortLinkKeyword {
@@ -125,6 +139,7 @@ export function getShortLink(id: number): ThunkResponse<ShortLink> {
 export function createShortLink(data: {
   direct_link_id: string;
   slug?: string;
+  remark?: string;
   force_download?: boolean;
 }): ThunkResponse<ShortLink> {
   return async (dispatch) => await dispatch(send("/admin/shortlink", { method: "POST", data }, { ...defaultOpts }));
@@ -132,7 +147,7 @@ export function createShortLink(data: {
 
 export function updateShortLink(
   id: number,
-  data: { slug?: string; force_download?: boolean },
+  data: { slug?: string; force_download?: boolean; remark?: string },
 ): ThunkResponse<ShortLink> {
   return async (dispatch) =>
     await dispatch(send(`/admin/shortlink/${id}`, { method: "PATCH", data }, { ...defaultOpts }));
@@ -208,6 +223,7 @@ export function createFileShortLink(data: {
   uri?: string;
   direct_link_id?: string;
   slug?: string;
+  remark?: string;
   force_download?: boolean;
 }): ThunkResponse<ShortLink> {
   return async (dispatch) => await dispatch(send("/file/shortlink", { method: "POST", data }, { ...defaultOpts }));
@@ -240,10 +256,16 @@ export function listMyShortLinks(params: {
 /** Edits a short link of the current user, including pointing it at another file. */
 export function updateFileShortLink(
   id: number,
-  data: { slug?: string; enabled?: boolean; force_download?: boolean; uri?: string },
+  data: { slug?: string; enabled?: boolean; force_download?: boolean; uri?: string; remark?: string },
 ): ThunkResponse<ShortLink> {
   return async (dispatch) =>
     await dispatch(send(`/file/shortlink/${id}`, { method: "PATCH", data }, { ...defaultOpts }));
+}
+
+/** Slug and remark rules for the current user's dialogs. */
+export function getShortLinkPolicy(): ThunkResponse<ShortLinkPolicy> {
+  return async (dispatch) =>
+    await dispatch(send("/file/shortlink/policy", { method: "GET" }, { ...defaultOpts, bypassSnackbar: () => true }));
 }
 
 /** Builds the browser download URL for the admin list export. */

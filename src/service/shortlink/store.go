@@ -28,6 +28,7 @@ type Link struct {
 	OwnerNick     string     `json:"owner_nick"`
 	OwnerEmail    string     `json:"owner_email"`
 	CreatedBy     int        `json:"created_by"`
+	Remark        string     `json:"remark"`
 	ForceDownload bool       `json:"force_download"`
 	Enabled       bool       `json:"enabled"`
 	Invalidated   bool       `json:"invalidated"`
@@ -89,7 +90,7 @@ const (
 const linkColumns = `s.id, s.slug, s.direct_link_id, s.file_id, s.file_name, s.owner_id, s.created_by,
 s.force_download, s.enabled, s.invalidated, s.hits, s.last_access_at, s.last_ip,
 s.last_user_agent, s.last_referer, s.created_at, s.updated_at,
-COALESCE(d.name, ''), COALESCE(u.nick, ''), COALESCE(u.email, '')`
+COALESCE(d.name, ''), COALESCE(u.nick, ''), COALESCE(u.email, ''), s.remark`
 
 const linkFrom = ` FROM short_links s
 LEFT JOIN direct_links d ON d.id = s.direct_link_id
@@ -222,7 +223,7 @@ func scanLink(rows entsql.Rows, settings Settings, siteBase string, dep dependen
 	if err := rows.Scan(&link.ID, &link.Slug, &link.DirectLinkID, &link.FileID, &link.FileName,
 		&link.OwnerID, &link.CreatedBy, &forceDownload, &enabled, &invalidated, &link.Hits,
 		&lastAccess, &link.LastIP, &link.LastUserAgent, &link.LastReferer, &link.CreatedAt, &link.UpdatedAt,
-		&link.FileNameLive, &link.OwnerNick, &link.OwnerEmail); err != nil {
+		&link.FileNameLive, &link.OwnerNick, &link.OwnerEmail, &link.Remark); err != nil {
 		return nil, fmt.Errorf("failed to scan short link row: %w", err)
 	}
 

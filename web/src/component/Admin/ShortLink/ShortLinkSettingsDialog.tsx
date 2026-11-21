@@ -2,10 +2,12 @@ import {
   Alert,
   Box,
   Button,
+  Checkbox,
   Dialog,
   DialogActions,
   DialogContent,
   FormControlLabel,
+  FormGroup,
   MenuItem,
   Select,
   Stack,
@@ -99,6 +101,7 @@ const ShortLinkSettingsDialog = ({ open, onClose, onSaved }: ShortLinkSettingsDi
         rate_limit: settings.rate_limit,
         ip_rate_limit: settings.ip_rate_limit,
         reserved_words: settings.reserved_words,
+        symbols: settings.symbols,
       }),
     )
       .then((res) => {
@@ -277,6 +280,40 @@ const ShortLinkSettingsDialog = ({ open, onClose, onSaved }: ShortLinkSettingsDi
               onChange={(e) => patchSettings({ reserved_words: e.target.value })}
               helperText={t("shortlink.reservedWordsHint")}
             />
+
+            <Box>
+              <Typography variant="subtitle2" sx={{ mb: 0.5 }}>
+                {t("shortlink.symbols")}
+              </Typography>
+              <FormGroup row>
+                {["-", "_", ".", "~"].map((symbol) => (
+                  <FormControlLabel
+                    key={symbol}
+                    control={
+                      <Checkbox
+                        size="small"
+                        checked={settings.symbols.includes(symbol)}
+                        onChange={(e) => {
+                          const next = new Set(settings.symbols.split(""));
+                          if (e.target.checked) {
+                            next.add(symbol);
+                          } else {
+                            next.delete(symbol);
+                          }
+                          patchSettings({
+                            symbols: ["-", "_", ".", "~"].filter((s) => next.has(s)).join(""),
+                          });
+                        }}
+                      />
+                    }
+                    label={<Typography variant="body2">{symbol}</Typography>}
+                  />
+                ))}
+              </FormGroup>
+              <Typography variant="caption" color="text.secondary">
+                {t("shortlink.symbolsHint")}
+              </Typography>
+            </Box>
 
             {!settings.ready && <Alert severity="warning">{t("shortlink.notReady")}</Alert>}
           </Stack>

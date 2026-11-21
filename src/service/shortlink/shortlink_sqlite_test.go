@@ -90,6 +90,21 @@ func TestSlugSyntaxAndKeywords(t *testing.T) {
 	}
 
 	settings := Settings{Length: 8}
+	symbolSettings := Settings{Length: 8, Symbols: []string{"-", "_", "."}}
+	if err := ValidateSlug(ctx, dep, "ceshi.akk", symbolSettings); err != nil {
+		t.Fatalf("slug with an allowed symbol rejected: %v", err)
+	}
+	for _, invalid := range []string{"-ceshi", "ceshi.", "a..b", "ceshi/akk"} {
+		if err := ValidateSlug(ctx, dep, invalid, symbolSettings); err == nil {
+			t.Fatalf("slug %q should be rejected", invalid)
+		}
+	}
+	if err := ValidateRemark(strings.Repeat("中", maxRemarkLen)); err != nil {
+		t.Fatalf("remark at the limit rejected: %v", err)
+	}
+	if err := ValidateRemark(strings.Repeat("中", maxRemarkLen+1)); err == nil {
+		t.Fatal("an over-long remark must be rejected")
+	}
 	cases := []string{"ab", "ab-cd", "中文abcd", strings.Repeat("a", maxSlugLen+1), "admin", "api"}
 	for _, invalid := range cases {
 		if err := ValidateSlug(ctx, dep, invalid, settings); err == nil {

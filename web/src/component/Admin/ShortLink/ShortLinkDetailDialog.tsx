@@ -21,15 +21,17 @@ import {
   Typography,
 } from "@mui/material";
 import { QRCodeSVG } from "qrcode.react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ApiPrefix } from "../../../api/request.ts";
 import {
   batchShortLinks,
   clearShortLinkVisits,
+  getShortLinkPolicy,
   listShortLinkVisits,
   setShortLinkEnabled,
   ShortLink,
+  ShortLinkPolicy,
   ShortLinkVisit,
   updateShortLink,
 } from "../../../api/shortlink.ts";
@@ -51,6 +53,8 @@ const ShortLinkDetailDialog = ({ link, open, onClose, onChanged }: ShortLinkDeta
 
   const [tab, setTab] = useState(0);
   const [slug, setSlug] = useState(link.slug);
+  const [remark, setRemark] = useState(link.remark ?? "");
+  const [policy, setPolicy] = useState<ShortLinkPolicy | null>(null);
   const [editing, setEditing] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -67,9 +71,29 @@ const ShortLinkDetailDialog = ({ link, open, onClose, onChanged }: ShortLinkDeta
 
   useEffect(() => {
     setSlug(link.slug);
+    setRemark(link.remark ?? "");
     setError("");
     setNotice("");
-  }, [link.id, link.slug]);
+  }, [link.id, link.slug, link.remark]);
+
+  useEffect(() => {
+    if (!open) return;
+    dispatch(getShortLinkPolicy())
+      .then((res) => setPolicy(res ?? null))
+      .catch(() => undefined);
+  }, [dispatch, open]);
+
+  const allowedSymbols = policy?.symbols ?? "-_.";
+  const slugRegex = useMemo(() => {
+    const escaped = allowedSymbols.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    return new RegExp(`^[A-Za-z0-9][A-Za-z0-9${escaped}]{2,30}[A-Za-z0-9]$`);
+  }, [allowedSymbols]);
+  const slugHint = useMemo(() => {
+    const min = policy?.min_length ?? 4;
+    const max = policy?.max_length ?? 32;
+    const symbols = allowedSymbols.split("").join(" ");
+    return symbols ? t("shortlink.slugHintDynamic", { min, max, symbols }) : t("shortlink.slugHintPlain", { min, max });
+  }, [allowedSymbols, policy, t]);
 
   const toIso = (value: string, endOfMinute: boolean) => {
     if (!value) return undefined;
@@ -113,6 +137,18 @@ const ShortLinkDetailDialog = ({ link, open, onClose, onChanged }: ShortLinkDeta
       .then(() => {
         setNotice(t("shortlink.saved"));
         setEditing(false);
+        onChanged();
+      })
+      .catch((e) => setError(e instanceof Error ? e.message : t("shortlink.actionFailed")))
+      .finally(() => setBusy(false));
+  };
+
+  const saveRemark = () => {
+    setBusy(true);
+    setError("");
+    dispatch(updateShortLink(link.id, { remark }))
+      .then(() => {
+        setNotice(t("shortlink.saved"));
         onChanged();
       })
       .catch((e) => setError(e instanceof Error ? e.message : t("shortlink.actionFailed")))
@@ -379,14 +415,33 @@ const ShortLinkDetailDialog = ({ link, open, onClose, onChanged }: ShortLinkDeta
                   setSlug(e.target.value);
                   setEditing(true);
                 }}
-                error={editing && !/^[A-Za-z0-9]{4,32}$/.test(slug.trim())}
-                helperText={editing && !/^[A-Za-z0-9]{4,32}$/.test(slug.trim()) ? t("shortlink.slugInvalid") : " "}
+                error={editing && !slugRegex.test(slug.trim())}
+                helperText={editing && !slugRegex.test(slug.trim()) ? t("shortlink.slugInvalid") : slugHint}
               />
               <Button
                 size="small"
                 variant="contained"
-                disabled={!editing || busy || !/^[A-Za-z0-9]{4,32}$/.test(slug.trim())}
+                disabled={!editing || busy || !slugRegex.test(slug.trim())}
                 onClick={saveSlug}
+              >
+                {t("shortlink.save")}
+              </Button>
+            </Stack>
+
+            <Stack direction={{ xs: "column", sm: "row" }} spacing={1.5} alignItems={{ sm: "center" }}>
+              <TextField
+                size="small"
+                label={t("shortlink.remark")}
+                value={remark}
+                onChange={(e) => setRemark(e.target.value.slice(0, 15))}
+                helperText={t("shortlink.remarkHint", { max: 15 })}
+                sx={{ flex: 1 }}
+              />
+              <Button
+                size="small"
+                variant="contained"
+                disabled={busy || remark.trim() === (link.remark ?? "")}
+                onClick={saveRemark}
               >
                 {t("shortlink.save")}
               </Button>
