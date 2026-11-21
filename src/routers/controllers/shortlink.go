@@ -45,7 +45,7 @@ func UserShortLinkPolicy(c *gin.Context) {
 		MaxLength     int    `json:"max_length"`
 		RemarkMax     int    `json:"remark_max"`
 		ForceDownload bool   `json:"force_download"`
-	}{s.Enabled, s.AllowCustom, s.SymbolSet(), shortlink.SlugMinLen, shortlink.SlugMaxLen, shortlink.RemarkMaxLen, s.ForceDownload}})
+	}{s.Enabled && shortlink.Ready(), s.AllowCustom, s.SymbolSet(), shortlink.SlugMinLen, shortlink.SlugMaxLen, shortlink.RemarkMaxLen, s.ForceDownload}})
 }
 
 // UserCreateShortLink creates a short link for one of the current user's files.
@@ -64,7 +64,7 @@ func UserCreateShortLink(c *gin.Context) {
 	}
 
 	settings := shortlink.LoadSettings(c, dep)
-	if !settings.Enabled {
+	if !settings.Enabled || !shortlink.Ready() {
 		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeGroupNotAllowed, "short link is disabled", nil)))
 		return
 	}
@@ -570,6 +570,10 @@ func AdminShortLinkCreate(c *gin.Context) {
 	// Admins may always choose a custom keyword, even when the option is off for
 	// regular users.
 	settings.AllowCustom = true
+	if !shortlink.Ready() {
+		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeGroupNotAllowed, "short link schema is not ready", nil)))
+		return
+	}
 	directLinkID, fileName, err := resolveDirectLinkByID(c, dep, s.DirectLinkID)
 	if err != nil {
 		c.JSON(200, serializer.Err(c, err))
