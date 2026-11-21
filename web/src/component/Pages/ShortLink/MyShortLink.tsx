@@ -293,7 +293,7 @@ const MyShortLink = () => {
           </Stack>
         </Box>
 
-        <TableContainer component={StyledTableContainerPaper}>
+        <TableContainer component={StyledTableContainerPaper} sx={{ mt: 2 }}>
           <Table size="small" stickyHeader sx={{ width: "100%", minWidth: isNarrow ? 620 : 900 }}>
             <TableHead>
               <TableRow>
@@ -491,7 +491,7 @@ const MyShortLink = () => {
             {t("shortlink.statistics")} · /{statsTarget?.slug ?? ""}
           </DialogTitle>
           <DialogContent>
-            {statsTarget && <ShortLinkStatsPanel linkId={statsTarget.id} ns="application" />}
+            {statsTarget && <ShortLinkStatsPanel linkId={statsTarget.id} ns="application" initialRange={visitRange} />}
           </DialogContent>
           <DialogActions>
             <Button onClick={() => setStatsTarget(null)}>{t("shortlink.cancel")}</Button>

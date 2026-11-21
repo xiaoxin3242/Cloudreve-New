@@ -47,9 +47,11 @@ interface ShortLinkDetailDialogProps {
   open: boolean;
   onClose: () => void;
   onChanged: () => void;
+  /** Window selected in the list, used as the default for the statistics tab. */
+  visitRange?: string;
 }
 
-const ShortLinkDetailDialog = ({ link, open, onClose, onChanged }: ShortLinkDetailDialogProps) => {
+const ShortLinkDetailDialog = ({ link, open, onClose, onChanged, visitRange }: ShortLinkDetailDialogProps) => {
   const dispatch = useAppDispatch();
   const { t } = useTranslation("dashboard");
 
@@ -493,7 +495,7 @@ const ShortLinkDetailDialog = ({ link, open, onClose, onChanged }: ShortLinkDeta
 
         {tab === 3 && (
           <Box>
-            <ShortLinkStatsPanel linkId={link.id} admin ns="dashboard" />
+            <ShortLinkStatsPanel linkId={link.id} admin ns="dashboard" initialRange={visitRange || "7d"} />
           </Box>
         )}
       </DialogContent>

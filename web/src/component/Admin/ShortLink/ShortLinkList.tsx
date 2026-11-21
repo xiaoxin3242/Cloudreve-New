@@ -415,7 +415,7 @@ const ShortLinkList = () => {
           </Stack>
         </Box>
 
-        <Box sx={{ mb: 1 }}>
+        <Box sx={{ mb: 2, mt: 2 }}>
           <Stack
             direction={isNarrow ? "column" : "row"}
             spacing={1}
@@ -488,7 +488,7 @@ const ShortLinkList = () => {
           </Stack>
         </Box>
 
-        <TableContainer component={StyledTableContainerPaper}>
+        <TableContainer component={StyledTableContainerPaper} sx={{ mt: 2 }}>
           <Table size="small" stickyHeader sx={{ width: "100%", minWidth: isNarrow ? 560 : 900 }}>
             <TableHead>
               <TableRow>
@@ -630,7 +630,7 @@ const ShortLinkList = () => {
               ))}
               {items.length === 0 && (
                 <TableRow>
-                  <TableCell colSpan={9} align="center" sx={{ py: 4 }}>
+                  <TableCell colSpan={isNarrow ? 6 : 9} align="center" sx={{ py: 4 }}>
                     <Typography variant="body2" color="text.secondary">
                       {loading ? t("shortlink.loading") : t("shortlink.empty")}
                     </Typography>
@@ -661,6 +661,7 @@ const ShortLinkList = () => {
           <ShortLinkDetailDialog
             link={detail}
             open={Boolean(detail)}
+            visitRange={applied.visitRange}
             onClose={() => setDetail(null)}
             onChanged={() => {
               refresh();

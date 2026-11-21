@@ -30,13 +30,17 @@ export interface ShortLinkStatsPanelProps {
   admin?: boolean;
   /** i18n namespace, dashboard for the admin pages and application for users. */
   ns?: "dashboard" | "application";
+  /** Preselect the window the surrounding list is showing. */
+  initialRange?: string;
 }
 
-const ShortLinkStatsPanel = ({ linkId, admin, ns = "dashboard" }: ShortLinkStatsPanelProps) => {
+const ShortLinkStatsPanel = ({ linkId, admin, ns = "dashboard", initialRange }: ShortLinkStatsPanelProps) => {
   const { t } = useTranslation(ns);
   const dispatch = useAppDispatch();
 
-  const [range, setRange] = useState<StatsRange>("7d");
+  const [range, setRange] = useState<StatsRange>(
+    RANGES.includes(initialRange as StatsRange) ? (initialRange as StatsRange) : "7d",
+  );
   const [data, setData] = useState<ShortLinkStatsOfLink | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
