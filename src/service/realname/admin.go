@@ -194,6 +194,19 @@ func AdminSaveSettings(c *gin.Context, incoming map[string]string) error {
 		}
 	}
 
+	// The reader falls back to 30 minutes for an empty or non-numeric value, so
+	// accepting "abc" here would report success and then show 30 again on the
+	// next load. Reject it and store the canonical integer.
+	if raw, ok := sanitized[SettingSessionTTL]; ok {
+		if trimmed := strings.TrimSpace(raw); trimmed != "" {
+			minutes, err := strconv.Atoi(trimmed)
+			if err != nil || minutes <= 0 || minutes > 1440 {
+				return serializer.NewError(serializer.CodeParamErr, "进行中认证有效期必须是 1-1440 之间的整数（分钟）", nil)
+			}
+			sanitized[SettingSessionTTL] = strconv.Itoa(minutes)
+		}
+	}
+
 	// A policy value outside the three supported modes is treated as "allow" by
 	// the reader, i.e. the most permissive legacy-file exemption. Reject it so an
 	// admin who meant to tighten the rule is never left with a silent widening.

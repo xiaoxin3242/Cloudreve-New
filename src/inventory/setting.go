@@ -774,9 +774,9 @@ var DefaultSettings = map[string]string{
 	"realname_providers":                         "{}",
 	"realname_submit_interval_seconds":           "10",
 	"realname_max_inflight":                      "3",
-	// Seeded so the admin can persist it: settingClient.Set only UPDATEs an
-	// existing row and reports success even when nothing matched, so a key without
-	// a default row would silently drop every value the admin saves.
+	"realname_session_ttl_minutes":               "30",
+	// Seeded so the value is visible from the first boot; Set now upserts as well,
+	// but keeping the row here keeps the effective defaults in one place.
 	"realname_log_retention_days":      "0",
 	"shortlink_enabled":                "1",
 	"shortlink_prefix":                 "l",

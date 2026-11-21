@@ -144,8 +144,19 @@ const SettingTab = () => {
     setMessage("");
     dispatch(saveAdminRealnameSettings(values))
       .then(() => {
-        setInitialValues(values);
         setMessage(t("realname.saved"));
+        // Re-read the server copy: the backend normalizes some values (numbers,
+        // trimmed policies), and showing the local draft would hide a rejected
+        // or rewritten value behind a "saved" banner.
+        return dispatch(getAdminRealnameSettings())
+          .then((resp) => {
+            const loaded = resp?.values ?? {};
+            setValues(loaded);
+            setInitialValues(loaded);
+          })
+          .catch(() => {
+            setInitialValues(values);
+          });
       })
       .catch((e) => setMessage(e instanceof Error ? e.message : t("realname.saveFailed")))
       .finally(() => setSaving(false));
