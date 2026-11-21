@@ -192,7 +192,8 @@ const ShortLinkList = () => {
     dispatch(setShortLinkEnabled(link.id, !link.enabled))
       .then(() => {
         setItems((prev) => prev.map((item) => (item.id === link.id ? { ...item, enabled: !link.enabled } : item)));
-        loadStats();
+        // A row can drop out of a status-filtered list, so refresh both halves.
+        refresh();
       })
       .catch((e) => setError(e instanceof Error ? e.message : t("shortlink.actionFailed")))
       .finally(() => setBusy(false));

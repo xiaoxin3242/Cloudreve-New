@@ -145,6 +145,7 @@
     "enableModuleHint": "关闭后不再生成新短链，已有短链访问将返回 404。",
     "prefix": "路径前缀",
     "prefixHint": "如 l 表示 /l/xxxx，只能使用英文、数字、- 和 _，不能与系统路由冲突",
+    "prefixWarn": "修改前缀后，已经生成并分享出去的短链会立即失效",
     "slugLength": "随机长度",
     "domain": "独立短域名",
     "domainHint": "留空则使用站点域名，例如 https://s.example.com",

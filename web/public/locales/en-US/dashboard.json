@@ -145,6 +145,7 @@
     "enableModuleHint": "When disabled no new short links are created and existing ones return 404.",
     "prefix": "Path prefix",
     "prefixHint": "e.g. l means /l/xxxx; letters, digits, - and _ only, and it cannot shadow a system route",
+    "prefixWarn": "Changing the prefix immediately breaks every short link that was already shared",
     "slugLength": "Random length",
     "domain": "Dedicated short domain",
     "domainHint": "Leave empty to use the site domain, e.g. https://s.example.com",

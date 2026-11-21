@@ -52,6 +52,7 @@ const ShortLinkSettingsDialog = ({ open, onClose, onSaved }: ShortLinkSettingsDi
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [originalPrefix, setOriginalPrefix] = useState("");
 
   const [keywords, setKeywords] = useState<ShortLinkKeyword[]>([]);
   const [newKeyword, setNewKeyword] = useState("");
@@ -59,18 +60,28 @@ const ShortLinkSettingsDialog = ({ open, onClose, onSaved }: ShortLinkSettingsDi
   const [newNote, setNewNote] = useState("");
   const [pendingDelete, setPendingDelete] = useState<string | null>(null);
 
-  const load = useCallback(() => {
+  const loadSettings = useCallback(() => {
     setLoading(true);
     setError("");
     dispatch(getShortLinkSettings())
-      .then((res) => setSettings(res ?? null))
+      .then((res) => {
+        setSettings(res ?? null);
+        setOriginalPrefix(res?.prefix ?? "");
+      })
       .catch((e) => setError(e instanceof Error ? e.message : t("shortlink.loadFailed")))
       .finally(() => setLoading(false));
+  }, [dispatch, t]);
 
+  const loadKeywords = useCallback(() => {
     dispatch(listShortLinkKeywords())
       .then((res) => setKeywords(res ?? []))
       .catch(() => undefined);
-  }, [dispatch, t]);
+  }, [dispatch]);
+
+  const load = useCallback(() => {
+    loadSettings();
+    loadKeywords();
+  }, [loadSettings, loadKeywords]);
 
   useEffect(() => {
     if (open) {
@@ -122,7 +133,9 @@ const ShortLinkSettingsDialog = ({ open, onClose, onSaved }: ShortLinkSettingsDi
         setNewKeyword("");
         setNewNote("");
         setNotice(t("shortlink.saved"));
-        load();
+        // Only reload the keyword list: a reload of the settings would discard
+        // the edits that are still unsaved on the other tab.
+        loadKeywords();
       })
       .catch((e) => setError(e instanceof Error ? e.message : t("shortlink.actionFailed")));
   };
@@ -132,7 +145,7 @@ const ShortLinkSettingsDialog = ({ open, onClose, onSaved }: ShortLinkSettingsDi
     dispatch(deleteShortLinkKeywords([keyword]))
       .then(() => {
         setPendingDelete(null);
-        load();
+        loadKeywords();
       })
       .catch((e) => setError(e instanceof Error ? e.message : t("shortlink.actionFailed")));
   };
@@ -202,6 +215,8 @@ const ShortLinkSettingsDialog = ({ open, onClose, onSaved }: ShortLinkSettingsDi
                 sx={{ width: { sm: 160 } }}
               />
             </Stack>
+
+            {settings.prefix !== originalPrefix && <Alert severity="warning">{t("shortlink.prefixWarn")}</Alert>}
 
             <TextField
               size="small"
