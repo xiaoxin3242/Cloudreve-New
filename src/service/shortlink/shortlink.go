@@ -63,6 +63,11 @@ var reservedPrefixes = map[string]struct{}{
 	"users": {}, "share": {}, "file": {}, "files": {}, "manifest": {},
 	"sw": {}, "version": {}, "pdfviewer": {}, "robots": {}, "favicon": {},
 	"workbox": {}, "index": {},
+	// Front-end pages that occupy a root path: a prefix cannot shadow them,
+	// otherwise two-segment routes such as /profile/{id} or /callback/desktop
+	// would be answered as short links.
+	"shortlink": {}, "connect": {}, "realname": {}, "downloads": {},
+	"tasks": {}, "profile": {}, "callback": {},
 }
 
 // Settings is the resolved configuration of the short link module.

@@ -30,6 +30,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   batchShortLinks,
+  exportShortLinks,
   getShortLinkStats,
   listShortLinks,
   purgeShortLinkVisits,
@@ -37,7 +38,6 @@ import {
   ShortLink,
   ShortLinkBatchAction,
   ShortLinkStats,
-  shortLinkExportURL,
 } from "../../../api/shortlink.ts";
 import { useAppDispatch } from "../../../redux/hooks.ts";
 import { copyToClipboard } from "../../../util";
@@ -207,7 +207,12 @@ const ShortLinkList = () => {
   };
 
   const exportList = (format: "json" | "csv") => {
-    window.open(shortLinkExportURL(buildParams(), format), "_blank", "noopener,noreferrer");
+    setBusy(true);
+    setError("");
+    setNotice("");
+    dispatch(exportShortLinks(buildParams(), format))
+      .catch((e) => setError(e instanceof Error ? e.message : t("shortlink.actionFailed")))
+      .finally(() => setBusy(false));
   };
 
   const allSelected = items.length > 0 && selected.length === items.length;

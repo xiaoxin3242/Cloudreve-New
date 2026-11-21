@@ -1,6 +1,10 @@
 import axios, { AxiosRequestConfig } from "axios";
 import { enqueueSnackbar, SnackbarAction } from "notistack";
-import { DefaultCloseAction, ErrorListDetailAction, RealnameRequiredAction } from "../component/Common/Snackbar/snackbar.tsx";
+import {
+  DefaultCloseAction,
+  ErrorListDetailAction,
+  RealnameRequiredAction,
+} from "../component/Common/Snackbar/snackbar.tsx";
 import i18n from "../i18n.ts";
 import { AppThunk } from "../redux/store.ts";
 import { openLockConflictDialog } from "../redux/thunks/dialog.ts";
@@ -45,9 +49,7 @@ export function getPurchaseTicket(shareID?: string): string | undefined {
       return sessionStorage.getItem(purchaseTicketPrefix + shareID) ?? undefined;
     }
     const shareMatch = window.location.pathname.match(/\/s\/([^/?#]+)/);
-    return shareMatch?.[1]
-      ? (sessionStorage.getItem(purchaseTicketPrefix + shareMatch[1]) ?? undefined)
-      : undefined;
+    return shareMatch?.[1] ? (sessionStorage.getItem(purchaseTicketPrefix + shareMatch[1]) ?? undefined) : undefined;
   } catch {
     return undefined;
   }
@@ -328,3 +330,34 @@ export function send<T = any>(
 export const isRequestAbortedError = (e: Error) => {
   return e.message == "Request aborted";
 };
+
+/**
+ * Downloads a file answer from the API. The export endpoints reply with the file
+ * itself instead of the {code,data,msg} envelope, so `send` cannot unwrap them,
+ * and opening the URL in a new tab would lose the Authorization header.
+ */
+export function downloadResponse(url: string, filename: string, config?: AxiosRequestConfig): ThunkResponse<void> {
+  return async (dispatch) => {
+    const axiosConf: AxiosRequestConfig = {
+      ...config,
+      url,
+      responseType: "blob",
+      headers: { ...config?.headers },
+    };
+    const token = await dispatch(getAccessToken());
+    if (token && axiosConf.headers) {
+      axiosConf.headers["Authorization"] = token;
+    }
+
+    const resp = await instance.request<Blob>(axiosConf);
+    const objectUrl = URL.createObjectURL(resp.data);
+    const link = document.createElement("a");
+    link.href = objectUrl;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    // Revoking synchronously can cancel the download on some browsers.
+    window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+  };
+}

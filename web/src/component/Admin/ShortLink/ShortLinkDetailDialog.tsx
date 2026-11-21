@@ -23,10 +23,10 @@ import {
 import { QRCodeSVG } from "qrcode.react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { ApiPrefix } from "../../../api/request.ts";
 import {
   batchShortLinks,
   clearShortLinkVisits,
+  exportShortLinkVisits,
   getShortLinkPolicy,
   listShortLinkVisits,
   setShortLinkEnabled,
@@ -181,17 +181,12 @@ const ShortLinkDetailDialog = ({ link, open, onClose, onChanged }: ShortLinkDeta
   };
 
   const exportVisits = () => {
-    const params = new URLSearchParams();
-    const since = toIso(visitSince, false);
-    const until = toIso(visitUntil, true);
-    if (since) params.set("since", since);
-    if (until) params.set("until", until);
-    const query = params.toString();
-    window.open(
-      `${ApiPrefix}/admin/shortlink/${link.id}/visits/export${query ? `?${query}` : ""}`,
-      "_blank",
-      "noopener,noreferrer",
-    );
+    setBusy(true);
+    setError("");
+    setNotice("");
+    dispatch(exportShortLinkVisits(link.id, { since: toIso(visitSince, false), until: toIso(visitUntil, true) }))
+      .catch((e) => setError(e instanceof Error ? e.message : t("shortlink.actionFailed")))
+      .finally(() => setBusy(false));
   };
 
   const clearVisits = () => {

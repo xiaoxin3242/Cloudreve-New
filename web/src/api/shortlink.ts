@@ -1,4 +1,4 @@
-import { ApiPrefix, defaultOpts, send, ThunkResponse } from "./request.ts";
+import { defaultOpts, downloadResponse, send, ThunkResponse } from "./request.ts";
 
 export interface ShortLink {
   id: number;
@@ -268,14 +268,27 @@ export function getShortLinkPolicy(): ThunkResponse<ShortLinkPolicy> {
     await dispatch(send("/file/shortlink/policy", { method: "GET" }, { ...defaultOpts, bypassSnackbar: () => true }));
 }
 
-/** Builds the browser download URL for the admin list export. */
-export function shortLinkExportURL(params: ShortLinkFilterParams, format: "json" | "csv"): string {
-  const query = new URLSearchParams();
-  Object.entries(params).forEach(([key, value]) => {
-    if (value !== undefined && value !== null && `${value}` !== "") {
-      query.set(key, String(value));
-    }
-  });
-  query.set("format", format);
-  return `${ApiPrefix}/admin/shortlink/export?${query.toString()}`;
+/** Downloads the filtered admin list as JSON or CSV with the auth header. */
+export function exportShortLinks(
+  params: Omit<ShortLinkFilterParams, "page" | "page_size">,
+  format: "json" | "csv",
+): ThunkResponse<void> {
+  return async (dispatch) =>
+    await dispatch(
+      downloadResponse("/admin/shortlink/export", `shortlinks.${format}`, {
+        method: "GET",
+        params: { ...params, format },
+      }),
+    );
+}
+
+/** Downloads the visit history of one short link. */
+export function exportShortLinkVisits(id: number, params: { since?: string; until?: string }): ThunkResponse<void> {
+  return async (dispatch) =>
+    await dispatch(
+      downloadResponse(`/admin/shortlink/${id}/visits/export`, `shortlink-${id}-visits.json`, {
+        method: "GET",
+        params,
+      }),
+    );
 }
