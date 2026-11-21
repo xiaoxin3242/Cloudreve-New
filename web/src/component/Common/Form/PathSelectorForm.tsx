@@ -31,7 +31,26 @@ export const PathSelectorForm = ({ path, onChange, label, variant, textFieldProp
     dispatch(selectPath(variant ?? "saveTo", path)).then((path) => {
       onChange(path);
     });
-  }, [dispatch]);
+  }, [dispatch, onChange, path, variant]);
+
+  // CrUri throws on an empty path, so the "nothing selected yet" case must not
+  // render the FileBadge: it would crash every caller that starts with no value.
+  if (!path) {
+    return (
+      <StyledTextField
+        onClick={onClick}
+        variant="outlined"
+        label={label}
+        fullWidth
+        {...textFieldProps}
+        InputProps={{
+          readOnly: true,
+          ...(textFieldProps?.InputProps ?? {}),
+        }}
+      />
+    );
+  }
+
   return (
     <StyledTextField
       onClick={onClick}

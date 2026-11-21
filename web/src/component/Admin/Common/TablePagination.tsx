@@ -40,7 +40,9 @@ export const TablePagination = ({
 
   useEffect(() => {
     if ((page - 1) * rowsPerPage >= totalItems) {
-      onChange({} as React.ChangeEvent<unknown>, Math.ceil(totalItems / rowsPerPage));
+      // The page number is 1-based; an empty list must fall back to page 1, not
+      // page 0, which MUI renders as an invalid selection.
+      onChange({} as React.ChangeEvent<unknown>, Math.max(1, Math.ceil(totalItems / rowsPerPage)));
     }
   }, [rowsPerPage, totalItems]);
 

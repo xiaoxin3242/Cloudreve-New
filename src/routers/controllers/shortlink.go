@@ -285,14 +285,16 @@ func UserUpdateShortLink(c *gin.Context) {
 			return
 		}
 	}
-	if s.Enabled != nil {
-		if _, err := shortlink.SetEnabled(c, dep, []int{id}, *s.Enabled); err != nil {
+	if targetDirectLinkID > 0 {
+		if err := shortlink.ReplaceTarget(c, dep, id, targetDirectLinkID, targetFileID, targetOwnerID, targetFileName); err != nil {
 			c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeDBError, err.Error(), err)))
 			return
 		}
 	}
-	if targetDirectLinkID > 0 {
-		if err := shortlink.ReplaceTarget(c, dep, id, targetDirectLinkID, targetFileID, targetOwnerID, targetFileName); err != nil {
+	// Replacing the target re-enables the link; an explicit enabled value from
+	// the same request must win, so it is applied last.
+	if s.Enabled != nil {
+		if _, err := shortlink.SetEnabled(c, dep, []int{id}, *s.Enabled); err != nil {
 			c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeDBError, err.Error(), err)))
 			return
 		}

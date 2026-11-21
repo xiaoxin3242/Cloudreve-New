@@ -16,6 +16,10 @@ func FrontendFileHandler(dep dependency.Dep) gin.HandlerFunc {
 	l := dep.Logger()
 
 	ignoreFunc := func(c *gin.Context) {
+		// Short links must keep working even when the frontend assets are missing.
+		if shortlink.TryServe(c, dep) {
+			return
+		}
 		c.Next()
 	}
 

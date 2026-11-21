@@ -365,6 +365,7 @@ const MyShortLink = () => {
                 variant="shortlinkTarget"
                 path={editing?.targetPath ?? ""}
                 label={t("shortlink.pickFile")}
+                textFieldProps={{ placeholder: t("shortlink.pickFile") }}
                 onChange={(path) => editing && setEditing({ ...editing, targetPath: path, targetPicked: true })}
               />
             </Box>
