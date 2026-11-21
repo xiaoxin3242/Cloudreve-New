@@ -301,6 +301,13 @@ export const router = createBrowserRouter([
             },
           },
           {
+            path: "/shortlink",
+            async lazy() {
+              let { MyShortLink } = await import("../component/Pages/Pages");
+              return { Component: MyShortLink };
+            },
+          },
+          {
             path: "/connect",
             async lazy() {
               let { Devices } = await import("../component/Pages/Pages");

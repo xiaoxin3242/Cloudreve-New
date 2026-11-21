@@ -1,4 +1,4 @@
-import { defaultOpts, send, ThunkResponse } from "./request.ts";
+import { ApiPrefix, defaultOpts, send, ThunkResponse } from "./request.ts";
 
 export interface ShortLink {
   id: number;
@@ -102,7 +102,8 @@ export interface ShortLinkFilterParams {
   order_direction?: string;
 }
 
-export type ShortLinkBatchAction = "enable" | "disable" | "delete" | "blacklist" | "enable_all" | "disable_all";
+export type ShortLinkBatchAction =
+  "enable" | "disable" | "delete" | "blacklist" | "enable_all" | "disable_all" | "delete_invalid";
 
 export function listShortLinks(params: ShortLinkFilterParams): ThunkResponse<ShortLinkList> {
   return async (dispatch) =>
@@ -221,4 +222,38 @@ export function listFileShortLinks(uri: string): ThunkResponse<ShortLink[]> {
 
 export function deleteFileShortLink(id: number): ThunkResponse<void> {
   return async (dispatch) => await dispatch(send(`/file/shortlink/${id}`, { method: "DELETE" }, { ...defaultOpts }));
+}
+
+/** Lists every short link owned by the current user. */
+export function listMyShortLinks(params: {
+  page?: number;
+  page_size?: number;
+  keyword?: string;
+  status?: string;
+}): ThunkResponse<ShortLinkList> {
+  return async (dispatch) =>
+    await dispatch(
+      send("/file/shortlink/list", { method: "GET", params }, { ...defaultOpts, bypassSnackbar: () => true }),
+    );
+}
+
+/** Edits a short link of the current user, including pointing it at another file. */
+export function updateFileShortLink(
+  id: number,
+  data: { slug?: string; enabled?: boolean; force_download?: boolean; uri?: string },
+): ThunkResponse<ShortLink> {
+  return async (dispatch) =>
+    await dispatch(send(`/file/shortlink/${id}`, { method: "PATCH", data }, { ...defaultOpts }));
+}
+
+/** Builds the browser download URL for the admin list export. */
+export function shortLinkExportURL(params: ShortLinkFilterParams, format: "json" | "csv"): string {
+  const query = new URLSearchParams();
+  Object.entries(params).forEach(([key, value]) => {
+    if (value !== undefined && value !== null && `${value}` !== "") {
+      query.set(key, String(value));
+    }
+  });
+  query.set("format", format);
+  return `${ApiPrefix}/admin/shortlink/export?${query.toString()}`;
 }

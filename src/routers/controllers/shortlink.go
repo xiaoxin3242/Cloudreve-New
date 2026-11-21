@@ -1,7 +1,9 @@
 package controllers
 
 import (
+	"bytes"
 	"context"
+	"encoding/csv"
 	"encoding/json"
 	"fmt"
 	"net/url"
@@ -153,11 +155,134 @@ func UserDeleteShortLink(c *gin.Context) {
 	c.JSON(200, serializer.Response{Data: nil})
 }
 
+// UserListMyShortLinks returns every short link owned by the current user.
+func UserListMyShortLinks(c *gin.Context) {
+	dep := dependency.FromContext(c)
+	user := inventory.UserFromContext(c)
+	if user == nil {
+		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeNotFound, "user not found", nil)))
+		return
+	}
+
+	f := shortlink.Filter{
+		Keyword:        strings.TrimSpace(c.Query("keyword")),
+		Status:         strings.TrimSpace(c.Query("status")),
+		OrderBy:        strings.TrimSpace(c.Query("order_by")),
+		OrderDirection: strings.TrimSpace(c.Query("order_direction")),
+		Page:           queryInt(c, "page", 1),
+		PageSize:       queryInt(c, "page_size", 20),
+		OwnerID:        user.ID,
+	}
+
+	res, err := shortlink.List(c, dep, f, dep.SettingProvider().SiteURL(c).String())
+	if err != nil {
+		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeDBError, "failed to list short links", err)))
+		return
+	}
+	c.JSON(200, serializer.Response{Data: res})
+}
+
+// UserUpdateShortLink edits one of the current user's short links: rename it,
+// switch it on or off, toggle force-download, or point it at another file.
+func UserUpdateShortLink(c *gin.Context) {
+	dep := dependency.FromContext(c)
+	user := inventory.UserFromContext(c)
+	if user == nil {
+		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeNotFound, "user not found", nil)))
+		return
+	}
+
+	id, err := strconv.Atoi(c.Param("id"))
+	if err != nil {
+		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeParamErr, "invalid id", err)))
+		return
+	}
+
+	link, err := shortlink.Get(c, dep, id, "")
+	if err != nil {
+		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeDBError, "failed to read short link", err)))
+		return
+	}
+	if link == nil || (link.CreatedBy != user.ID && !canAccessFile(user, link.OwnerID)) {
+		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeNotFound, "short link not found", nil)))
+		return
+	}
+
+	var s struct {
+		Slug          *string `json:"slug"`
+		Enabled       *bool   `json:"enabled"`
+		ForceDownload *bool   `json:"force_download"`
+		Uri           *string `json:"uri"`
+	}
+	if err := c.ShouldBindJSON(&s); err != nil {
+		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeParamErr, "invalid request", err)))
+		return
+	}
+
+	settings := shortlink.LoadSettings(c, dep)
+	if s.Slug != nil {
+		if !settings.AllowCustom {
+			c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeGroupNotAllowed, "custom keywords are disabled", nil)))
+			return
+		}
+		if err := shortlink.UpdateSlug(c, dep, id, *s.Slug, settings); err != nil {
+			c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeParamErr, err.Error(), err)))
+			return
+		}
+	}
+	if s.ForceDownload != nil {
+		if err := shortlink.SetForceDownload(c, dep, id, *s.ForceDownload); err != nil {
+			c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeDBError, err.Error(), err)))
+			return
+		}
+	}
+	if s.Enabled != nil {
+		if _, err := shortlink.SetEnabled(c, dep, []int{id}, *s.Enabled); err != nil {
+			c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeDBError, err.Error(), err)))
+			return
+		}
+	}
+	if s.Uri != nil {
+		uri := strings.TrimSpace(*s.Uri)
+		if uri == "" {
+			c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeParamErr, "target file is required", nil)))
+			return
+		}
+		directLinkID, fileName, err := resolveOwnedDirectLink(c, dep, user, shortLinkCreateService{Uri: uri})
+		if err != nil {
+			c.JSON(200, serializer.Err(c, err))
+			return
+		}
+		fileID, _ := directLinkMeta(c, dep, directLinkID)
+		if err := shortlink.ReplaceTarget(c, dep, id, directLinkID, fileID, fileName); err != nil {
+			c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeDBError, err.Error(), err)))
+			return
+		}
+	}
+
+	updated, err := shortlink.Get(c, dep, id, dep.SettingProvider().SiteURL(c).String())
+	if err != nil || updated == nil {
+		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeDBError, "failed to reload short link", err)))
+		return
+	}
+	c.JSON(200, serializer.Response{Data: updated})
+}
+
 // AdminShortLinkList returns the paginated management list.
 func AdminShortLinkList(c *gin.Context) {
 	dep := dependency.FromContext(c)
 	siteBase := dep.SettingProvider().SiteURL(c).String()
 
+	res, err := shortlink.List(c, dep, buildAdminFilter(c, dep), siteBase)
+	if err != nil {
+		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeDBError, "failed to list short links", err)))
+		return
+	}
+	c.JSON(200, serializer.Response{Data: res})
+}
+
+// buildAdminFilter parses the query shared by the list and the export.
+func buildAdminFilter(c *gin.Context, dep dependency.Dep) shortlink.Filter {
 	f := shortlink.Filter{
 		Keyword:        strings.TrimSpace(c.Query("keyword")),
 		Status:         strings.TrimSpace(c.Query("status")),
@@ -176,13 +301,61 @@ func AdminShortLinkList(c *gin.Context) {
 	}
 	f.Since = queryTime(c, "since")
 	f.Until = queryTime(c, "until")
+	return f
+}
 
-	res, err := shortlink.List(c, dep, f, siteBase)
+// AdminShortLinkExport downloads the filtered list as JSON or CSV.
+func AdminShortLinkExport(c *gin.Context) {
+	dep := dependency.FromContext(c)
+	siteBase := dep.SettingProvider().SiteURL(c).String()
+
+	items, err := shortlink.ExportList(c, dep, buildAdminFilter(c, dep), siteBase, 10000)
 	if err != nil {
-		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeDBError, "failed to list short links", err)))
+		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeDBError, "failed to export short links", err)))
 		return
 	}
-	c.JSON(200, serializer.Response{Data: res})
+
+	if strings.EqualFold(c.DefaultQuery("format", "json"), "csv") {
+		writeShortLinkCSV(c, items)
+		return
+	}
+	jsonDownload(c, "shortlinks.json", items)
+}
+
+func writeShortLinkCSV(c *gin.Context, items []*shortlink.Link) {
+	var buf bytes.Buffer
+	// The BOM keeps Excel from mangling Chinese file names.
+	buf.WriteString("\xEF\xBB\xBF")
+
+	writer := csv.NewWriter(&buf)
+	_ = writer.Write([]string{
+		"slug", "url", "direct_link_url", "file_name", "owner", "enabled", "invalidated",
+		"hits", "created_at", "last_access_at", "last_ip",
+	})
+	for _, item := range items {
+		owner := item.OwnerNick
+		if owner == "" {
+			owner = item.OwnerEmail
+		}
+		lastAccess := ""
+		if item.LastAccessAt != nil {
+			lastAccess = item.LastAccessAt.Format(time.RFC3339)
+		}
+		fileName := item.FileNameLive
+		if fileName == "" {
+			fileName = item.FileName
+		}
+		_ = writer.Write([]string{
+			item.Slug, item.URL, item.DirectLinkURL, fileName, owner,
+			strconv.FormatBool(item.Enabled), strconv.FormatBool(item.Invalidated),
+			strconv.FormatInt(item.Hits, 10), item.CreatedAt.Format(time.RFC3339),
+			lastAccess, item.LastIP,
+		})
+	}
+	writer.Flush()
+
+	c.Header("Content-Disposition", `attachment; filename="shortlinks.csv"`)
+	c.Data(200, "text/csv; charset=utf-8", buf.Bytes())
 }
 
 // AdminShortLinkStats returns the counters used by the page header.
@@ -360,6 +533,8 @@ func AdminShortLinkBatch(c *gin.Context) {
 		affected, err = shortlink.Delete(c, dep, s.IDs)
 	case "blacklist":
 		affected, err = blacklistLinks(c, dep, s.IDs)
+	case "delete_invalid":
+		affected, err = shortlink.DeleteInvalid(c, dep)
 	case "enable_all":
 		affected, err = setAllEnabled(c, dep, true)
 	case "disable_all":

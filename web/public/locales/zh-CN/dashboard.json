@@ -159,7 +159,11 @@
     "keywordHint": "黑名单中的词不能出现在短链中；白名单非空时，短链必须包含其中之一。",
     "add": "添加",
     "deleteKeywordConfirm": "确定删除关键词「{{keyword}}」？",
-    "emptyKeywords": "暂无关键词"
+    "emptyKeywords": "暂无关键词",
+    "purgeInvalid": "清理失效短链",
+    "purgedInvalid": "已清理失效短链",
+    "exportJsonList": "导出 JSON",
+    "exportCsv": "导出 CSV"
   },
   "diagnostics": {
     "title": "系统错误日志",

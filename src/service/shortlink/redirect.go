@@ -144,6 +144,10 @@ func TryServe(c *gin.Context, dep dependency.Dep) bool {
 }
 
 func lookupRecord(ctx context.Context, dep dependency.Dep, slug string) (*redirectRecord, error) {
+	if rec, ok := cachedRecord(slug); ok {
+		return rec, nil
+	}
+
 	drv := dep.DBClient().Driver()
 	if drv == nil {
 		return nil, fmt.Errorf("database driver is unavailable")
@@ -158,6 +162,7 @@ FROM short_links WHERE slug = ? LIMIT 1`)
 	defer rows.Close()
 
 	if !rows.Next() {
+		storeRecord(slug, nil)
 		return nil, nil
 	}
 	var rec redirectRecord
@@ -168,6 +173,7 @@ FROM short_links WHERE slug = ? LIMIT 1`)
 	rec.Enabled = enabled == 1
 	rec.Invalidated = invalidated == 1
 	rec.ForceDownload = forceDownload == 1
+	storeRecord(slug, &rec)
 	return &rec, nil
 }
 
@@ -181,6 +187,7 @@ func markInvalid(dep dependency.Dep, id int) {
 	if err := drv.Exec(context.Background(), query, []any{time.Now(), id}, &res); err != nil {
 		dep.Logger().Debug("Failed to mark short link %d as invalid: %s", id, err)
 	}
+	InvalidateSlugCache()
 }
 
 func notFound(c *gin.Context) {

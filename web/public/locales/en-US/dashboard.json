@@ -159,7 +159,11 @@
     "keywordHint": "Blacklisted words cannot appear in a short link; when the whitelist is not empty a short link must contain one of them.",
     "add": "Add",
     "deleteKeywordConfirm": "Delete the keyword \"{{keyword}}\"?",
-    "emptyKeywords": "No keywords yet"
+    "emptyKeywords": "No keywords yet",
+    "purgeInvalid": "Delete invalid links",
+    "purgedInvalid": "Invalid short links deleted",
+    "exportJsonList": "Export JSON",
+    "exportCsv": "Export CSV"
   },
   "diagnostics": {
     "title": "Server error logs",

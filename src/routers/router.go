@@ -21,10 +21,10 @@ import (
 	diag "github.com/cloudreve/Cloudreve/v4/service/diagnostics"
 	"github.com/cloudreve/Cloudreve/v4/service/explorer"
 	"github.com/cloudreve/Cloudreve/v4/service/node"
-	"github.com/cloudreve/Cloudreve/v4/service/shortlink"
 	"github.com/cloudreve/Cloudreve/v4/service/oauth"
 	"github.com/cloudreve/Cloudreve/v4/service/setting"
 	sharesvc "github.com/cloudreve/Cloudreve/v4/service/share"
+	"github.com/cloudreve/Cloudreve/v4/service/shortlink"
 	ssosvc "github.com/cloudreve/Cloudreve/v4/service/sso"
 	usersvc "github.com/cloudreve/Cloudreve/v4/service/user"
 	vasvc "github.com/cloudreve/Cloudreve/v4/service/vas"
@@ -758,6 +758,14 @@ func initMasterRouter(dep dependency.Dep) *gin.Engine {
 				middleware.RequiredScopes(types.ScopeFilesRead),
 				controllers.UserListShortLinks,
 			)
+			file.GET("shortlink/list",
+				middleware.RequiredScopes(types.ScopeFilesRead),
+				controllers.UserListMyShortLinks,
+			)
+			file.PATCH("shortlink/:id",
+				middleware.RequiredScopes(types.ScopeFilesRead),
+				controllers.UserUpdateShortLink,
+			)
 			file.DELETE("shortlink/:id",
 				middleware.RequiredScopes(types.ScopeFilesRead),
 				controllers.UserDeleteShortLink,
@@ -1159,6 +1167,7 @@ func initMasterRouter(dep dependency.Dep) *gin.Engine {
 				shortLinks := admin.Group("shortlink")
 				{
 					shortLinks.GET("list", controllers.AdminShortLinkList)
+					shortLinks.GET("export", controllers.AdminShortLinkExport)
 					shortLinks.GET("stats", controllers.AdminShortLinkStats)
 					shortLinks.GET("settings", controllers.AdminShortLinkSettings)
 					shortLinks.PATCH("settings",

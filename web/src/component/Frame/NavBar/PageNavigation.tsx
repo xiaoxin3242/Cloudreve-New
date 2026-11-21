@@ -66,6 +66,11 @@ NavigationItems = [
     icon: [ShareAndroid, ShareOutlined],
     path: "/shares",
   },
+  {
+    label: "navbar.myShortLinks",
+    icon: [BranchForkLink, BranchForkLink],
+    path: "/shortlink",
+  },
 ];
 
 const ConnectNavigationItem: NavigationItem = {

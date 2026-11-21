@@ -71,6 +71,7 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 0, 0)`)
 		in.OwnerID, in.CreatedBy, force}, &res); err != nil {
 		return nil, fmt.Errorf("failed to create short link: %w", err)
 	}
+	InvalidateSlugCache()
 
 	id, err := findID(ctx, dep, slug)
 	if err != nil {
@@ -160,6 +161,7 @@ func UpdateSlug(ctx context.Context, dep dependency.Dep, id int, slug string, se
 	if err := drv.Exec(ctx, query, []any{slug, time.Now(), id}, &res); err != nil {
 		return fmt.Errorf("failed to update short link: %w", err)
 	}
+	InvalidateSlugCache()
 	return nil
 }
 
@@ -178,6 +180,7 @@ func SetForceDownload(ctx context.Context, dep dependency.Dep, id int, forceDown
 	if err := drv.Exec(ctx, query, []any{force, time.Now(), id}, &res); err != nil {
 		return fmt.Errorf("failed to update short link: %w", err)
 	}
+	InvalidateSlugCache()
 	return nil
 }
 
@@ -206,6 +209,7 @@ func SetEnabled(ctx context.Context, dep dependency.Dep, ids []int, enabled bool
 	if err := drv.Exec(ctx, query, args, &res); err != nil {
 		return 0, fmt.Errorf("failed to update short links: %w", err)
 	}
+	InvalidateSlugCache()
 	affected, _ := res.RowsAffected()
 	return affected, nil
 }
@@ -236,6 +240,7 @@ func Delete(ctx context.Context, dep dependency.Dep, ids []int) (int64, error) {
 	if err := drv.Exec(ctx, deleteQuery, args, &res); err != nil {
 		return 0, fmt.Errorf("failed to delete short links: %w", err)
 	}
+	InvalidateSlugCache()
 	affected, _ := res.RowsAffected()
 	return affected, nil
 }
@@ -406,4 +411,82 @@ func AllIDs(ctx context.Context, dep dependency.Dep) ([]int, error) {
 		ids = append(ids, id)
 	}
 	return ids, nil
+}
+
+// ReplaceTarget points an existing short link at another direct link. The link
+// is re-enabled and its stale "target removed" flag is cleared, which is what
+// the user page does when the original file was deleted or replaced.
+func ReplaceTarget(ctx context.Context, dep dependency.Dep, id, directLinkID, fileID int, fileName string) error {
+	if directLinkID <= 0 {
+		return fmt.Errorf("direct link is required")
+	}
+	drv := dep.DBClient().Driver()
+	if drv == nil {
+		return fmt.Errorf("database driver is unavailable")
+	}
+
+	var res sql.Result
+	query := rebind(drv.Dialect(), `UPDATE short_links
+SET direct_link_id = ?, file_id = ?, file_name = ?, invalidated = 0, enabled = 1, updated_at = ?
+WHERE id = ?`)
+	if err := drv.Exec(ctx, query, []any{directLinkID, fileID, fileName, time.Now(), id}, &res); err != nil {
+		return fmt.Errorf("failed to replace the short link target: %w", err)
+	}
+	InvalidateSlugCache()
+	return nil
+}
+
+// DeleteInvalid removes every link whose target direct link no longer exists.
+func DeleteInvalid(ctx context.Context, dep dependency.Dep) (int64, error) {
+	drv := dep.DBClient().Driver()
+	if drv == nil {
+		return 0, fmt.Errorf("database driver is unavailable")
+	}
+
+	query := rebind(drv.Dialect(), `SELECT id FROM short_links WHERE invalidated = 1 ORDER BY id ASC LIMIT 5000`)
+	var rows entsql.Rows
+	if err := drv.Query(ctx, query, []any{}, &rows); err != nil {
+		return 0, fmt.Errorf("failed to list invalid short links: %w", err)
+	}
+	ids := make([]int, 0, 64)
+	for rows.Next() {
+		var id int
+		if err := rows.Scan(&id); err != nil {
+			rows.Close()
+			return 0, fmt.Errorf("failed to scan invalid short link: %w", err)
+		}
+		ids = append(ids, id)
+	}
+	rows.Close()
+	if len(ids) == 0 {
+		return 0, nil
+	}
+	return Delete(ctx, dep, ids)
+}
+
+// ExportList collects up to limit links with the same filter as the list page.
+func ExportList(ctx context.Context, dep dependency.Dep, f Filter, siteBase string, limit int) ([]*Link, error) {
+	if limit <= 0 || limit > 10000 {
+		limit = 10000
+	}
+
+	out := make([]*Link, 0, 256)
+	f.Page = 1
+	f.PageSize = maxPageSize
+	for {
+		res, err := List(ctx, dep, f, siteBase)
+		if err != nil {
+			return nil, err
+		}
+		for _, item := range res.Items {
+			out = append(out, item)
+			if len(out) >= limit {
+				return out, nil
+			}
+		}
+		if len(res.Items) == 0 || len(out) >= res.Total {
+			return out, nil
+		}
+		f.Page++
+	}
 }

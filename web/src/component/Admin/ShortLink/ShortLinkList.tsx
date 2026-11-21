@@ -37,6 +37,7 @@ import {
   ShortLink,
   ShortLinkBatchAction,
   ShortLinkStats,
+  shortLinkExportURL,
 } from "../../../api/shortlink.ts";
 import { useAppDispatch } from "../../../redux/hooks.ts";
 import { copyToClipboard } from "../../../util";
@@ -202,6 +203,10 @@ const ShortLinkList = () => {
       .then((res) => setNotice(t("shortlink.purged", { count: res?.affected ?? 0 })))
       .catch((e) => setError(e instanceof Error ? e.message : t("shortlink.actionFailed")))
       .finally(() => setBusy(false));
+  };
+
+  const exportList = (format: "json" | "csv") => {
+    window.open(shortLinkExportURL(buildParams(), format), "_blank", "noopener,noreferrer");
   };
 
   const allSelected = items.length > 0 && selected.length === items.length;
@@ -420,6 +425,20 @@ const ShortLinkList = () => {
               onClick={() => runBatch([], "disable_all", t("shortlink.disabledDone"))}
             >
               {t("shortlink.disableAll")}
+            </Button>
+            <Button
+              size="small"
+              color="warning"
+              disabled={busy}
+              onClick={() => runBatch([], "delete_invalid", t("shortlink.purgedInvalid"))}
+            >
+              {t("shortlink.purgeInvalid")}
+            </Button>
+            <Button size="small" disabled={busy} onClick={() => exportList("json")}>
+              {t("shortlink.exportJsonList")}
+            </Button>
+            <Button size="small" disabled={busy} onClick={() => exportList("csv")}>
+              {t("shortlink.exportCsv")}
             </Button>
             <Tooltip title={t("shortlink.purgeHint")}>
               <Button size="small" startIcon={<Broom fontSize="small" />} disabled={busy} onClick={purgeVisits}>
