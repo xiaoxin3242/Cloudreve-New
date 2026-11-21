@@ -77,8 +77,10 @@ const ShortLinkStatsPanel = ({ linkId, admin, ns = "dashboard", initialRange }: 
   const slices = (buckets: ShortLinkStatBucket[], prefix: "device" | "browser") =>
     buckets.map((bucket) => ({ ...bucket, label: labelFor(prefix, bucket.key) }));
 
-  const devices = useMemo(() => (data ? slices(data.devices, "device") : []), [data, labelFor]);
-  const browsers = useMemo(() => (data ? slices(data.browsers, "browser") : []), [data, labelFor]);
+  // The API always sends arrays, but a defensive fallback keeps an older or
+  // partially failed response from crashing the whole dialog on `map`.
+  const devices = useMemo(() => (data ? slices(data.devices ?? [], "device") : []), [data, labelFor]);
+  const browsers = useMemo(() => (data ? slices(data.browsers ?? [], "browser") : []), [data, labelFor]);
 
   const retentionWarning = data ? RANGE_DAYS[range] > data.retention_days : false;
 
