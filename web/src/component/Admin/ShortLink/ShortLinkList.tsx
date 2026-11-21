@@ -28,7 +28,7 @@ import {
   useMediaQuery,
   useTheme,
 } from "@mui/material";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   batchShortLinks,
@@ -74,6 +74,7 @@ const ShortLinkList = () => {
   const [items, setItems] = useState<ShortLink[]>([]);
   const [stats, setStats] = useState<ShortLinkStats | null>(null);
   const [collectVisits, setCollectVisits] = useState(true);
+  const loadSeq = useRef(0);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(20);
@@ -116,10 +117,14 @@ const ShortLinkList = () => {
   }, [applied, orderBy, orderDirection]);
 
   const load = useCallback(() => {
+    // Rapid changes to the filters or the window can leave an older request in
+    // flight; only the newest answer may replace the table.
+    const seq = ++loadSeq.current;
     setLoading(true);
     setError("");
     dispatch(listShortLinks({ ...buildParams(), page, page_size: pageSize }))
       .then((resp) => {
+        if (seq !== loadSeq.current) return;
         const list = resp?.items ?? [];
         const count = resp?.total ?? 0;
         setItems(list);
@@ -130,8 +135,13 @@ const ShortLinkList = () => {
           setPage(1);
         }
       })
-      .catch((e) => setError(e instanceof Error ? e.message : t("shortlink.loadFailed")))
-      .finally(() => setLoading(false));
+      .catch((e) => {
+        if (seq !== loadSeq.current) return;
+        setError(e instanceof Error ? e.message : t("shortlink.loadFailed"));
+      })
+      .finally(() => {
+        if (seq === loadSeq.current) setLoading(false);
+      });
   }, [dispatch, page, pageSize, buildParams, t]);
 
   const loadStats = useCallback(() => {

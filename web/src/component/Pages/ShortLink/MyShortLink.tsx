@@ -26,7 +26,7 @@ import {
   useMediaQuery,
   useTheme,
 } from "@mui/material";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   deleteFileShortLink,
@@ -84,6 +84,7 @@ const MyShortLink = () => {
   const [visitRange, setVisitRange] = useState("7d");
   const [statsTarget, setStatsTarget] = useState<ShortLink | null>(null);
   const [collectVisits, setCollectVisits] = useState(true);
+  const loadSeq = useRef(0);
 
   useEffect(() => {
     dispatch(getShortLinkPolicy())
@@ -92,6 +93,9 @@ const MyShortLink = () => {
   }, [dispatch]);
 
   const load = useCallback(() => {
+    // Changing the window fires a new request while the previous one may still
+    // be in flight; only the newest answer may update the table.
+    const seq = ++loadSeq.current;
     setLoading(true);
     setError("");
     dispatch(
@@ -104,6 +108,7 @@ const MyShortLink = () => {
       }),
     )
       .then((res) => {
+        if (seq !== loadSeq.current) return;
         const list = res?.items ?? [];
         const count = res?.total ?? 0;
         setItems(list);
@@ -113,8 +118,13 @@ const MyShortLink = () => {
           setPage(1);
         }
       })
-      .catch((e) => setError(e instanceof Error ? e.message : t("shortlink.loadFailed")))
-      .finally(() => setLoading(false));
+      .catch((e) => {
+        if (seq !== loadSeq.current) return;
+        setError(e instanceof Error ? e.message : t("shortlink.loadFailed"));
+      })
+      .finally(() => {
+        if (seq === loadSeq.current) setLoading(false);
+      });
   }, [dispatch, page, pageSize, applied, visitRange, t]);
 
   useEffect(load, [load]);

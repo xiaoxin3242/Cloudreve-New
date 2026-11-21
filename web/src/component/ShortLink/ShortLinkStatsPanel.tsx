@@ -1,5 +1,5 @@
 import { Alert, Box, LinearProgress, Paper, Stack, ToggleButton, ToggleButtonGroup, Typography } from "@mui/material";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Cell, Legend, Pie, PieChart, ResponsiveContainer, Tooltip } from "recharts";
 import {
@@ -44,8 +44,12 @@ const ShortLinkStatsPanel = ({ linkId, admin, ns = "dashboard", initialRange }: 
   const [data, setData] = useState<ShortLinkStatsOfLink | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const requestRef = useRef(0);
 
   const load = useCallback(() => {
+    // Switching the window quickly fires overlapping requests; only the newest
+    // one may write, otherwise an older answer overwrites the selected window.
+    const seq = ++requestRef.current;
     setLoading(true);
     setError("");
     // Drop the previous window immediately: showing last window's numbers next
@@ -53,9 +57,17 @@ const ShortLinkStatsPanel = ({ linkId, admin, ns = "dashboard", initialRange }: 
     setData(null);
     const request = admin ? getShortLinkLinkStats : getFileShortLinkStats;
     dispatch(request(linkId, range))
-      .then((res) => setData(res ?? null))
-      .catch((e) => setError(e instanceof Error ? e.message : t("shortlink.loadFailed")))
-      .finally(() => setLoading(false));
+      .then((res) => {
+        if (seq !== requestRef.current) return;
+        setData(res ?? null);
+      })
+      .catch((e) => {
+        if (seq !== requestRef.current) return;
+        setError(e instanceof Error ? e.message : t("shortlink.loadFailed"));
+      })
+      .finally(() => {
+        if (seq === requestRef.current) setLoading(false);
+      });
   }, [admin, dispatch, linkId, range, t]);
 
   useEffect(load, [load]);
