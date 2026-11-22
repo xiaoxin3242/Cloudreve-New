@@ -254,6 +254,17 @@ func SaveDomain(ctx context.Context, dep dependency.Dep, in DomainInput) (*Domai
 	if err != nil {
 		return nil, err
 	}
+	// A fallback that points back at the managed domain itself produces an
+	// infinite 302 loop: every non-short-link request redirects to it, and it
+	// is one again when the browser follows it.
+	if fallback != "" {
+		if self, selfErr := url.Parse(normalized); selfErr == nil {
+			if target, targetErr := url.Parse(fallback); targetErr == nil &&
+				strings.EqualFold(target.Host, self.Host) {
+				return nil, fmt.Errorf("the fallback url must not point back to the domain itself")
+			}
+		}
+	}
 	weight := in.Weight
 	if weight < 0 {
 		weight = 0

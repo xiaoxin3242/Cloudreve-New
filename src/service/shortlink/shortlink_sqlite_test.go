@@ -364,6 +364,14 @@ func TestDomainsLifecycleSQLite(t *testing.T) {
 		t.Fatal("duplicate domain must be rejected")
 	}
 
+	// A fallback that points back at the managed domain itself produces an
+	// infinite 302 loop on every non-short-link request.
+	if _, err := SaveDomain(ctx, dep, DomainInput{
+		URL: "https://www.loop.com", Enabled: true, FallbackURL: "https://www.loop.com/landing",
+	}); err == nil {
+		t.Fatal("a self-referencing fallback must be rejected")
+	}
+
 	jump, err := SaveDomain(ctx, dep, DomainInput{
 		URL: "https://dwz.com", Enabled: true, Weight: 5, Note: "跳转站",
 		FallbackURL: "https://fallback.example.com/home",
