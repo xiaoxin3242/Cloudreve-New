@@ -653,6 +653,7 @@ func AdminShortLinkUpdate(c *gin.Context) {
 		Slug          *string `json:"slug"`
 		ForceDownload *bool   `json:"force_download"`
 		Remark        *string `json:"remark"`
+		Uri           *string `json:"uri"`
 	}
 	if err := c.ShouldBindJSON(&s); err != nil {
 		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeParamErr, "invalid request", err)))
@@ -663,6 +664,25 @@ func AdminShortLinkUpdate(c *gin.Context) {
 	// Admins may always choose a custom keyword, even when the option is off for
 	// regular users.
 	settings.AllowCustom = true
+	if s.Uri != nil {
+		uri := strings.TrimSpace(*s.Uri)
+		if uri == "" {
+			c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeParamErr, "target file is required", nil)))
+			return
+		}
+		directLinkID, fileName, err := resolveAdminDirectLink(c, dep, uri)
+		if err != nil {
+			c.JSON(200, serializer.Err(c, err))
+			return
+		}
+		fileID, ownerID := directLinkMeta(c, dep, directLinkID)
+		// An admin picking a new target restores a dead link, same as the user
+		// dialog does.
+		if err := shortlink.ReplaceTarget(c, dep, id, directLinkID, fileID, ownerID, fileName, true); err != nil {
+			c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeDBError, err.Error(), err)))
+			return
+		}
+	}
 	if s.Slug != nil {
 		if err := shortlink.UpdateSlug(c, dep, id, *s.Slug, settings); err != nil {
 			c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeParamErr, err.Error(), err)))
@@ -780,6 +800,61 @@ func AdminShortLinkBatch(c *gin.Context) {
 	c.JSON(200, serializer.Response{Data: struct {
 		Affected int64 `json:"affected"`
 	}{Affected: affected}})
+}
+
+// resolveAdminDirectLink turns an admin supplied file URI into a direct link
+// id. Admins may target any file, so there is no ownership check here.
+func resolveAdminDirectLink(c *gin.Context, dep dependency.Dep, uri string) (int, string, error) {
+	res, err := (&explorer.GetDirectLinkService{Uris: []string{uri}}).Get(c)
+	if err != nil || len(res) == 0 {
+		return 0, "", serializer.NewError(serializer.CodeParamErr, "failed to get the direct link", err)
+	}
+	hashID, name, ok := parseDirectLinkURL(res[0].Link)
+	if !ok {
+		return 0, "", serializer.NewError(serializer.CodeParamErr,
+			"this direct link points at the storage provider directly; enable redirected source in the group settings first", nil)
+	}
+	id, decodeErr := dep.HashIDEncoder().Decode(hashID, hashid.SourceLinkID)
+	if decodeErr != nil {
+		return 0, "", serializer.NewError(serializer.CodeParamErr, "invalid direct link", decodeErr)
+	}
+	return id, name, nil
+}
+
+// UserShortLinkVisits returns the visit history of one of the user's links.
+func UserShortLinkVisits(c *gin.Context) {
+	dep := dependency.FromContext(c)
+	user := inventory.UserFromContext(c)
+	if user == nil {
+		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeNotFound, "user not found", nil)))
+		return
+	}
+	id, err := strconv.Atoi(c.Param("id"))
+	if err != nil {
+		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeParamErr, "invalid id", err)))
+		return
+	}
+	link, err := shortlink.Get(c, dep, id, "")
+	if err != nil {
+		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeDBError, "failed to read short link", err)))
+		return
+	}
+	if link == nil || (link.CreatedBy != user.ID && !canAccessFile(user, link.OwnerID)) {
+		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeNotFound, "short link not found", nil)))
+		return
+	}
+	res, err := shortlink.ListVisits(c, dep, shortlink.VisitFilter{
+		LinkID:   id,
+		Since:    queryTime(c, "since"),
+		Until:    queryTime(c, "until"),
+		Page:     queryInt(c, "page", 1),
+		PageSize: queryInt(c, "page_size", 20),
+	})
+	if err != nil {
+		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeDBError, "failed to list visits", err)))
+		return
+	}
+	c.JSON(200, serializer.Response{Data: res})
 }
 
 func resolveOwnedDirectLink(c *gin.Context, dep dependency.Dep, user *entUser, s shortLinkCreateService) (int, string, error) {

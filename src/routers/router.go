@@ -778,6 +778,10 @@ func initMasterRouter(dep dependency.Dep) *gin.Engine {
 				middleware.RequiredScopes(types.ScopeFilesRead),
 				controllers.UserShortLinkStats,
 			)
+			file.GET("shortlink/visits/:id",
+				middleware.RequiredScopes(types.ScopeFilesRead),
+				controllers.UserShortLinkVisits,
+			)
 			// Update file content
 			file.PUT("content",
 				middleware.RequiredScopes(types.ScopeFilesWrite),

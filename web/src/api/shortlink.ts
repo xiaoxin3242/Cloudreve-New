@@ -267,6 +267,17 @@ export function listShortLinkVisits(
     );
 }
 
+/** Visit history of one of the current user's short links. */
+export function listFileShortLinkVisits(
+  id: number,
+  params: { page?: number; page_size?: number; since?: string; until?: string },
+): ThunkResponse<ShortLinkVisitList> {
+  return async (dispatch) =>
+    await dispatch(
+      send(`/file/shortlink/visits/${id}`, { method: "GET", params }, { ...defaultOpts, bypassSnackbar: () => true }),
+    );
+}
+
 export function clearShortLinkVisits(id: number): ThunkResponse<{ affected: number }> {
   return async (dispatch) =>
     await dispatch(send(`/admin/shortlink/${id}/visits/clear`, { method: "POST" }, { ...defaultOpts }));

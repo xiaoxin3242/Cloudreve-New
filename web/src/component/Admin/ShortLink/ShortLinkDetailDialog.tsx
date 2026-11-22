@@ -30,11 +30,13 @@ import {
   exportShortLinkVisits,
   getShortLinkPolicy,
   listShortLinkVisits,
+  listFileShortLinkVisits,
   setShortLinkEnabled,
   ShortLink,
   ShortLinkPolicy,
   ShortLinkVisit,
   updateShortLink,
+  updateFileShortLink,
 } from "../../../api/shortlink.ts";
 import { useAppDispatch } from "../../../redux/hooks.ts";
 import { copyToClipboard } from "../../../util";
@@ -42,6 +44,9 @@ import { buildSlugRegex, clampRemark, formatSymbols } from "../../../util/shortl
 import TimeBadge from "../../Common/TimeBadge";
 import ShortLinkStatsPanel from "../../ShortLink/ShortLinkStatsPanel";
 import { ShortLinkUrlField } from "../../ShortLink/ShortLinkUrlField";
+import { FileType } from "../../../api/explorer.ts";
+import FileIcon from "../../FileManager/Explorer/FileIcon";
+import { PathSelectorForm } from "../../Common/Form/PathSelectorForm.tsx";
 import DraggableDialog from "../../Dialogs/DraggableDialog";
 
 interface ShortLinkDetailDialogProps {
@@ -51,13 +56,26 @@ interface ShortLinkDetailDialogProps {
   onChanged: () => void;
   /** Window selected in the list, used as the default for the statistics tab. */
   visitRange?: string;
+  /** Shows the admin actions (blacklist, export, clear) and uses admin APIs. */
+  admin?: boolean;
+  initialTab?: number;
 }
 
-const ShortLinkDetailDialog = ({ link, open, onClose, onChanged, visitRange }: ShortLinkDetailDialogProps) => {
+const ShortLinkDetailDialog = ({
+  link,
+  open,
+  onClose,
+  onChanged,
+  visitRange,
+  admin,
+  initialTab,
+}: ShortLinkDetailDialogProps) => {
   const dispatch = useAppDispatch();
   const { t } = useTranslation("dashboard");
+  const isAdmin = admin !== false;
+  const updateLink = isAdmin ? updateShortLink : updateFileShortLink;
 
-  const [tab, setTab] = useState(0);
+  const [tab, setTab] = useState(initialTab ?? 0);
   const [slug, setSlug] = useState(link.slug);
   const [remark, setRemark] = useState(link.remark ?? "");
   const [policy, setPolicy] = useState<ShortLinkPolicy | null>(null);
@@ -126,7 +144,7 @@ const ShortLinkDetailDialog = ({ link, open, onClose, onChanged, visitRange }: S
 
     setVisitLoading(true);
     dispatch(
-      listShortLinkVisits(link.id, {
+      (isAdmin ? listShortLinkVisits : listFileShortLinkVisits)(link.id, {
         page: visitPage,
         page_size: visitPageSize,
         since: toIso(visitSince, false),
@@ -150,7 +168,7 @@ const ShortLinkDetailDialog = ({ link, open, onClose, onChanged, visitRange }: S
   const saveSlug = () => {
     setBusy(true);
     setError("");
-    dispatch(updateShortLink(link.id, { slug: slug.trim() }))
+    dispatch(updateLink(link.id, { slug: slug.trim() }))
       .then(() => {
         setNotice(t("shortlink.saved"));
         setEditing(false);
@@ -166,7 +184,7 @@ const ShortLinkDetailDialog = ({ link, open, onClose, onChanged, visitRange }: S
   const saveRemark = () => {
     setBusy(true);
     setError("");
-    dispatch(updateShortLink(link.id, { remark }))
+    dispatch(updateLink(link.id, { remark }))
       .then(() => {
         setNotice(t("shortlink.saved"));
         onChanged();
@@ -178,7 +196,7 @@ const ShortLinkDetailDialog = ({ link, open, onClose, onChanged, visitRange }: S
   const toggleForceDownload = (value: boolean) => {
     setForceDownloadValue(value);
     setBusy(true);
-    dispatch(updateShortLink(link.id, { force_download: value }))
+    dispatch(updateLink(link.id, { force_download: value }))
       .then(() => onChanged())
       .catch((e) => {
         setForceDownloadValue(!value);
@@ -190,12 +208,34 @@ const ShortLinkDetailDialog = ({ link, open, onClose, onChanged, visitRange }: S
   const toggleEnabled = (value: boolean) => {
     setEnabledValue(value);
     setBusy(true);
-    dispatch(setShortLinkEnabled(link.id, value))
-      .then(() => onChanged())
-      .catch((e) => {
-        setEnabledValue(!value);
-        setError(e instanceof Error ? e.message : t("shortlink.actionFailed"));
+    const onError = (e: unknown) => {
+      setEnabledValue(!value);
+      setError(e instanceof Error ? e.message : t("shortlink.actionFailed"));
+    };
+    if (isAdmin) {
+      dispatch(setShortLinkEnabled(link.id, value))
+        .then(() => onChanged())
+        .catch(onError)
+        .finally(() => setBusy(false));
+    } else {
+      dispatch(updateLink(link.id, { enabled: value }))
+        .then(() => onChanged())
+        .catch(onError)
+        .finally(() => setBusy(false));
+    }
+  };
+
+  const replaceTarget = (path: string) => {
+    if (!path) {
+      return;
+    }
+    setBusy(true);
+    dispatch(updateLink(link.id, { uri: path }))
+      .then(() => {
+        setNotice(t("shortlink.saved"));
+        onChanged();
       })
+      .catch((e) => setError(e instanceof Error ? e.message : t("shortlink.actionFailed")))
       .finally(() => setBusy(false));
   };
 
@@ -522,12 +562,35 @@ const ShortLinkDetailDialog = ({ link, open, onClose, onChanged, visitRange }: S
             </Stack>
 
             {link.invalidated && <Alert severity="warning">{t("shortlink.invalidHint")}</Alert>}
+
+            <Box>
+              <Typography variant="subtitle2" sx={{ mb: 0.5 }}>
+                {t("shortlink.replaceTarget")}
+              </Typography>
+              <Typography variant="caption" color="text.secondary" sx={{ display: "block", mb: 1 }}>
+                {t("shortlink.replaceTargetHint")}
+              </Typography>
+              <PathSelectorForm
+                variant="shortlinkTarget"
+                allowFile
+                path=""
+                label={t("shortlink.pickFile")}
+                placeholderIcon={
+                  <FileIcon
+                    file={{ type: FileType.file, name: "" }}
+                    iconProps={{ fontSize: "small" }}
+                    sx={{ ml: 0.5, flexShrink: 0 }}
+                  />
+                }
+                onChange={replaceTarget}
+              />
+            </Box>
           </Stack>
         )}
 
         {tab === 3 && (
           <Box>
-            <ShortLinkStatsPanel linkId={link.id} admin ns="dashboard" initialRange={visitRange || "7d"} />
+            <ShortLinkStatsPanel linkId={link.id} admin={isAdmin} ns="dashboard" initialRange={visitRange || "7d"} />
           </Box>
         )}
       </DialogContent>
