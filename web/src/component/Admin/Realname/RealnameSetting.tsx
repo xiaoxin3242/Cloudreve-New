@@ -111,6 +111,9 @@ const SettingTab = () => {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState("");
+  // The alert kind is stored explicitly: comparing the message with the
+  // translated `saved` text misclassified it after a language switch.
+  const [saved, setSaved] = useState(false);
   const [loadError, setLoadError] = useState(false);
 
   const load = () => {
@@ -137,13 +140,16 @@ const SettingTab = () => {
   const revert = () => {
     setValues(initialValues);
     setMessage("");
+    setSaved(false);
   };
 
   const save = () => {
     setSaving(true);
     setMessage("");
+    setSaved(false);
     dispatch(saveAdminRealnameSettings(values))
       .then(() => {
+        setSaved(true);
         setMessage(t("realname.saved"));
         // Re-read the server copy: the backend normalizes some values (numbers,
         // trimmed policies), and showing the local draft would hide a rejected
@@ -184,7 +190,7 @@ const SettingTab = () => {
   return (
     <Stack spacing={2.5} sx={{ maxWidth: 760 }}>
       {message && (
-        <Alert severity={message === t("realname.saved") ? "success" : "error"} onClose={() => setMessage("")}>
+        <Alert severity={saved ? "success" : "error"} onClose={() => setMessage("")}>
           {message}
         </Alert>
       )}
@@ -524,6 +530,9 @@ const TemplateTab = () => {
   const [templates, setTemplates] = useState<RealnameTemplate[]>([]);
   const [editing, setEditing] = useState<Partial<RealnameTemplate>>();
   const [open, setOpen] = useState(false);
+  // Deleting a template leaves bound groups unable to verify, so it is confirmed
+  // in a dialog instead of window.confirm (which is a raw browser popup on phones).
+  const [deleteTarget, setDeleteTarget] = useState<RealnameTemplate | null>(null);
   const [providerNames, setProviderNames] = useState<string[]>([]);
   const [templateDefaults, setTemplateDefaults] = useState<{ priceUnit: string; freeCount: number; provider: string }>({
     priceUnit: "credit",
@@ -566,12 +575,12 @@ const TemplateTab = () => {
       .catch(() => undefined);
   }, [dispatch]);
 
-  const remove = (id: number) => {
-    // Deleting a template leaves any bound group unable to verify, so require
-    // an explicit confirmation instead of acting on a single stray click.
-    if (!window.confirm(t("realname.deleteConfirm"))) {
+  const confirmRemove = () => {
+    if (!deleteTarget) {
       return;
     }
+    const id = deleteTarget.id;
+    setDeleteTarget(null);
     dispatch(deleteRealnameTemplate(id))
       .then(load)
       .catch(() => undefined);
@@ -592,7 +601,7 @@ const TemplateTab = () => {
         </Button>
       </Box>
       <TableContainer component={StyledTableContainerPaper}>
-        <Table size="small" stickyHeader>
+        <Table size="small" stickyHeader sx={{ minWidth: 680 }}>
           <TableHead>
             <TableRow>
               <TableCell>{t("realname.colName")}</TableCell>
@@ -643,7 +652,7 @@ const TemplateTab = () => {
                   >
                     {t("realname.edit")}
                   </Button>
-                  <IconButton size="small" onClick={() => remove(tpl.id)}>
+                  <IconButton size="small" onClick={() => setDeleteTarget(tpl)}>
                     <Delete fontSize="small" />
                   </IconButton>
                 </TableCell>
@@ -652,6 +661,18 @@ const TemplateTab = () => {
           </TableBody>
         </Table>
       </TableContainer>
+      <Dialog open={!!deleteTarget} onClose={() => setDeleteTarget(null)} maxWidth="xs" fullWidth>
+        <DialogTitle>{t("realname.deleteTemplateTitle")}</DialogTitle>
+        <DialogContent>
+          <Typography variant="body2">{t("realname.deleteConfirm")}</Typography>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setDeleteTarget(null)}>{t("realname.cancel")}</Button>
+          <Button color="error" variant="contained" onClick={confirmRemove}>
+            {t("realname.delete")}
+          </Button>
+        </DialogActions>
+      </Dialog>
       <TemplateDialog
         open={open}
         value={editing ?? emptyTemplate(templateDefaults)}

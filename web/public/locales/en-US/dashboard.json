@@ -2187,6 +2187,8 @@
     "loading": "Loading...",
     "loadFailed": "Failed to load settings. Retry before saving; saving an empty form would wipe the whole configuration.",
     "retry": "Retry",
+    "deleteTemplateTitle": "Delete verification template",
+    "delete": "Delete",
     "deleteConfirm": "Delete this template? User groups still bound to it will no longer be able to complete verification.",
     "previewRequired": "Require verification for online preview",
     "submitInterval": "Minimum submit interval (seconds)",

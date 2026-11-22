@@ -2187,6 +2187,8 @@
     "loading": "加载中...",
     "loadFailed": "设置加载失败，请重试后再保存（空表单保存会清空全部配置）",
     "retry": "重试",
+    "deleteTemplateTitle": "删除认证模板",
+    "delete": "删除",
     "deleteConfirm": "确定删除该模板？仍绑定该模板的用户组将无法完成实名认证。",
     "previewRequired": "在线预览也需要实名认证",
     "submitInterval": "提交最小间隔（秒）",
