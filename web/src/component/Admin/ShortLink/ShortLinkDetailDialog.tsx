@@ -548,7 +548,7 @@ const ShortLinkDetailDialog = ({
               </Button>
             </Stack>
 
-            <Stack direction={{ xs: "column", sm: "row" }} spacing={1.5} alignItems={{ sm: "center" }}>
+            <Stack direction={{ xs: "column", sm: "row" }} spacing={1.5} alignItems={{ sm: "flex-start" }}>
               <TextField
                 size="small"
                 label={t("shortlink.remark")}
@@ -560,6 +560,7 @@ const ShortLinkDetailDialog = ({
               <Button
                 size="small"
                 variant="contained"
+                sx={{ height: 40 }}
                 disabled={busy || remark.trim() === (link.remark ?? "")}
                 onClick={saveRemark}
               >
