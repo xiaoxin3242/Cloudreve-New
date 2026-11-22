@@ -15,6 +15,7 @@ import {
   TableBody,
   TableCell,
   TableHead,
+  TableContainer,
   TableRow,
   Tabs,
   TextField,
@@ -360,8 +361,9 @@ const ShortLinkDetailDialog = ({ link, open, onClose, onChanged, visitRange }: S
               </Button>
             </Stack>
 
-            <Table size="small">
-              <TableHead>
+            <TableContainer>
+              <Table size="small" sx={{ minWidth: 560 }}>
+                <TableHead>
                 <TableRow>
                   <TableCell>{t("shortlink.visitTime")}</TableCell>
                   <TableCell>{t("shortlink.visitIp")}</TableCell>
@@ -398,9 +400,16 @@ const ShortLinkDetailDialog = ({ link, open, onClose, onChanged, visitRange }: S
                   </TableRow>
                 )}
               </TableBody>
-            </Table>
+              </Table>
+            </TableContainer>
 
-            <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mt: 1 }}>
+            <Stack
+              direction={{ xs: "column", sm: "row" }}
+              justifyContent="space-between"
+              alignItems={{ xs: "stretch", sm: "center" }}
+              spacing={1}
+              sx={{ mt: 1 }}
+            >
               <Typography variant="caption" color="text.secondary">
                 {t("shortlink.visitTotal", { count: visitTotal })}
               </Typography>

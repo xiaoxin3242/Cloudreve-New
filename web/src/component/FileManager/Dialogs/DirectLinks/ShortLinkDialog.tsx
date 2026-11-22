@@ -185,7 +185,7 @@ const ShortLinkDialog = ({ open, uri, fileName, onClose }: ShortLinkDialogProps)
               </Alert>
             )}
 
-            <Stack direction={{ xs: "column", sm: "row" }} spacing={1.5} alignItems={{ sm: "center" }}>
+            <Stack direction={{ xs: "column", sm: "row" }} spacing={1.5} alignItems={{ sm: "flex-start" }}>
               <TextField
                 size="small"
                 label={t("application:modals.shortLinkSlug")}
@@ -196,7 +196,12 @@ const ShortLinkDialog = ({ open, uri, fileName, onClose }: ShortLinkDialogProps)
                 helperText={policy?.allow_custom === false ? t("application:modals.shortLinkCustomDisabled") : slugHint}
                 sx={{ flex: 1 }}
               />
-              <Button variant="contained" onClick={create} disabled={creating || !uri || policy?.enabled === false || slugInvalid}>
+              <Button
+                variant="contained"
+                onClick={create}
+                disabled={creating || !uri || policy?.enabled === false || slugInvalid}
+                sx={{ height: 40 }}
+              >
                 {t("application:modals.shortLinkGenerate")}
               </Button>
             </Stack>

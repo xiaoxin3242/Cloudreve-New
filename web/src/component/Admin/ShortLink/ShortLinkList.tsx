@@ -10,6 +10,7 @@ import {
   DialogContent,
   DialogTitle,
   FormControl,
+  IconButton,
   InputLabel,
   MenuItem,
   Paper,
@@ -524,7 +525,7 @@ const ShortLinkList = () => {
         )}
 
         <TableContainer component={StyledTableContainerPaper} sx={{ mt: 2 }}>
-          <Table size="small" stickyHeader sx={{ width: "100%", minWidth: isNarrow ? 560 : 900 }}>
+          <Table size="small" stickyHeader sx={{ width: "100%", minWidth: isNarrow ? 520 : 900 }}>
             <TableHead>
               <TableRow>
                 <TableCell padding="checkbox">
@@ -535,10 +536,10 @@ const ShortLinkList = () => {
                     onChange={toggleSelectAll}
                   />
                 </TableCell>
-                <TableCell>{t("shortlink.colLink")}</TableCell>
-                <TableCell>{t("shortlink.colFile")}</TableCell>
-                {!isNarrow && <TableCell>{t("shortlink.colOwner")}</TableCell>}
-                <TableCell>{t("shortlink.colStatus")}</TableCell>
+                <TableCell sx={{ whiteSpace: "nowrap" }}>{t("shortlink.colLink")}</TableCell>
+                {!isNarrow && <TableCell sx={{ whiteSpace: "nowrap" }}>{t("shortlink.colFile")}</TableCell>}
+                {!isNarrow && <TableCell sx={{ whiteSpace: "nowrap" }}>{t("shortlink.colOwner")}</TableCell>}
+                <TableCell sx={{ whiteSpace: "nowrap" }}>{t("shortlink.colStatus")}</TableCell>
                 <TableCell
                   sx={{ cursor: applied.visitRange ? "default" : "pointer", whiteSpace: "nowrap" }}
                   onClick={applied.visitRange ? undefined : () => toggleSort("hits")}
@@ -546,14 +547,18 @@ const ShortLinkList = () => {
                   {applied.visitRange ? t("shortlink.visitsWindow", { range: rangeLabel }) : t("shortlink.colHits")}
                   {orderBy === "hits" && !applied.visitRange ? (orderDirection === "desc" ? " ↓" : " ↑") : ""}
                 </TableCell>
-                {!isNarrow && <TableCell>{t("shortlink.colLastAccess")}</TableCell>}
+                {!isNarrow && (
+                  <TableCell sx={{ whiteSpace: "nowrap" }}>{t("shortlink.colLastAccess")}</TableCell>
+                )}
                 {!isNarrow && (
                   <TableCell sx={{ cursor: "pointer", whiteSpace: "nowrap" }} onClick={() => toggleSort("created_at")}>
                     {t("shortlink.colCreated")}
                     {orderBy === "created_at" ? (orderDirection === "desc" ? " ↓" : " ↑") : ""}
                   </TableCell>
                 )}
-                <TableCell align="right">{t("shortlink.colActions")}</TableCell>
+                <TableCell align="right" sx={{ whiteSpace: "nowrap" }}>
+                  {t("shortlink.colActions")}
+                </TableCell>
               </TableRow>
             </TableHead>
             <TableBody>
@@ -579,6 +584,12 @@ const ShortLinkList = () => {
                         <Typography variant="caption" color="text.secondary" noWrap sx={{ display: "block" }}>
                           {link.url}
                         </Typography>
+                        {isNarrow && (
+                          <Typography variant="caption" color="text.secondary" noWrap sx={{ display: "block" }}>
+                            {link.file_name_live || link.file_name || "-"}
+                            {link.remark ? ` · ${link.remark}` : ""}
+                          </Typography>
+                        )}
                       </Box>
                       <Tooltip title={t("shortlink.copy")}>
                         <span>
@@ -589,16 +600,18 @@ const ShortLinkList = () => {
                       </Tooltip>
                     </Stack>
                   </TableCell>
-                  <TableCell>
-                    <Typography variant="body2" noWrap sx={{ maxWidth: 260 }}>
-                      {link.file_name_live || link.file_name || "-"}
-                    </Typography>
-                    {link.remark && (
-                      <Typography variant="caption" color="text.secondary" noWrap sx={{ display: "block" }}>
-                        {link.remark}
+                  {!isNarrow && (
+                    <TableCell>
+                      <Typography variant="body2" noWrap sx={{ maxWidth: 260 }}>
+                        {link.file_name_live || link.file_name || "-"}
                       </Typography>
-                    )}
-                  </TableCell>
+                      {link.remark && (
+                        <Typography variant="caption" color="text.secondary" noWrap sx={{ display: "block" }}>
+                          {link.remark}
+                        </Typography>
+                      )}
+                    </TableCell>
+                  )}
                   {!isNarrow && (
                     <TableCell>
                       <Typography variant="body2" noWrap>
@@ -644,20 +657,20 @@ const ShortLinkList = () => {
                   )}
                   <TableCell align="right">
                     <Tooltip title={t("shortlink.detail")}>
-                      <Button size="small" sx={{ minWidth: 0, px: 0.5 }} onClick={() => setDetail(link)}>
+                      <IconButton size="small" sx={{ p: 1 }} onClick={() => setDetail(link)}>
                         <Open fontSize="small" />
-                      </Button>
+                      </IconButton>
                     </Tooltip>
                     <Tooltip title={t("shortlink.delete")}>
                       <span>
-                        <Button
+                        <IconButton
                           size="small"
                           color="error"
-                          sx={{ minWidth: 0, px: 0.5 }}
+                          sx={{ p: 1 }}
                           onClick={() => requestDelete([link.id])}
                         >
                           <Delete fontSize="small" />
-                        </Button>
+                        </IconButton>
                       </span>
                     </Tooltip>
                   </TableCell>
@@ -665,7 +678,7 @@ const ShortLinkList = () => {
               ))}
               {items.length === 0 && (
                 <TableRow>
-                  <TableCell colSpan={isNarrow ? 6 : 9} align="center" sx={{ py: 4 }}>
+                  <TableCell colSpan={isNarrow ? 5 : 9} align="center" sx={{ py: 4 }}>
                     <Typography variant="body2" color="text.secondary">
                       {loading ? t("shortlink.loading") : t("shortlink.empty")}
                     </Typography>

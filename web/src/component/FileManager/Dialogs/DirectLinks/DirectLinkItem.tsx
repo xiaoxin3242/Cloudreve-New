@@ -1,4 +1,4 @@
-import { Box, IconButton, Stack, Tooltip, Typography } from "@mui/material";
+import { Box, Button, IconButton, Stack, Tooltip, Typography } from "@mui/material";
 import { memo, useCallback } from "react";
 import { useTranslation } from "react-i18next";
 import { DirectLink, FileType } from "../../../../api/explorer.ts";
@@ -69,11 +69,17 @@ const DirectLinkItem = memo(
           </Typography>
         </Box>
         {onShortLink && (
-          <Tooltip title={t("application:fileManager.shortLink")}>
-            <IconButton size="small" onClick={() => onShortLink(target)} sx={{ flexShrink: 0 }}>
-              <BranchForkLink fontSize="small" />
-            </IconButton>
-          </Tooltip>
+          // A labelled button instead of a bare icon: the entry point was too
+          // easy to miss, especially on a phone.
+          <Button
+            size="small"
+            variant="text"
+            startIcon={<BranchForkLink fontSize="small" />}
+            onClick={() => onShortLink(target)}
+            sx={{ flexShrink: 0, whiteSpace: "nowrap", px: { xs: 0.5, sm: 1 } }}
+          >
+            {t("application:fileManager.shortLinkCreate")}
+          </Button>
         )}
         <Tooltip title={t("application:fileManager.copy")}>
           <IconButton size="small" onClick={handleCopy} sx={{ flexShrink: 0 }}>
