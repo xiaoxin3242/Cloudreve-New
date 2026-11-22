@@ -538,7 +538,7 @@ const ShortLinkList = () => {
         {loading && <LinearProgress sx={{ mb: 1 }} />}
 
         <TableContainer component={StyledTableContainerPaper} sx={{ mt: 2 }}>
-          <Table size="small" stickyHeader sx={{ width: "100%", minWidth: isNarrow ? 520 : 900 }}>
+          <Table size="small" stickyHeader sx={{ width: "100%", minWidth: isNarrow ? 460 : 900 }}>
             <TableHead>
               <TableRow>
                 <TableCell padding="checkbox">
@@ -648,7 +648,11 @@ const ShortLinkList = () => {
                         disabled={link.invalidated || busy}
                         onChange={() => toggleEnabled(link)}
                       />
-                      <Typography variant="caption" color={link.invalidated ? "error.main" : "text.secondary"}>
+                      <Typography
+                        variant="caption"
+                        color={link.invalidated ? "error.main" : "text.secondary"}
+                        sx={{ display: { xs: "none", sm: "block" }, whiteSpace: "nowrap" }}
+                      >
                         {link.invalidated
                           ? t("shortlink.statusInvalid")
                           : link.enabled
