@@ -230,35 +230,34 @@ const ShortLinkDialog = ({ open, uri, fileName, onClose }: ShortLinkDialogProps)
               </Button>
             </Stack>
 
+            {/* Selector only when the user has domains to pick from; the hint
+            always renders (module on): a user with no domains is exactly the
+            audience of the "ask for a bespoke domain" pitch. */}
             {(policy?.domains?.length ?? 0) > 0 && (
-              <>
-                <FormControl size="small" fullWidth>
-                  <InputLabel>{t("application:modals.shortLinkPickDomain")}</InputLabel>
-                  <Select
-                    label={t("application:modals.shortLinkPickDomain")}
-                    value={domainId}
-                    onChange={(e) => setDomainId(Number(e.target.value))}
-                  >
-                    <MenuItem value={0}>{t("application:modals.shortLinkDefaultDomain")}</MenuItem>
-                    {policy!.domains.map((d) => (
-                      <MenuItem key={d.id} value={d.id}>
-                        {d.note ? `${d.note}（${d.url}）` : d.url}
-                      </MenuItem>
-                    ))}
-                  </Select>
-                </FormControl>
-                {/* Admin-authored pitch for bespoke domains; the content is
-                restricted to admins, same trust level as the site notice. */}
-                {policy!.domain_hint && (
-                  <Typography
-                    variant="caption"
-                    color="text.secondary"
-                    component="div"
-                    sx={{ "& a": { color: "primary.main" } }}
-                    dangerouslySetInnerHTML={{ __html: policy!.domain_hint }}
-                  />
-                )}
-              </>
+              <FormControl size="small" fullWidth>
+                <InputLabel>{t("application:modals.shortLinkPickDomain")}</InputLabel>
+                <Select
+                  label={t("application:modals.shortLinkPickDomain")}
+                  value={domainId}
+                  onChange={(e) => setDomainId(Number(e.target.value))}
+                >
+                  <MenuItem value={0}>{t("application:modals.shortLinkDefaultDomain")}</MenuItem>
+                  {policy!.domains.map((d) => (
+                    <MenuItem key={d.id} value={d.id}>
+                      {d.note ? `${d.note}（${d.url}）` : d.url}
+                    </MenuItem>
+                  ))}
+                </Select>
+              </FormControl>
+            )}
+            {policy?.enabled !== false && policy?.domain_hint && (
+              <Typography
+                variant="caption"
+                color="text.secondary"
+                component="div"
+                sx={{ "& a": { color: "primary.main" } }}
+                dangerouslySetInnerHTML={{ __html: policy.domain_hint }}
+              />
             )}
 
             <TextField
