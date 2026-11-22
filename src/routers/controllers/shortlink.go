@@ -729,12 +729,19 @@ func AdminShortLinkStatus(c *gin.Context) {
 	}
 
 	var s struct {
-		Enabled bool `json:"enabled"`
+		Enabled *bool `json:"enabled"`
 	}
 	if err := c.ShouldBindJSON(&s); err != nil {
 		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeParamErr, "invalid request", err)))
 		return
 	}
+	if s.Enabled == nil {
+		// An empty body must not read as "disable": that would switch a healthy
+		// link off on a malformed request.
+		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeParamErr, "enabled is required", nil)))
+		return
+	}
+	enabled := *s.Enabled
 	link, err := shortlink.Get(c, dep, id, "")
 	if err != nil {
 		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeDBError, "failed to read short link", err)))
@@ -747,12 +754,12 @@ func AdminShortLinkStatus(c *gin.Context) {
 	// Checked up front instead of through the affected count: MySQL reports zero
 	// affected rows when the value does not change, which would misreport a
 	// repeated enable as a missing target.
-	if s.Enabled && link.Invalidated {
+	if enabled && link.Invalidated {
 		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeParamErr,
 			"the target of this short link no longer exists, it cannot be enabled", nil)))
 		return
 	}
-	if _, err := shortlink.SetEnabled(c, dep, []int{id}, s.Enabled); err != nil {
+	if _, err := shortlink.SetEnabled(c, dep, []int{id}, enabled); err != nil {
 		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeDBError, "failed to update short link", err)))
 		return
 	}
@@ -950,22 +957,32 @@ func parseDirectLinkURL(raw string) (hashID, name string, ok bool) {
 	if err != nil {
 		return "", "", false
 	}
+	// The site may be mounted under a sub path (for example /cloudreve/f/{id}/{name}),
+	// so the "f" segment is searched instead of assumed to be the first one.
 	parts := strings.Split(strings.Trim(parsed.EscapedPath(), "/"), "/")
-	if len(parts) < 3 || parts[0] != "f" {
+	index := -1
+	for i := 0; i+1 < len(parts); i++ {
+		if parts[i] == "f" {
+			index = i
+			break
+		}
+	}
+	if index < 0 {
 		return "", "", false
 	}
-	index := 1
-	if parts[1] == "d" {
-		index = 2
+	start := index + 1
+	// /f/d/{id}/{name} marks a forced download.
+	if start < len(parts) && parts[start] == "d" {
+		start++
 	}
-	if len(parts) < index+2 {
+	if len(parts) < start+2 {
 		return "", "", false
 	}
-	decoded, err := url.PathUnescape(strings.Join(parts[index+1:], "/"))
+	decoded, err := url.PathUnescape(strings.Join(parts[start+1:], "/"))
 	if err != nil {
 		return "", "", false
 	}
-	return parts[index], decoded, true
+	return parts[start], decoded, true
 }
 
 func blacklistLinks(c *gin.Context, dep dependency.Dep, ids []int) (int64, error) {
@@ -978,7 +995,9 @@ func blacklistLinks(c *gin.Context, dep dependency.Dep, ids []int) (int64, error
 		if err != nil || link == nil {
 			continue
 		}
-		if err := shortlink.UpsertKeyword(c, dep, link.Slug, "black", "blacklisted from the management page"); err != nil {
+		// AddBlackKeyword keeps the note of an entry the operator already created
+		// by hand instead of overwriting it with the automatic text.
+		if err := shortlink.AddBlackKeyword(c, dep, link.Slug); err != nil {
 			dep.Logger().Debug("Failed to blacklist keyword %q: %s", link.Slug, err)
 		}
 	}
@@ -989,9 +1008,6 @@ func setAllEnabled(c *gin.Context, dep dependency.Dep, enabled bool) (int64, err
 	ids, err := shortlink.AllIDs(c, dep)
 	if err != nil {
 		return 0, err
-	}
-	if len(ids) > 5000 {
-		ids = ids[:5000]
 	}
 	return shortlink.SetEnabled(c, dep, ids, enabled)
 }
@@ -1129,10 +1145,20 @@ func AdminShortLinkSaveSettings(c *gin.Context) {
 	}
 	if s.Domain != nil {
 		domain := strings.TrimRight(strings.TrimSpace(*s.Domain), "/")
-		if domain != "" && !strings.HasPrefix(domain, "http://") && !strings.HasPrefix(domain, "https://") {
-			c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeParamErr,
-				"the short link domain must start with http:// or https://", nil)))
-			return
+		if domain != "" {
+			// Accept "s.example.com" as well: readSettings() already turns a bare
+			// host into https, so rejecting it here only made the form stricter
+			// than the stored value.
+			if !strings.HasPrefix(domain, "http://") && !strings.HasPrefix(domain, "https://") {
+				domain = "https://" + strings.TrimPrefix(domain, "//")
+			}
+			parsed, err := url.Parse(domain)
+			if err != nil || parsed.Host == "" {
+				c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeParamErr,
+					"the short link domain is not a valid URL", err)))
+				return
+			}
+			domain = strings.TrimRight(parsed.String(), "/")
 		}
 		updates[shortlink.SettingDomain] = domain
 	}

@@ -204,6 +204,9 @@ WHERE short_link_id = ? AND created_at >= ? ORDER BY created_at DESC LIMIT ?`)
 		}
 		agents = append(agents, ua)
 	}
+	if err := rows.Err(); err != nil {
+		return nil, false, fmt.Errorf("failed to read visits: %w", err)
+	}
 
 	truncated := len(agents) > maxStatRows
 	if truncated {
@@ -253,6 +256,10 @@ WHERE created_at >= ? AND short_link_id IN (`+placeholders(len(chunk))+`) GROUP 
 			}
 			counts[id] = count
 		}
+		if err := rows.Err(); err != nil {
+			rows.Close()
+			return nil, fmt.Errorf("failed to read visit count: %w", err)
+		}
 		rows.Close()
 	}
 	return counts, nil
@@ -297,6 +304,10 @@ func fileSizesFor(ctx context.Context, dep dependency.Dep, ids []int) (map[int]i
 				return nil, fmt.Errorf("failed to scan file size: %w", err)
 			}
 			sizes[id] = size
+		}
+		if err := rows.Err(); err != nil {
+			rows.Close()
+			return nil, fmt.Errorf("failed to read file size: %w", err)
 		}
 		rows.Close()
 	}

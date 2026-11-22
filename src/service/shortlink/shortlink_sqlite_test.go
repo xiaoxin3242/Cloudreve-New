@@ -766,9 +766,12 @@ func TestMatchPathAndMaskIP(t *testing.T) {
 func TestBuildWhereTruncatesKeywordByRune(t *testing.T) {
 	// A byte slice at 200 would split the third byte of a Chinese character and
 	// hand MySQL an invalid UTF-8 string, which rejects the whole query.
-	_, args := buildWhere(Filter{Keyword: strings.Repeat("测", 300)})
-	if len(args) != 4 {
-		t.Fatalf("expected four LIKE parameters, got %d", len(args))
+	where, args := buildWhere(Filter{Keyword: strings.Repeat("测", 300)})
+	if len(args) != 3 {
+		t.Fatalf("expected three LIKE parameters, got %d", len(args))
+	}
+	if !strings.Contains(where, "COALESCE(NULLIF(d.name, ''), s.file_name)") {
+		t.Fatalf("keyword search must cover the current file name: %s", where)
 	}
 	like, ok := args[0].(string)
 	if !ok {
@@ -985,6 +988,64 @@ func TestVisitTrendAggregatesByDay(t *testing.T) {
 	for _, point := range points {
 		if point.Date == yesterdayKey && point.Count != 2 {
 			t.Fatalf("expected two visits on %s, got %d", yesterdayKey, point.Count)
+		}
+	}
+}
+
+func TestAddBlackKeywordKeepsExistingNote(t *testing.T) {
+	ctx := context.Background()
+	dep := newShortLinkTestDep(t)
+	InvalidateSettings()
+	InvalidateSlugCache()
+	InvalidateKeywords()
+	defer InvalidateSettings()
+	defer InvalidateSlugCache()
+	defer InvalidateKeywords()
+
+	if err := EnsureSchema(ctx, dep, dep.Logger()); err != nil {
+		t.Fatalf("ensure schema: %v", err)
+	}
+
+	// An entry created by the operator must keep its note when the management
+	// page blacklists the same word.
+	if err := UpsertKeyword(ctx, dep, "keepme", "white", "operator note"); err != nil {
+		t.Fatalf("seed keyword: %v", err)
+	}
+	if err := AddBlackKeyword(ctx, dep, "KEEPME "); err != nil {
+		t.Fatalf("blacklist keyword: %v", err)
+	}
+	// A brand new entry gets the automatic note.
+	if err := AddBlackKeyword(ctx, dep, "brandnew"); err != nil {
+		t.Fatalf("blacklist new keyword: %v", err)
+	}
+
+	items, err := ListKeywords(ctx, dep)
+	if err != nil {
+		t.Fatalf("list keywords: %v", err)
+	}
+	seen := map[string]*Keyword{}
+	for _, item := range items {
+		seen[item.Keyword] = item
+	}
+	kept, ok := seen["keepme"]
+	if !ok || kept.Type != "black" || kept.Note != "operator note" {
+		t.Fatalf("existing keyword must become black and keep its note: %+v", kept)
+	}
+	fresh, ok := seen["brandnew"]
+	if !ok || fresh.Type != "black" || fresh.Note == "" {
+		t.Fatalf("new keyword must be blacklisted with the automatic note: %+v", fresh)
+	}
+}
+
+func TestBuildOrderHasStableTiebreaker(t *testing.T) {
+	// Two pages of the same list must not swap rows that share the sort value:
+	// every order needs the id as its last key.
+	for _, orderBy := range []string{"", "created_at", "last_access_at", "slug", "file_name", "hits"} {
+		for _, direction := range []string{"asc", "desc"} {
+			order := buildOrder(Filter{OrderBy: orderBy, OrderDirection: direction})
+			if !strings.Contains(order, "s.id ASC") && !strings.Contains(order, "s.id DESC") {
+				t.Fatalf("order %q/%q has no id tiebreaker: %s", orderBy, direction, order)
+			}
 		}
 	}
 }

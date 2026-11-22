@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"net"
 	"net/url"
 	"strings"
 	"sync"
@@ -197,8 +198,11 @@ func lookupRecord(ctx context.Context, dep dependency.Dep, slug string) (*redire
 		return nil, fmt.Errorf("database driver is unavailable")
 	}
 
+	// The lookup is case-insensitive like the duplicate check: Postgres compares
+	// strings by bytes, so a link created as "ABC" would otherwise be unreachable
+	// as "abc" while SlugTaken already refused the second spelling.
 	query := rebind(drv.Dialect(), `SELECT id, direct_link_id, enabled, invalidated, force_download, file_name
-FROM short_links WHERE slug = ? LIMIT 1`)
+FROM short_links WHERE LOWER(slug) = LOWER(?) LIMIT 1`)
 	var rows entsql.Rows
 	if err := drv.Query(ctx, query, []any{slug}, &rows); err != nil {
 		return nil, fmt.Errorf("failed to query short link: %w", err)
@@ -206,6 +210,11 @@ FROM short_links WHERE slug = ? LIMIT 1`)
 	defer rows.Close()
 
 	if !rows.Next() {
+		if err := rows.Err(); err != nil {
+			// A failed read must not be cached as "no such link": that would 404
+			// a healthy link for a whole TTL after a transient database hiccup.
+			return nil, fmt.Errorf("failed to read short link: %w", err)
+		}
 		storeRecord(slug, nil)
 		return nil, nil
 	}
@@ -376,22 +385,20 @@ func clientIP(c *gin.Context) string {
 
 // maskIP keeps the network part and hides the host part.
 func maskIP(ip string) string {
-	if ip == "" {
-		return ""
+	parsed := net.ParseIP(strings.TrimSpace(ip))
+	if parsed == nil {
+		return ip
 	}
-	if strings.Contains(ip, ".") {
-		parts := strings.Split(ip, ".")
-		if len(parts) == 4 {
-			return fmt.Sprintf("%s.%s.%s.*", parts[0], parts[1], parts[2])
-		}
+	if v4 := parsed.To4(); v4 != nil {
+		return fmt.Sprintf("%d.%d.%d.*", v4[0], v4[1], v4[2])
 	}
-	if strings.Contains(ip, ":") {
-		parts := strings.Split(ip, ":")
-		if len(parts) > 3 {
-			return strings.Join(parts[:3], ":") + "::*"
-		}
-	}
-	return ip
+	// Keep the first 48 bits of an IPv6 address, which is the usual anonymising
+	// prefix, and always print it in the same shape.
+	v6 := parsed.To16()
+	return fmt.Sprintf("%x:%x:%x::*",
+		uint16(v6[0])<<8|uint16(v6[1]),
+		uint16(v6[2])<<8|uint16(v6[3]),
+		uint16(v6[4])<<8|uint16(v6[5]))
 }
 
 func refererHost(c *gin.Context) string {

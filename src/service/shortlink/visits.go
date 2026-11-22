@@ -101,6 +101,9 @@ func PurgeVisits(ctx context.Context, dep dependency.Dep) (int64, error) {
 	if drv == nil {
 		return 0, fmt.Errorf("database driver is unavailable")
 	}
+	if !Ready() {
+		return 0, nil
+	}
 	settings := LoadSettings(ctx, dep)
 	cutoff := time.Now().Add(-time.Duration(settings.RetentionDays) * 24 * time.Hour)
 
@@ -138,6 +141,11 @@ func ListVisits(ctx context.Context, dep dependency.Dep, f VisitFilter) (*VisitR
 		}
 		page, pageSize = 1, limit
 	}
+	if !Ready() {
+		// The visit table may be missing after a failed bootstrap: an empty page
+		// is the honest answer, querying would surface as a 500 in both UIs.
+		return &VisitResult{Items: []*Visit{}, Page: page, PageSize: pageSize}, nil
+	}
 
 	cond := []string{"short_link_id = ?"}
 	args := []any{f.LinkID}
@@ -163,6 +171,10 @@ func ListVisits(ctx context.Context, dep dependency.Dep, f VisitFilter) (*VisitR
 			return nil, fmt.Errorf("failed to scan visit count: %w", err)
 		}
 	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return nil, fmt.Errorf("failed to count visits: %w", err)
+	}
 	rows.Close()
 
 	listQuery := rebind(drv.Dialect(), `SELECT id, short_link_id, slug, created_at, ip, user_agent, referer
@@ -181,6 +193,9 @@ FROM short_link_visits WHERE `+where+` ORDER BY id DESC LIMIT ? OFFSET ?`)
 		}
 		items = append(items, visit)
 	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("failed to read visits: %w", err)
+	}
 
 	return &VisitResult{Items: items, Total: total, Page: page, PageSize: pageSize}, nil
 }
@@ -190,6 +205,9 @@ func ClearVisits(ctx context.Context, dep dependency.Dep, linkID int) (int64, er
 	drv := dep.DBClient().Driver()
 	if drv == nil {
 		return 0, fmt.Errorf("database driver is unavailable")
+	}
+	if !Ready() {
+		return 0, nil
 	}
 
 	query := "DELETE FROM short_link_visits"

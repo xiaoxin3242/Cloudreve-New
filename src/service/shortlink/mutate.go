@@ -321,6 +321,9 @@ func ListKeywords(ctx context.Context, dep dependency.Dep) ([]*Keyword, error) {
 		}
 		out = append(out, item)
 	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("failed to read keywords: %w", err)
+	}
 	return out, nil
 }
 
@@ -364,6 +367,49 @@ func UpsertKeyword(ctx context.Context, dep dependency.Dep, keyword, kind, note 
 	return nil
 }
 
+// AddBlackKeyword blacklists one slug after a link was flagged from the
+// management page. An entry that already exists keeps its note and is only
+// switched to the black list: the automatic note must not overwrite what the
+// operator wrote by hand.
+func AddBlackKeyword(ctx context.Context, dep dependency.Dep, keyword string) error {
+	keyword = strings.ToLower(strings.TrimSpace(keyword))
+	if keyword == "" {
+		return fmt.Errorf("keyword cannot be empty")
+	}
+	keyword = truncateRunes(keyword, 64)
+
+	drv := dep.DBClient().Driver()
+	if drv == nil {
+		return fmt.Errorf("database driver is unavailable")
+	}
+	if !Ready() {
+		return fmt.Errorf("short link schema is not ready")
+	}
+
+	query := rebind(drv.Dialect(), `SELECT note FROM short_link_keywords WHERE keyword = ? LIMIT 1`)
+	var rows entsql.Rows
+	if err := drv.Query(ctx, query, []any{keyword}, &rows); err != nil {
+		return fmt.Errorf("failed to read keyword: %w", err)
+	}
+	exists := rows.Next()
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return fmt.Errorf("failed to read keyword: %w", err)
+	}
+	rows.Close()
+	if !exists {
+		return UpsertKeyword(ctx, dep, keyword, "black", "blacklisted from the management page")
+	}
+
+	var res sql.Result
+	update := rebind(drv.Dialect(), `UPDATE short_link_keywords SET type = 'black' WHERE keyword = ?`)
+	if err := drv.Exec(ctx, update, []any{keyword}, &res); err != nil {
+		return fmt.Errorf("failed to blacklist keyword: %w", err)
+	}
+	InvalidateKeywords()
+	return nil
+}
+
 // DeleteKeywords removes keyword entries.
 func DeleteKeywords(ctx context.Context, dep dependency.Dep, keywords []string) (int64, error) {
 	drv := dep.DBClient().Driver()
@@ -394,7 +440,7 @@ func findID(ctx context.Context, dep dependency.Dep, slug string) (int, error) {
 	if drv == nil {
 		return 0, fmt.Errorf("database driver is unavailable")
 	}
-	query := rebind(drv.Dialect(), `SELECT id FROM short_links WHERE slug = ? LIMIT 1`)
+	query := rebind(drv.Dialect(), `SELECT id FROM short_links WHERE LOWER(slug) = LOWER(?) LIMIT 1`)
 	var rows entsql.Rows
 	if err := drv.Query(ctx, query, []any{slug}, &rows); err != nil {
 		return 0, fmt.Errorf("failed to query new short link: %w", err)
@@ -434,27 +480,49 @@ func placeholders(n int) string {
 }
 
 // AllIDs returns the ids of every link that still points at a valid direct
-// link. It backs the enable-all / disable-all actions.
+// link. It backs the enable-all / disable-all actions. Keyset pagination keeps
+// one oversized IN list from being built on a site with tens of thousands of
+// links, and no link is silently ignored past a fixed row cap.
 func AllIDs(ctx context.Context, dep dependency.Dep) ([]int, error) {
 	drv := dep.DBClient().Driver()
 	if drv == nil {
 		return nil, fmt.Errorf("database driver is unavailable")
 	}
-
-	query := rebind(drv.Dialect(), `SELECT id FROM short_links WHERE invalidated = 0 ORDER BY id ASC LIMIT 5000`)
-	var rows entsql.Rows
-	if err := drv.Query(ctx, query, []any{}, &rows); err != nil {
-		return nil, fmt.Errorf("failed to list short link ids: %w", err)
+	if !Ready() {
+		return nil, nil
 	}
-	defer rows.Close()
 
-	ids := make([]int, 0, 128)
-	for rows.Next() {
-		var id int
-		if err := rows.Scan(&id); err != nil {
-			return nil, fmt.Errorf("failed to scan short link id: %w", err)
+	const (
+		batchSize = 2000
+		maxIDs    = 20000
+	)
+	ids := make([]int, 0, 256)
+	lastID := 0
+	for len(ids) < maxIDs {
+		query := rebind(drv.Dialect(), `SELECT id FROM short_links WHERE invalidated = 0 AND id > ? ORDER BY id ASC LIMIT ?`)
+		var rows entsql.Rows
+		if err := drv.Query(ctx, query, []any{lastID, batchSize}, &rows); err != nil {
+			return nil, fmt.Errorf("failed to list short link ids: %w", err)
 		}
-		ids = append(ids, id)
+		read := 0
+		for rows.Next() {
+			var id int
+			if err := rows.Scan(&id); err != nil {
+				rows.Close()
+				return nil, fmt.Errorf("failed to scan short link id: %w", err)
+			}
+			ids = append(ids, id)
+			lastID = id
+			read++
+		}
+		if err := rows.Err(); err != nil {
+			rows.Close()
+			return nil, fmt.Errorf("failed to read short link ids: %w", err)
+		}
+		rows.Close()
+		if read < batchSize {
+			break
+		}
 	}
 	return ids, nil
 }
@@ -495,31 +563,54 @@ WHERE id = ?`)
 }
 
 // DeleteInvalid removes every link whose target direct link no longer exists.
+// The cleanup runs in rounds: a site that accumulated more dead links than a
+// single SELECT cap must still be cleaned in one click.
 func DeleteInvalid(ctx context.Context, dep dependency.Dep) (int64, error) {
 	drv := dep.DBClient().Driver()
 	if drv == nil {
 		return 0, fmt.Errorf("database driver is unavailable")
 	}
-
-	query := rebind(drv.Dialect(), `SELECT id FROM short_links WHERE invalidated = 1 ORDER BY id ASC LIMIT 5000`)
-	var rows entsql.Rows
-	if err := drv.Query(ctx, query, []any{}, &rows); err != nil {
-		return 0, fmt.Errorf("failed to list invalid short links: %w", err)
-	}
-	ids := make([]int, 0, 64)
-	for rows.Next() {
-		var id int
-		if err := rows.Scan(&id); err != nil {
-			rows.Close()
-			return 0, fmt.Errorf("failed to scan invalid short link: %w", err)
-		}
-		ids = append(ids, id)
-	}
-	rows.Close()
-	if len(ids) == 0 {
+	if !Ready() {
 		return 0, nil
 	}
-	return Delete(ctx, dep, ids)
+
+	var total int64
+	for round := 0; round < 50; round++ {
+		query := rebind(drv.Dialect(), `SELECT id FROM short_links WHERE invalidated = 1 ORDER BY id ASC LIMIT 1000`)
+		var rows entsql.Rows
+		if err := drv.Query(ctx, query, []any{}, &rows); err != nil {
+			return total, fmt.Errorf("failed to list invalid short links: %w", err)
+		}
+		ids := make([]int, 0, 64)
+		for rows.Next() {
+			var id int
+			if err := rows.Scan(&id); err != nil {
+				rows.Close()
+				return total, fmt.Errorf("failed to scan invalid short link: %w", err)
+			}
+			ids = append(ids, id)
+		}
+		if err := rows.Err(); err != nil {
+			rows.Close()
+			return total, fmt.Errorf("failed to read invalid short links: %w", err)
+		}
+		rows.Close()
+		if len(ids) == 0 {
+			return total, nil
+		}
+
+		affected, err := Delete(ctx, dep, ids)
+		if err != nil {
+			return total + affected, err
+		}
+		total += affected
+		if affected == 0 {
+			// Something keeps the rows flagged but undeletable; stop instead of
+			// looping forever.
+			return total, nil
+		}
+	}
+	return total, nil
 }
 
 // ExportList collects up to limit links with the same filter as the list page.

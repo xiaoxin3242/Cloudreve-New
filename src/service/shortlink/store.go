@@ -344,8 +344,11 @@ func buildWhere(f Filter) (string, []any) {
 		// rune, which makes MySQL reject the whole LIKE parameter.
 		kw = truncateRunes(kw, 200)
 		like := "%" + kw + "%"
-		cond = append(cond, "(s.slug LIKE ? OR s.file_name LIKE ? OR d.name LIKE ? OR s.remark LIKE ?)")
-		args = append(args, like, like, like, like)
+		// COALESCE(NULLIF(...)) searches the current file name as well: the
+		// snapshot stored at creation time stays the same when a file is renamed,
+		// so searching only s.file_name would miss every renamed file.
+		cond = append(cond, "(s.slug LIKE ? OR COALESCE(NULLIF(d.name, ''), s.file_name) LIKE ? OR s.remark LIKE ?)")
+		args = append(args, like, like, like)
 	}
 	switch f.Status {
 	case "invalid":
@@ -387,23 +390,26 @@ func buildOrder(f Filter) string {
 	if strings.EqualFold(f.OrderDirection, "asc") {
 		direction = "ASC"
 	}
+	// The id tiebreaker keeps the order total: without it rows that share the
+	// sort value can swap places between two requests, which makes a page hold
+	// the same row twice while another one never shows up.
 	switch f.OrderBy {
 	case "created_at":
-		return " ORDER BY s.created_at " + direction
+		return " ORDER BY s.created_at " + direction + ", s.id " + direction
 	case "last_access_at":
-		return " ORDER BY s.last_access_at " + direction
+		return " ORDER BY s.last_access_at " + direction + ", s.id " + direction
 	case "slug":
-		return " ORDER BY s.slug " + direction
+		return " ORDER BY s.slug " + direction + ", s.id " + direction
 	case "file_name":
-		return " ORDER BY s.file_name " + direction
+		return " ORDER BY COALESCE(NULLIF(d.name, ''), s.file_name) " + direction + ", s.id " + direction
 	default:
-		return " ORDER BY s.hits " + direction + ", s.created_at " + direction
+		return " ORDER BY s.hits " + direction + ", s.created_at " + direction + ", s.id " + direction
 	}
 }
 
-// visitTrend aggregates the visits of the last seven days in Go: the date
-// functions differ between MySQL, SQLite and PostgreSQL, and the row count is
-// bounded by the retention window.
+// visitTrend aggregates the visits of the last seven days. MySQL and Postgres
+// render the day in SQL; SQLite reads the raw timestamps because its strftime()
+// cannot parse the format the driver stores.
 func visitTrend(ctx context.Context, dep dependency.Dep) ([]TrendPoint, int, error) {
 	drv := dep.DBClient().Driver()
 	if drv == nil {
