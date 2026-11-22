@@ -352,18 +352,20 @@ const MyShortLink = () => {
                     </TableCell>
                   )}
                   <TableCell align="right" onClick={(e) => e.stopPropagation()}>
-                    <Tooltip title={t("shortlink.viewStats")}>
-                      <IconButton
-                        size="small"
-                        sx={{ p: 1 }}
-                        onClick={() => {
-                          setStatsTarget(link);
-                          setStatsTab(3);
-                        }}
-                      >
-                        <DataHistogram fontSize="small" />
-                      </IconButton>
-                    </Tooltip>
+                    {!isNarrow && (
+                      <Tooltip title={t("shortlink.viewStats")}>
+                        <IconButton
+                          size="small"
+                          sx={{ p: 1 }}
+                          onClick={() => {
+                            setStatsTarget(link);
+                            setStatsTab(3);
+                          }}
+                        >
+                          <DataHistogram fontSize="small" />
+                        </IconButton>
+                      </Tooltip>
+                    )}
                     <Tooltip title={t("shortlink.edit")}>
                       <IconButton
                         size="small"

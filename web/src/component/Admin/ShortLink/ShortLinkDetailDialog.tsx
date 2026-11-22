@@ -319,7 +319,7 @@ const ShortLinkDetailDialog = ({
                 <Typography variant="body1" sx={{ fontFamily: "monospace", wordBreak: "break-all" }}>
                   {link.url}
                 </Typography>
-                <Button size="small" onClick={() => copyToClipboard(link.url)}>
+                <Button size="small" sx={{ flexShrink: 0 }} onClick={() => copyToClipboard(link.url)}>
                   {t("shortlink.copy")}
                 </Button>
               </Stack>
