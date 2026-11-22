@@ -224,25 +224,42 @@ func SetEnabled(ctx context.Context, dep dependency.Dep, ids []int, enabled bool
 	if enabled {
 		value = 1
 	}
-	args := []any{value, time.Now()}
-	for _, id := range ids {
-		args = append(args, id)
-	}
-	query := rebind(drv.Dialect(), `UPDATE short_links SET enabled = ?, updated_at = ? WHERE id IN (`+placeholders(len(ids))+`)`)
-	if enabled {
-		// An invalidated link points at a target that no longer exists: switching
-		// it on would only produce a permanent 404, so it is skipped and reported
-		// through the affected count.
-		query = rebind(drv.Dialect(), `UPDATE short_links SET enabled = ?, updated_at = ? WHERE invalidated = 0 AND id IN (`+placeholders(len(ids))+`)`)
-	}
 
-	var res sql.Result
-	if err := drv.Exec(ctx, query, args, &res); err != nil {
-		return 0, fmt.Errorf("failed to update short links: %w", err)
+	var total int64
+	for start := 0; start < len(ids); start += maxDeleteChunk {
+		end := start + maxDeleteChunk
+		if end > len(ids) {
+			end = len(ids)
+		}
+		chunk := ids[start:end]
+
+		args := make([]any, 0, len(chunk)+2)
+		args = append(args, value, time.Now())
+		for _, id := range chunk {
+			args = append(args, id)
+		}
+		query := rebind(drv.Dialect(), `UPDATE short_links SET enabled = ?, updated_at = ? WHERE id IN (`+placeholders(len(chunk))+`)`)
+		if enabled {
+			// An invalidated link points at a target that no longer exists: switching
+			// it on would only produce a permanent 404, so it is skipped and reported
+			// through the affected count.
+			query = rebind(drv.Dialect(), `UPDATE short_links SET enabled = ?, updated_at = ? WHERE invalidated = 0 AND id IN (`+placeholders(len(chunk))+`)`)
+		}
+
+		var res sql.Result
+		if err := drv.Exec(ctx, query, args, &res); err != nil {
+			return total, fmt.Errorf("failed to update short links: %w", err)
+		}
+		if n, err := res.RowsAffected(); err == nil {
+			total += n
+		}
 	}
-	InvalidateSlugCache()
-	affected, _ := res.RowsAffected()
-	return affected, nil
+	// "Enable all" can hand over thousands of ids; the statement was chunked so
+	// every driver stays below its bind-parameter limit.
+	if total > 0 {
+		InvalidateSlugCache()
+	}
+	return total, nil
 }
 
 // Delete removes links and their visit history in chunks so a bulk cleanup

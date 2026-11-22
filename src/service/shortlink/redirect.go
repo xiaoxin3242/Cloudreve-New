@@ -479,7 +479,35 @@ func pruneRateState() {
 }
 
 func clientIP(c *gin.Context) string {
-	return strings.TrimSpace(c.ClientIP())
+	ip := strings.TrimSpace(c.ClientIP())
+	if ip != "" && !isPrivateIP(ip) {
+		return ip
+	}
+	// Behind a reverse proxy without System.ProxyHeader, gin falls back to the
+	// proxy address for every visitor: the per-IP rate limit would then be shared
+	// by the whole site and every recorded IP would be the proxy. Only when the
+	// direct peer is a private/loopback address, trust the standard forwarding
+	// headers so a plain deployment still sees the real client.
+	if forwarded := strings.TrimSpace(c.GetHeader("X-Forwarded-For")); forwarded != "" {
+		first := strings.TrimSpace(strings.Split(forwarded, ",")[0])
+		if parsed := net.ParseIP(first); parsed != nil {
+			return first
+		}
+	}
+	if real := strings.TrimSpace(c.GetHeader("X-Real-IP")); real != "" {
+		if parsed := net.ParseIP(real); parsed != nil {
+			return real
+		}
+	}
+	return ip
+}
+
+func isPrivateIP(ip string) bool {
+	parsed := net.ParseIP(ip)
+	if parsed == nil {
+		return false
+	}
+	return parsed.IsLoopback() || parsed.IsPrivate() || parsed.IsUnspecified()
 }
 
 // maskIP keeps the network part and hides the host part.

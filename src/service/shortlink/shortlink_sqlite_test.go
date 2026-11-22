@@ -1243,6 +1243,64 @@ func TestLookupRecordIsCaseInsensitive(t *testing.T) {
 	}
 }
 
+func TestSetEnabledChunksLargeIDList(t *testing.T) {
+	ctx := context.Background()
+	dep := newShortLinkTestDep(t)
+	InvalidateSettings()
+	InvalidateSlugCache()
+	defer InvalidateSettings()
+	defer InvalidateSlugCache()
+
+	if err := EnsureSchema(ctx, dep, dep.Logger()); err != nil {
+		t.Fatalf("ensure schema: %v", err)
+	}
+
+	drv := dep.DBClient().Driver()
+	insert := `INSERT INTO short_links
+(created_at, updated_at, slug, direct_link_id, file_id, file_name, owner_id, created_by, remark,
+ force_download, enabled, invalidated, hits)
+VALUES (?, ?, ?, 1, 0, 'f', 0, 0, '', 0, 1, 0, 0)`
+	now := time.Now()
+	// "Enable/disable all" can hand over thousands of ids in one call; the
+	// statement must be chunked instead of building one huge IN list.
+	const total = 1200
+	ids := make([]int, 0, total)
+	for i := 0; i < total; i++ {
+		var res sql.Result
+		if err := drv.Exec(ctx, insert, []any{now, now, fmt.Sprintf("bulk%05d", i)}, &res); err != nil {
+			t.Fatalf("insert link: %v", err)
+		}
+		id, err := res.LastInsertId()
+		if err != nil {
+			t.Fatalf("last insert id: %v", err)
+		}
+		ids = append(ids, int(id))
+	}
+
+	affected, err := SetEnabled(ctx, dep, ids, false)
+	if err != nil {
+		t.Fatalf("disable all: %v", err)
+	}
+	if affected != total {
+		t.Fatalf("expected %d rows updated, got %d", total, affected)
+	}
+
+	var rows entsql.Rows
+	if err := drv.Query(ctx, `SELECT COUNT(*) FROM short_links WHERE enabled = 1`, []any{}, &rows); err != nil {
+		t.Fatalf("count enabled: %v", err)
+	}
+	defer rows.Close()
+	remaining := -1
+	if rows.Next() {
+		if err := rows.Scan(&remaining); err != nil {
+			t.Fatalf("scan enabled: %v", err)
+		}
+	}
+	if remaining != 0 {
+		t.Fatalf("every link must be disabled, %d still enabled", remaining)
+	}
+}
+
 func TestMarkInvalidIsIdempotent(t *testing.T) {
 	ctx := context.Background()
 	dep := newShortLinkTestDep(t)
