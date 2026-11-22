@@ -479,6 +479,13 @@ func TestStatsWindowsAndBreakdown(t *testing.T) {
 		t.Fatalf("list window counters were not filled: %+v", item)
 	}
 
+	// The detail dialog shows the size of the bound file, so a plain Get (no
+	// statistics window) must resolve it as well.
+	detail, err := Get(ctx, dep, item.ID, siteBase)
+	if err != nil || detail == nil || detail.FileSize != 1000 {
+		t.Fatalf("detail must carry the file size: link=%+v err=%v", detail, err)
+	}
+
 	// The export must carry the same window counters even though it pages through
 	// the list without attaching them per page.
 	exported, err := ExportList(ctx, dep, Filter{CreatedBy: 6, VisitRange: "24h"}, siteBase, 10)

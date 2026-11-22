@@ -79,13 +79,10 @@ func LinkStatsFor(ctx context.Context, dep dependency.Dep, linkID int, rawRange 
 		Since:         time.Now().Add(-window),
 		Hits:          link.Hits,
 		RetentionDays: settings.RetentionDays,
-		Devices:       []Bucket{},
-		Browsers:      []Bucket{},
-	}
-	if link.FileID > 0 {
-		if sizes, err := fileSizesFor(ctx, dep, []int{link.FileID}); err == nil {
-			stats.FileSize = sizes[link.FileID]
-		}
+		// Get already resolved the size of the bound file.
+		FileSize: link.FileSize,
+		Devices:  []Bucket{},
+		Browsers: []Bucket{},
 	}
 
 	// Only collect the trail when the module owns a ready schema: with the

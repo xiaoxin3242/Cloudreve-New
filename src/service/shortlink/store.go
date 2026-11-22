@@ -220,9 +220,28 @@ func Get(ctx context.Context, dep dependency.Dep, id int, siteBase string) (*Lin
 	defer rows.Close()
 
 	if !rows.Next() {
+		if err := rows.Err(); err != nil {
+			return nil, fmt.Errorf("failed to read short link: %w", err)
+		}
 		return nil, nil
 	}
-	return scanLink(rows, LoadSettings(ctx, dep), siteBase, dep)
+	link, err := scanLink(rows, LoadSettings(ctx, dep), siteBase, dep)
+	// Release the result set before the size query: with a single connection
+	// (SQLite) it would otherwise wait on this cursor until the context expires.
+	rows.Close()
+	if err != nil {
+		return nil, err
+	}
+	// The detail dialog shows the size of the bound file; the list only fills it
+	// when a statistics window was requested, so a plain Get has to do it here.
+	if link.FileID > 0 {
+		if sizes, sizeErr := fileSizesFor(ctx, dep, []int{link.FileID}); sizeErr == nil {
+			link.FileSize = sizes[link.FileID]
+		} else {
+			dep.Logger().Debug("Failed to read the file size of short link %d: %s", link.ID, sizeErr)
+		}
+	}
+	return link, nil
 }
 
 // Stats aggregates the numbers shown at the top of the admin page.
