@@ -732,7 +732,15 @@ const Realname = () => {
                           loading={submitting}
                           onClick={
                             pendingPaymentSession
-                              ? () => onCancelPending(current?.id)
+                              ? () => {
+                                  // Re-open the payment sheet for the existing order: the
+                                  // resume endpoint rejects an unpaid record, so "continue
+                                  // payment" must not create a second order.
+                                  if (current?.id) {
+                                    setPaymentVerificationID(current.id);
+                                    setPaymentOpen(true);
+                                  }
+                                }
                               : showIdentityForm
                                 ? () => onSubmit(sessionActive)
                                 : () => onResume()
@@ -741,7 +749,7 @@ const Realname = () => {
                           sx={{ minWidth: 168 }}
                         >
                           {pendingPaymentSession
-                            ? t("realname.cancelPending")
+                            ? t("realname.continuePayment")
                             : showIdentityForm
                               ? t("realname.start")
                               : t("realname.refreshQr")}

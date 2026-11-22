@@ -1490,6 +1490,7 @@
     "pricePayment": "在线支付",
     "continuePayment": "继续支付",
     "pendingPaymentHint": "该实名认证已生成待支付订单。如未完成支付，请取消当前记录后重新填写认证信息并提交。",
+    "paid": "已支付",
     "paymentProcessing": "支付已完成，实名认证正在准备中，请稍后刷新页面查看进度。"
   }
 }

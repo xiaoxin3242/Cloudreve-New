@@ -81,6 +81,9 @@ const RealnameNotice = () => {
     <DraggableDialog
       title={expired ? t("realname.title") : t("realname.newUserTitle")}
       showActions
+      okText={t("realname.start")}
+      showCancel
+      cancelText={t("common:cancel")}
       onAccept={() => dismiss(true)}
       dialogProps={{
         open,

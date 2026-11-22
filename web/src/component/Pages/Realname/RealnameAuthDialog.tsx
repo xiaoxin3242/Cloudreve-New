@@ -132,6 +132,13 @@ const RealnameAuthDialog = ({ open, url, onClose, onCompleted, ttlSeconds }: Rea
             {t("realname.scanHint")}
           </Typography>
           {target && <QRCodeSVG value={target} size={196} />}
+          {!target && (
+            // Without a provider URL the dialog only said "waiting", with nothing
+            // to open and nothing to scan.
+            <Alert severity="warning" sx={{ width: "100%" }}>
+              {t("realname.noUrl")}
+            </Alert>
+          )}
           {target && (
             <Button
               variant="outlined"
