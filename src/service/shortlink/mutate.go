@@ -73,6 +73,13 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 0, 0, ?)`)
 	var res sql.Result
 	if err := drv.Exec(ctx, insert, []any{now, now, slug, in.DirectLinkID, in.FileID, in.FileName,
 		in.OwnerID, in.CreatedBy, in.Remark, force, in.DomainID}, &res); err != nil {
+		if strings.Contains(strings.ToLower(err.Error()), "unique") ||
+			strings.Contains(strings.ToLower(err.Error()), "duplicate") {
+			// Two submissions racing through the SlugTaken pre-check hit the
+			// per-domain unique index here: report it like the pre-check does,
+			// which the dialogs already map to a localised "already in use".
+			return nil, fmt.Errorf("slug %q is already in use", slug)
+		}
 		return nil, fmt.Errorf("failed to create short link: %w", err)
 	}
 	InvalidateSlugCache()
