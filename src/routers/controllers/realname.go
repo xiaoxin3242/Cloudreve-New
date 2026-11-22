@@ -2,6 +2,7 @@ package controllers
 
 import (
 	"errors"
+	"strconv"
 
 	"github.com/cloudreve/Cloudreve/v4/inventory"
 	"github.com/cloudreve/Cloudreve/v4/pkg/serializer"
@@ -190,12 +191,11 @@ func AdminRealnameBatch(c *gin.Context) {
 }
 
 func atoiOrZero(s string) int {
-	v := 0
-	for _, r := range s {
-		if r < '0' || r > '9' {
-			return 0
-		}
-		v = v*10 + int(r-'0')
+	// strconv rejects a value that overflows an int; the hand-written parser used
+	// to wrap around and could turn a huge id into a random positive one.
+	v, err := strconv.Atoi(s)
+	if err != nil || v < 0 {
+		return 0
 	}
 	return v
 }
