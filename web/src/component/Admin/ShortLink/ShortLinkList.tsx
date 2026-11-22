@@ -442,6 +442,7 @@ const ShortLinkList = () => {
               value={filters.since}
               onChange={(e) => setFilters({ ...filters, since: e.target.value })}
               slotProps={{ inputLabel: { shrink: true } }}
+              sx={{ minWidth: { xs: "100%", sm: 180 } }}
             />
             <TextField
               size="small"
@@ -450,8 +451,9 @@ const ShortLinkList = () => {
               value={filters.until}
               onChange={(e) => setFilters({ ...filters, until: e.target.value })}
               slotProps={{ inputLabel: { shrink: true } }}
+              sx={{ minWidth: { xs: "100%", sm: 180 } }}
             />
-            <Stack direction="row" spacing={1}>
+            <Stack direction="row" spacing={1} sx={{ width: { xs: "100%", sm: "auto" } }}>
               <Button variant="contained" size="small" onClick={applyFilters} disabled={loading}>
                 {t("shortlink.apply")}
               </Button>

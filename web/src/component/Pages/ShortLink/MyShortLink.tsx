@@ -229,6 +229,7 @@ const MyShortLink = () => {
                 setPage(1);
                 setApplied({ keyword, status });
               }}
+              sx={{ width: { xs: "100%", sm: "auto" } }}
             >
               {t("shortlink.apply")}
             </Button>
