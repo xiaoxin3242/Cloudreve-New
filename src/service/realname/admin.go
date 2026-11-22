@@ -888,8 +888,14 @@ func AdminBatch(c *gin.Context, req *AdminBatchRequest) error {
 		// be approved nor reset.
 		if v.Status == inventory.RealnameStatusPendingPayment {
 			if req.Action == "verified" {
-				return serializer.NewError(serializer.CodeParamErr,
-					fmt.Sprintf("用户 %d 的实名认证尚未支付，不能直接标记为已认证", v.UserID), nil)
+				// Skip this record and keep going: a batch approve that hits an
+				// unpaid record must not abort the entire operation, otherwise
+				// one pending payment out of ten selections blocks every other
+				// approval.
+				failed++
+				dep.Logger().Warning(
+					"Skipped realname verification %d: pending payment cannot be marked verified", v.ID)
+				continue
 			}
 			// An unpaid application has no verification data: every other action
 			// (reset/rejected/revoked) voids it so the user can submit again. A
