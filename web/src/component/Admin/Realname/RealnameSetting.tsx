@@ -14,6 +14,7 @@ import {
   Divider,
   FormControlLabel,
   IconButton,
+  LinearProgress,
   MenuItem,
   Stack,
   Switch,
@@ -515,7 +516,7 @@ const TemplateDialog = ({
       </DialogContent>
       <DialogActions>
         <Button onClick={onClose}>{t("realname.cancel")}</Button>
-        <Button variant="contained" onClick={save} disabled={saving || !form.name}>
+        <Button variant="contained" onClick={save} disabled={saving || !form.name || !(form.methods?.length)}>
           {t("realname.save")}
         </Button>
       </DialogActions>
@@ -534,6 +535,8 @@ const TemplateTab = () => {
   // in a dialog instead of window.confirm (which is a raw browser popup on phones).
   const [deleteTarget, setDeleteTarget] = useState<RealnameTemplate | null>(null);
   const [providerNames, setProviderNames] = useState<string[]>([]);
+  const [templateLoading, setTemplateLoading] = useState(false);
+  const [templateError, setTemplateError] = useState("");
   const [templateDefaults, setTemplateDefaults] = useState<{ priceUnit: string; freeCount: number; provider: string }>({
     priceUnit: "credit",
     freeCount: 0,
@@ -541,9 +544,12 @@ const TemplateTab = () => {
   });
 
   const load = () => {
+    setTemplateLoading(true);
+    setTemplateError("");
     dispatch(listRealnameTemplates())
       .then((resp) => setTemplates(resp ?? []))
-      .catch(() => undefined);
+      .catch((e) => setTemplateError(e instanceof Error ? e.message : t("realname.loadFailed")))
+      .finally(() => setTemplateLoading(false));
   };
 
   useEffect(() => {
@@ -583,7 +589,7 @@ const TemplateTab = () => {
     setDeleteTarget(null);
     dispatch(deleteRealnameTemplate(id))
       .then(load)
-      .catch(() => undefined);
+      .catch((e) => setTemplateError(e instanceof Error ? e.message : t("realname.deleteFailed")));
   };
 
   return (
@@ -600,6 +606,12 @@ const TemplateTab = () => {
           {t("realname.newTemplate")}
         </Button>
       </Box>
+      {templateLoading && <LinearProgress />}
+      {templateError && (
+        <Alert severity="error" onClose={() => setTemplateError("")}>
+          {templateError}
+        </Alert>
+      )}
       <TableContainer component={StyledTableContainerPaper}>
         <Table size="small" stickyHeader sx={{ minWidth: 680, tableLayout: "fixed" }}>
           <TableHead>
@@ -658,6 +670,15 @@ const TemplateTab = () => {
                 </TableCell>
               </TableRow>
             ))}
+            {templates.length === 0 && !templateLoading && (
+              <TableRow>
+                <TableCell colSpan={7} align="center" sx={{ py: 4 }}>
+                  <Typography variant="body2" color="text.secondary">
+                    {t("realname.templateEmpty")}
+                  </Typography>
+                </TableCell>
+              </TableRow>
+            )}
           </TableBody>
         </Table>
       </TableContainer>
@@ -1062,6 +1083,7 @@ const RecordTab = () => {
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [recordLoading, setRecordLoading] = useState(false);
   const [pageSize, setPageSize] = useState(20);
   const [detailId, setDetailId] = useState<number>();
   // Grouped (one row per user) is the default view; the flat list stays
@@ -1070,6 +1092,7 @@ const RecordTab = () => {
   const [userDetailId, setUserDetailId] = useState<number>();
 
   const load = () => {
+    setRecordLoading(true);
     dispatch(
       listRealnameVerifications({
         page,
@@ -1086,7 +1109,8 @@ const RecordTab = () => {
         setTotal(resp?.total ?? 0);
         setSelected([]);
       })
-      .catch(() => undefined);
+      .catch((e) => setError(e instanceof Error ? e.message : t("realname.loadFailed")))
+      .finally(() => setRecordLoading(false));
   };
 
   useEffect(load, [dispatch, page, pageSize, applied, grouped]);
@@ -1228,6 +1252,13 @@ const RecordTab = () => {
         </Button>
       </Stack>
 
+      {recordLoading && <LinearProgress />}
+      {error && (
+        <Alert severity="error" onClose={() => setError("")}>
+          {error}
+        </Alert>
+      )}
+
       <TableContainer component={StyledTableContainerPaper}>
         {/* minWidth + fixed 布局：窄屏下横向滚动，长邮箱/模板名不再撑高行高或溢出重叠 */}
         <Table size="small" stickyHeader sx={{ minWidth: 1080, tableLayout: "fixed" }}>
@@ -1342,6 +1373,15 @@ const RecordTab = () => {
                 </TableCell>
               </TableRow>
             ))}
+            {items.length === 0 && !recordLoading && (
+              <TableRow>
+                <TableCell colSpan={8} align="center" sx={{ py: 4 }}>
+                  <Typography variant="body2" color="text.secondary">
+                    {t("realname.recordEmpty")}
+                  </Typography>
+                </TableCell>
+              </TableRow>
+            )}
           </TableBody>
         </Table>
       </TableContainer>

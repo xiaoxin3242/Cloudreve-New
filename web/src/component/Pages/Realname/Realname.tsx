@@ -237,8 +237,16 @@ const Realname = () => {
 
   const onSubmit = async (forceNew = false) => {
     setError("");
-    if (!name.trim() || !idcard.trim()) {
+    if (!name.trim()) {
       setError(t("realname.nameRequired"));
+      return;
+    }
+    if (!idcard.trim()) {
+      setError(t("realname.idcardRequired"));
+      return;
+    }
+    if (!/^\d{17}[\dXx]$/.test(idcard.trim())) {
+      setError(t("realname.idcardInvalid"));
       return;
     }
     setSubmitting(true);
