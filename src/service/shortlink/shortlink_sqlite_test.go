@@ -3,6 +3,7 @@ package shortlink
 import (
 	"context"
 	"database/sql"
+	"fmt"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -774,11 +775,11 @@ func TestBuildWhereTruncatesKeywordByRune(t *testing.T) {
 	// A byte slice at 200 would split the third byte of a Chinese character and
 	// hand MySQL an invalid UTF-8 string, which rejects the whole query.
 	where, args := buildWhere(Filter{Keyword: strings.Repeat("测", 300)})
-	if len(args) != 3 {
-		t.Fatalf("expected three LIKE parameters, got %d", len(args))
+	if len(args) != 4 {
+		t.Fatalf("expected four LIKE parameters, got %d", len(args))
 	}
-	if !strings.Contains(where, "COALESCE(NULLIF(d.name, ''), s.file_name)") {
-		t.Fatalf("keyword search must cover the current file name: %s", where)
+	if !strings.Contains(where, "s.file_name LIKE") || !strings.Contains(where, "COALESCE(d.name, '')") {
+		t.Fatalf("keyword search must cover the stored and the live file name: %s", where)
 	}
 	like, ok := args[0].(string)
 	if !ok {
@@ -1108,5 +1109,150 @@ func TestPurgeVisitsRemovesBacklogInRounds(t *testing.T) {
 	}
 	if res.Total != 1 {
 		t.Fatalf("only the fresh visit must survive, got %d", res.Total)
+	}
+}
+
+func TestListKeywordMatchesStoredAndLiveFileName(t *testing.T) {
+	ctx := context.Background()
+	dep := newShortLinkTestDep(t)
+	InvalidateSettings()
+	InvalidateSlugCache()
+	defer InvalidateSettings()
+	defer InvalidateSlugCache()
+
+	if err := EnsureSchema(ctx, dep, dep.Logger()); err != nil {
+		t.Fatalf("ensure schema: %v", err)
+	}
+
+	drv := dep.DBClient().Driver()
+	var res sql.Result
+	for _, stmt := range []string{
+		`INSERT INTO files (id, size) VALUES (9, 42)`,
+		`INSERT INTO direct_links (id, name, file_id) VALUES (90, 'renamed-live.mp4', 9)`,
+	} {
+		if err := drv.Exec(ctx, stmt, []any{}, &res); err != nil {
+			t.Fatalf("seed join table: %v", err)
+		}
+	}
+
+	settings := Settings{Enabled: true, AllowCustom: true, Length: 8}
+	if _, err := Create(ctx, dep, CreateInput{
+		Slug: "renamedlink", DirectLinkID: 90, FileID: 9, FileName: "old-name.mp4", OwnerID: 1, CreatedBy: 1,
+	}, settings, "https://example.com"); err != nil {
+		t.Fatalf("create: %v", err)
+	}
+
+	// Both the name stored at creation time and the current name of the direct
+	// link must be searchable.
+	for _, keyword := range []string{"renamed-live", "old-name"} {
+		found, err := List(ctx, dep, Filter{Keyword: keyword}, "https://example.com")
+		if err != nil {
+			t.Fatalf("list by %q: %v", keyword, err)
+		}
+		if found.Total != 1 {
+			t.Fatalf("keyword %q must find the link, got %d", keyword, found.Total)
+		}
+	}
+
+	missing, err := List(ctx, dep, Filter{Keyword: "nothing-here"}, "https://example.com")
+	if err != nil {
+		t.Fatalf("list by a missing keyword: %v", err)
+	}
+	if missing.Total != 0 {
+		t.Fatalf("an unrelated keyword must match nothing, got %d", missing.Total)
+	}
+}
+
+func TestDeleteInvalidRemovesEveryRound(t *testing.T) {
+	ctx := context.Background()
+	dep := newShortLinkTestDep(t)
+	InvalidateSettings()
+	InvalidateSlugCache()
+	defer InvalidateSettings()
+	defer InvalidateSlugCache()
+
+	if err := EnsureSchema(ctx, dep, dep.Logger()); err != nil {
+		t.Fatalf("ensure schema: %v", err)
+	}
+
+	drv := dep.DBClient().Driver()
+	insert := `INSERT INTO short_links
+(created_at, updated_at, slug, direct_link_id, file_id, file_name, owner_id, created_by, remark,
+ force_download, enabled, invalidated, hits)
+VALUES (?, ?, ?, 1, 0, 'dead', 0, 0, '', 0, 0, 1, 0)`
+	now := time.Now()
+	// More rows than one SELECT round holds, so the cleanup must keep looping.
+	const total = 1200
+	for i := 0; i < total; i++ {
+		var res sql.Result
+		if err := drv.Exec(ctx, insert, []any{now, now, fmt.Sprintf("dead%05d", i)}, &res); err != nil {
+			t.Fatalf("insert invalid link: %v", err)
+		}
+	}
+
+	removed, err := DeleteInvalid(ctx, dep)
+	if err != nil {
+		t.Fatalf("delete invalid: %v", err)
+	}
+	if removed != total {
+		t.Fatalf("expected %d rows removed, got %d", total, removed)
+	}
+
+	var rows entsql.Rows
+	if err := drv.Query(ctx, `SELECT COUNT(*) FROM short_links WHERE invalidated = 1`, []any{}, &rows); err != nil {
+		t.Fatalf("count remaining: %v", err)
+	}
+	defer rows.Close()
+	remaining := -1
+	if rows.Next() {
+		if err := rows.Scan(&remaining); err != nil {
+			t.Fatalf("scan remaining: %v", err)
+		}
+	}
+	if remaining != 0 {
+		t.Fatalf("every invalid link must be gone, got %d", remaining)
+	}
+}
+
+func TestLookupRecordIsCaseInsensitive(t *testing.T) {
+	ctx := context.Background()
+	dep := newShortLinkTestDep(t)
+	InvalidateSettings()
+	InvalidateSlugCache()
+	defer InvalidateSettings()
+	defer InvalidateSlugCache()
+
+	if err := EnsureSchema(ctx, dep, dep.Logger()); err != nil {
+		t.Fatalf("ensure schema: %v", err)
+	}
+
+	settings := Settings{Enabled: true, AllowCustom: true, Length: 8}
+	link, err := Create(ctx, dep, CreateInput{
+		Slug: "MiXeDcAsE", DirectLinkID: 3, FileID: 3, FileName: "f", OwnerID: 1, CreatedBy: 1,
+	}, settings, "https://example.com")
+	if err != nil {
+		t.Fatalf("create: %v", err)
+	}
+
+	rec, err := lookupRecord(ctx, dep, strings.ToLower(link.Slug))
+	if err != nil {
+		t.Fatalf("lookup: %v", err)
+	}
+	if rec == nil || rec.ID != link.ID {
+		t.Fatalf("a lower case request must resolve the stored slug: %+v", rec)
+	}
+}
+
+func TestMaskIPIPv6(t *testing.T) {
+	cases := map[string]string{
+		"2001:db8:1234:5678::1": "2001:db8:1234::*",
+		"::ffff:1.2.3.4":        "1.2.3.*",
+		"203.0.113.9":           "203.0.113.*",
+		"not-an-ip":             "not-an-ip",
+	}
+	for input, want := range cases {
+		if got := maskIP(input); got != want {
+			t.Fatalf("maskIP(%q) = %q, want %q", input, got, want)
+		}
 	}
 }

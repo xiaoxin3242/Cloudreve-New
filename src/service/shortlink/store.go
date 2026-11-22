@@ -367,11 +367,11 @@ func buildWhere(f Filter) (string, []any) {
 		// rune, which makes MySQL reject the whole LIKE parameter.
 		kw = truncateRunes(kw, 200)
 		like := "%" + kw + "%"
-		// COALESCE(NULLIF(...)) searches the current file name as well: the
-		// snapshot stored at creation time stays the same when a file is renamed,
-		// so searching only s.file_name would miss every renamed file.
-		cond = append(cond, "(s.slug LIKE ? OR COALESCE(NULLIF(d.name, ''), s.file_name) LIKE ? OR s.remark LIKE ?)")
-		args = append(args, like, like, like)
+		// Both names are searched: the snapshot taken at creation time and the
+		// name the direct link carries now. A file renamed after the link was
+		// created is found by either spelling.
+		cond = append(cond, "(s.slug LIKE ? OR s.file_name LIKE ? OR COALESCE(d.name, '') LIKE ? OR s.remark LIKE ?)")
+		args = append(args, like, like, like, like)
 	}
 	switch f.Status {
 	case "invalid":
