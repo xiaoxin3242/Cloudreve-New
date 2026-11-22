@@ -644,7 +644,9 @@ const ShortLinkList = () => {
                   </TableCell>
                   <TableCell>
                     <Typography variant="body2">
-                      {applied.visitRange ? (link.visits_window ?? 0) : link.hits}
+                      {t("shortlink.visitsUnit", {
+                        count: applied.visitRange ? (link.visits_window ?? 0) : link.hits,
+                      })}
                     </Typography>
                   </TableCell>
                   {!isNarrow && (

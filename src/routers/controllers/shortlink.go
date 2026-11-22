@@ -676,9 +676,13 @@ func AdminShortLinkUpdate(c *gin.Context) {
 			return
 		}
 		fileID, ownerID := directLinkMeta(c, dep, directLinkID)
-		// An admin picking a new target restores a dead link, same as the user
-		// dialog does.
-		if err := shortlink.ReplaceTarget(c, dep, id, directLinkID, fileID, ownerID, fileName, true); err != nil {
+		// Only a link whose previous target disappeared is switched back on; a
+		// link the admin disabled on purpose must stay off after the change.
+		wasInvalidated := false
+		if existing, _ := shortlink.Get(c, dep, id, ""); existing != nil && existing.Invalidated {
+			wasInvalidated = true
+		}
+		if err := shortlink.ReplaceTarget(c, dep, id, directLinkID, fileID, ownerID, fileName, wasInvalidated); err != nil {
 			c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeDBError, err.Error(), err)))
 			return
 		}
