@@ -111,7 +111,9 @@ func TryServe(c *gin.Context, dep dependency.Dep) bool {
 		// timeout or a transient database error would otherwise permanently
 		// switch off a perfectly valid link.
 		if ent.IsNotFound(err) {
-			markInvalid(dep, rec.ID)
+			if !rec.Invalidated {
+				markInvalid(dep, rec.ID)
+			}
 			notFound(c, dep)
 		} else {
 			serverError(c, dep)
@@ -122,7 +124,9 @@ func TryServe(c *gin.Context, dep dependency.Dep) bool {
 		// The direct link survived but its file is gone (moved to the trash or
 		// deleted on the storage side). Answering 500 forever would hide the
 		// failure: mark the link invalid so the management page offers a repair.
-		markInvalid(dep, rec.ID)
+		if !rec.Invalidated {
+			markInvalid(dep, rec.ID)
+		}
 		notFound(c, dep)
 		return true
 	}
@@ -259,11 +263,17 @@ func markInvalid(dep dependency.Dep, id int) {
 		return
 	}
 	var res sql.Result
-	query := rebind(drv.Dialect(), `UPDATE short_links SET invalidated = 1, enabled = 0, updated_at = ? WHERE id = ?`)
+	// Only the first visit changes the row. A dead link can be hit by scanners
+	// hundreds of times, and rewriting it (and dropping the whole slug cache)
+	// on every hit would degrade the healthy links.
+	query := rebind(drv.Dialect(), `UPDATE short_links SET invalidated = 1, enabled = 0, updated_at = ? WHERE id = ? AND invalidated = 0`)
 	if err := drv.Exec(context.Background(), query, []any{time.Now(), id}, &res); err != nil {
 		dep.Logger().Debug("Failed to mark short link %d as invalid: %s", id, err)
+		return
 	}
-	InvalidateSlugCache()
+	if n, err := res.RowsAffected(); err == nil && n > 0 {
+		InvalidateSlugCache()
+	}
 }
 
 // restoreInvalid clears the "target removed" flag after the target file came
@@ -278,8 +288,11 @@ func restoreInvalid(dep dependency.Dep, id int) {
 	query := rebind(drv.Dialect(), `UPDATE short_links SET invalidated = 0, enabled = 1, updated_at = ? WHERE id = ? AND invalidated = 1`)
 	if err := drv.Exec(context.Background(), query, []any{time.Now(), id}, &res); err != nil {
 		dep.Logger().Debug("Failed to restore short link %d: %s", id, err)
+		return
 	}
-	InvalidateSlugCache()
+	if n, err := res.RowsAffected(); err == nil && n > 0 {
+		InvalidateSlugCache()
+	}
 }
 
 // notFound answers with a small self-contained page. A bare "short link not

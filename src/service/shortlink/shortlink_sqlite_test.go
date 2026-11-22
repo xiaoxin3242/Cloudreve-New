@@ -1243,6 +1243,45 @@ func TestLookupRecordIsCaseInsensitive(t *testing.T) {
 	}
 }
 
+func TestMarkInvalidIsIdempotent(t *testing.T) {
+	ctx := context.Background()
+	dep := newShortLinkTestDep(t)
+	InvalidateSettings()
+	InvalidateSlugCache()
+	defer InvalidateSettings()
+	defer InvalidateSlugCache()
+
+	if err := EnsureSchema(ctx, dep, dep.Logger()); err != nil {
+		t.Fatalf("ensure schema: %v", err)
+	}
+
+	settings := Settings{Enabled: true, AllowCustom: true, Length: 8}
+	link, err := Create(ctx, dep, CreateInput{
+		Slug: "invalidtwice", DirectLinkID: 7, FileID: 7, FileName: "f", OwnerID: 1, CreatedBy: 1,
+	}, settings, "https://example.com")
+	if err != nil {
+		t.Fatalf("create: %v", err)
+	}
+
+	markInvalid(dep, link.ID)
+	first, err := Get(ctx, dep, link.ID, "")
+	if err != nil || first == nil || !first.Invalidated || first.Enabled {
+		t.Fatalf("link must be invalidated once: link=%+v err=%v", first, err)
+	}
+
+	// Scanners keep hitting dead links; a repeated visit must not rewrite the row
+	// (which would also drop the whole slug cache every time).
+	time.Sleep(20 * time.Millisecond)
+	markInvalid(dep, link.ID)
+	second, err := Get(ctx, dep, link.ID, "")
+	if err != nil || second == nil {
+		t.Fatalf("reload: link=%+v err=%v", second, err)
+	}
+	if !second.UpdatedAt.Equal(first.UpdatedAt) {
+		t.Fatalf("a repeated invalidation must not touch the row: %s -> %s", first.UpdatedAt, second.UpdatedAt)
+	}
+}
+
 func TestRestoreInvalidReEnablesOnlyInvalidLinks(t *testing.T) {
 	ctx := context.Background()
 	dep := newShortLinkTestDep(t)
