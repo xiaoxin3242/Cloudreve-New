@@ -31,40 +31,23 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   deleteFileShortLink,
-  getShortLinkPolicy,
   listMyShortLinks,
   ShortLink,
-  ShortLinkPolicy,
   updateFileShortLink,
 } from "../../../api/shortlink.ts";
 import { useAppDispatch } from "../../../redux/hooks.ts";
 import { copyToClipboard } from "../../../util";
-import { FileType } from "../../../api/explorer.ts";
-import FileIcon from "../../FileManager/Explorer/FileIcon";
 import { selectPath } from "../../../redux/thunks/dialog.ts";
-import { buildSlugRegex, clampRemark, formatSymbols } from "../../../util/shortlink.ts";
 import TablePagination from "../../Admin/Common/TablePagination";
 import { StyledTableContainerPaper } from "../../Common/StyledComponents";
 import PageContainer from "../PageContainer";
 import ShortLinkStatsPanel from "../../ShortLink/ShortLinkStatsPanel";
-import { ShortLinkUrlField } from "../../ShortLink/ShortLinkUrlField";
 import ShortLinkDetailDialog from "../../Admin/ShortLink/ShortLinkDetailDialog";
 import TimeBadge from "../../Common/TimeBadge";
-import { PathSelectorForm } from "../../Common/Form/PathSelectorForm.tsx";
 import CopyOutlined from "../../Icons/CopyOutlined";
 import DataHistogram from "../../Icons/DataHistogram";
 import Delete from "../../Icons/Delete";
 import Edit from "../../Icons/Edit";
-
-interface EditState {
-  link: ShortLink;
-  slug: string;
-  remark: string;
-  enabled: boolean;
-  forceDownload: boolean;
-  targetPath: string;
-  targetPicked: boolean;
-}
 
 const MyShortLink = () => {
   const dispatch = useAppDispatch();
@@ -82,22 +65,13 @@ const MyShortLink = () => {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
-  const [editing, setEditing] = useState<EditState | null>(null);
-  const [saving, setSaving] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<ShortLink | null>(null);
   const [busy, setBusy] = useState(false);
-  const [policy, setPolicy] = useState<ShortLinkPolicy | null>(null);
   const [visitRange, setVisitRange] = useState("7d");
   const [statsTarget, setStatsTarget] = useState<ShortLink | null>(null);
   const [statsTab, setStatsTab] = useState(0);
   const [collectVisits, setCollectVisits] = useState(true);
   const loadSeq = useRef(0);
-
-  useEffect(() => {
-    dispatch(getShortLinkPolicy())
-      .then((res) => setPolicy(res ?? null))
-      .catch(() => undefined);
-  }, [dispatch]);
 
   const load = useCallback(() => {
     // Changing the window fires a new request while the previous one may still
@@ -139,56 +113,6 @@ const MyShortLink = () => {
 
   useEffect(load, [load]);
 
-  const openEdit = (link: ShortLink) => {
-    setEditing({
-      link,
-      slug: link.slug,
-      remark: link.remark ?? "",
-      enabled: link.invalidated ? true : link.enabled,
-      forceDownload: link.force_download,
-      targetPath: "",
-      targetPicked: false,
-    });
-    setError("");
-    setNotice("");
-  };
-
-  const saveEdit = () => {
-    if (!editing) return;
-    setSaving(true);
-    setError("");
-    dispatch(
-      updateFileShortLink(editing.link.id, {
-        slug:
-          policy?.allow_custom === false
-            ? undefined
-            : editing.slug.trim() !== editing.link.slug
-              ? editing.slug.trim()
-              : undefined,
-        // A dead link is restored (and on by default) once a new target is picked; after
-        // that the switch is an explicit choice and must be honoured, including "off".
-        enabled: editing.link.invalidated
-          ? editing.enabled
-          : editing.enabled === editing.link.enabled
-            ? undefined
-            : editing.enabled,
-        force_download: editing.forceDownload !== editing.link.force_download ? editing.forceDownload : undefined,
-        remark: editing.remark.trim() !== (editing.link.remark ?? "") ? editing.remark.trim() : undefined,
-        uri: editing.targetPicked ? editing.targetPath : undefined,
-      }),
-    )
-      .then(() => {
-        setNotice(t("shortlink.saved"));
-        setEditing(null);
-        load();
-      })
-      .catch((e) => {
-        const message = e instanceof Error ? e.message : "";
-        setError(message.includes("already in use") ? t("shortlink.slugTaken") : message || t("shortlink.actionFailed"));
-      })
-      .finally(() => setSaving(false));
-  };
-
   const toggleEnabled = (link: ShortLink) => {
     setBusy(true);
     dispatch(updateFileShortLink(link.id, { enabled: !link.enabled }))
@@ -213,25 +137,9 @@ const MyShortLink = () => {
       .finally(() => setBusy(false));
   };
 
-  const allowedSymbols = policy?.symbols ?? "-_.";
-  const slugRegex = useMemo(() => buildSlugRegex(allowedSymbols), [allowedSymbols]);
-  const slugHint = useMemo(() => {
-    const min = policy?.min_length ?? 4;
-    const max = policy?.max_length ?? 32;
-    const symbols = formatSymbols(allowedSymbols);
-    return symbols ? t("shortlink.slugHintDynamic", { min, max, symbols }) : t("shortlink.slugHintPlain", { min, max });
-  }, [allowedSymbols, policy, t]);
   const rangeLabel = t(
     visitRange === "24h" ? "shortlink.range24h" : visitRange === "31d" ? "shortlink.range31d" : "shortlink.range7d",
   );
-  const slugEditable = policy?.allow_custom !== false;
-  const slugValid = slugRegex.test(editing?.slug.trim() ?? "");
-  // A slug that was valid when it was created must not block editing the other
-  // fields (note, download mode, target) after the admin tightened the rules.
-  // The server only validates the slug when it actually changes, so the check
-  // has to look at the edited value, not at the stored one.
-  const slugChanged = !!editing && editing.slug.trim() !== editing.link.slug;
-  const slugBlocksSave = slugEditable && slugChanged && !slugValid;
 
   return (
     <PageContainer>
@@ -508,88 +416,6 @@ const MyShortLink = () => {
             />
           </Box>
         )}
-
-        <Dialog open={Boolean(editing)} onClose={() => setEditing(null)} maxWidth="sm" fullWidth>
-          <DialogTitle>{t("shortlink.editTitle", { slug: editing?.link.slug ?? "" })}</DialogTitle>
-          <DialogContent>
-            <Stack spacing={2} sx={{ pt: 1 }}>
-              {editing?.link.invalidated && <Alert severity="warning">{t("shortlink.invalidHint")}</Alert>}
-              <ShortLinkUrlField
-                url={editing?.link.url ?? ""}
-                slug={editing?.slug ?? ""}
-                onChange={(value) => editing && setEditing({ ...editing, slug: value })}
-                label={t("shortlink.slug")}
-                disabled={policy?.allow_custom === false}
-                error={slugEditable && !slugValid}
-                helperText={
-                  policy?.allow_custom === false
-                    ? t("shortlink.customDisabled")
-                    : slugValid
-                      ? slugHint
-                      : t("shortlink.slugInvalid")
-                }
-              />
-              <TextField
-                size="small"
-                label={t("shortlink.remark")}
-                value={editing?.remark ?? ""}
-                onChange={(e) =>
-                  editing && setEditing({ ...editing, remark: clampRemark(e.target.value, policy?.remark_max ?? 15) })
-                }
-                helperText={t("shortlink.remarkHint", { max: policy?.remark_max ?? 15 })}
-              />
-              <FormControlLabel
-                control={
-                  <Switch
-                    checked={editing?.enabled ?? false}
-                    disabled={editing?.link.invalidated}
-                    onChange={(e) => editing && setEditing({ ...editing, enabled: e.target.checked })}
-                  />
-                }
-                label={t("shortlink.enabledLabel")}
-              />
-              <FormControlLabel
-                control={
-                  <Switch
-                    checked={editing?.forceDownload ?? false}
-                    onChange={(e) => editing && setEditing({ ...editing, forceDownload: e.target.checked })}
-                  />
-                }
-                label={t("shortlink.forceDownload")}
-              />
-
-              <Box>
-                <Typography variant="subtitle2" sx={{ mb: 1 }}>
-                  {t("shortlink.replaceTarget")}
-                </Typography>
-                <Typography variant="caption" color="text.secondary" sx={{ display: "block", mb: 1 }}>
-                  {t("shortlink.replaceTargetHint")}
-                </Typography>
-                <PathSelectorForm
-                  variant="shortlinkTarget"
-                  allowFile
-                  path={editing?.targetPath ?? ""}
-                  label={t("shortlink.pickFile")}
-                  placeholderIcon={
-                    <FileIcon
-                      file={{ type: FileType.file, name: "" }}
-                      iconProps={{ fontSize: "small" }}
-                      sx={{ ml: 0.5, flexShrink: 0 }}
-                    />
-                  }
-                  textFieldProps={{ placeholder: t("shortlink.pickFile") }}
-                  onChange={(path) => editing && setEditing({ ...editing, targetPath: path, targetPicked: true })}
-                />
-              </Box>
-            </Stack>
-          </DialogContent>
-          <DialogActions>
-            <Button onClick={() => setEditing(null)}>{t("shortlink.cancel")}</Button>
-            <Button variant="contained" disabled={saving || slugBlocksSave} onClick={saveEdit}>
-              {t("shortlink.save")}
-            </Button>
-          </DialogActions>
-        </Dialog>
 
         {statsTarget && (
           <ShortLinkDetailDialog
