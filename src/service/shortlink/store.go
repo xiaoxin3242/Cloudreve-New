@@ -388,11 +388,15 @@ func buildWhere(f Filter) (string, []any) {
 		// Cut by characters: a byte slice may end in the middle of a multi-byte
 		// rune, which makes MySQL reject the whole LIKE parameter.
 		kw = truncateRunes(kw, 200)
-		like := "%" + kw + "%"
+		// LIKE wildcards must match literally: a "100%" query would otherwise
+		// match every row. The pipe character is the escape char because, unlike
+		// a backslash, it survives every dialect's string literal rules.
+		esc := strings.NewReplacer("|", "||", "%", "|%", "_", "|_").Replace(kw)
+		like := "%" + esc + "%"
 		// Both names are searched: the snapshot taken at creation time and the
 		// name the direct link carries now. A file renamed after the link was
 		// created is found by either spelling.
-		cond = append(cond, "(s.slug LIKE ? OR s.file_name LIKE ? OR COALESCE(d.name, '') LIKE ? OR s.remark LIKE ?)")
+		cond = append(cond, "(s.slug LIKE ? ESCAPE '|' OR s.file_name LIKE ? ESCAPE '|' OR COALESCE(d.name, '') LIKE ? ESCAPE '|' OR s.remark LIKE ? ESCAPE '|')")
 		args = append(args, like, like, like, like)
 	}
 	switch f.Status {
