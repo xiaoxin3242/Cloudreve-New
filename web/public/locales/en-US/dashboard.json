@@ -119,6 +119,7 @@
     "pickFile": "Select file",
     "replaceTarget": "Replace the target file",
     "replaceTargetHint": "Picking a file saves it immediately and points the short link at it; leave it empty to keep the current file.",
+    "boundFile": "Linked file",
     "remark": "Note",
     "remarkHint": "Up to {{max}} characters; leave empty for no note",
     "symbols": "Allowed symbols",

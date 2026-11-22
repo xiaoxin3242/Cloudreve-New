@@ -119,6 +119,7 @@
     "pickFile": "选择文件",
     "replaceTarget": "替换跳转文件",
     "replaceTargetHint": "选择新文件后会立即保存，短链将指向它；不选则保持当前文件。",
+    "boundFile": "绑定文件",
     "remark": "备注",
     "remarkHint": "最多 {{max}} 个字符，可留空",
     "symbols": "允许的符号",

@@ -2,12 +2,14 @@ import {
   Alert,
   Box,
   Button,
+  ButtonBase,
   Checkbox,
   Dialog,
   DialogActions,
   DialogContent,
   DialogTitle,
   FormControlLabel,
+  Paper,
   Stack,
   Switch,
   Tab,
@@ -39,7 +41,7 @@ import {
   updateFileShortLink,
 } from "../../../api/shortlink.ts";
 import { useAppDispatch } from "../../../redux/hooks.ts";
-import { copyToClipboard } from "../../../util";
+import { copyToClipboard, sizeToString } from "../../../util";
 import { buildSlugRegex, clampRemark, formatSymbols } from "../../../util/shortlink.ts";
 import TimeBadge from "../../Common/TimeBadge";
 import ShortLinkStatsPanel from "../../ShortLink/ShortLinkStatsPanel";
@@ -48,6 +50,7 @@ import { FileType } from "../../../api/explorer.ts";
 import FileIcon from "../../FileManager/Explorer/FileIcon";
 import { PathSelectorForm } from "../../Common/Form/PathSelectorForm.tsx";
 import DraggableDialog from "../../Dialogs/DraggableDialog";
+import Edit from "../../Icons/Edit";
 
 interface ShortLinkDetailDialogProps {
   link: ShortLink;
@@ -327,9 +330,30 @@ const ShortLinkDetailDialog = ({
               </Typography>
 
               <Stack spacing={0.75} sx={{ mt: 2 }}>
-                <Typography variant="body2">
-                  <strong>{t("shortlink.colFile")}:</strong> {link.file_name_live || link.file_name || "-"}
-                </Typography>
+                <Paper variant="outlined">
+                  <ButtonBase
+                    sx={{ width: "100%", textAlign: "left", p: 1.5, borderRadius: 1 }}
+                    onClick={() => setTab(2)}
+                  >
+                    <Stack direction="row" alignItems="center" spacing={1.5} sx={{ width: "100%" }}>
+                      <FileIcon
+                        file={{ type: FileType.file, name: link.file_name_live || link.file_name || "" }}
+                        iconProps={{ fontSize: "medium" }}
+                        sx={{ flexShrink: 0 }}
+                      />
+                      <Box sx={{ minWidth: 0, flex: 1 }}>
+                        <Typography variant="body2" noWrap>
+                          {link.file_name_live || link.file_name || "-"}
+                        </Typography>
+                        <Typography variant="caption" color="text.secondary" noWrap sx={{ display: "block" }}>
+                          {t("shortlink.boundFile")}
+                          {link.file_size ? ` · ${sizeToString(link.file_size)}` : ""}
+                        </Typography>
+                      </Box>
+                      <Edit fontSize="small" sx={{ color: "text.secondary", flexShrink: 0 }} />
+                    </Stack>
+                  </ButtonBase>
+                </Paper>
                 <Typography variant="body2">
                   <strong>{t("shortlink.colOwner")}:</strong>{" "}
                   {link.owner_nick || link.owner_email || `#${link.owner_id}`}
@@ -598,7 +622,12 @@ const ShortLinkDetailDialog = ({
 
         {tab === 3 && (
           <Box>
-            <ShortLinkStatsPanel linkId={link.id} admin={isAdmin} ns="dashboard" initialRange={visitRange || "7d"} />
+            <ShortLinkStatsPanel
+            linkId={link.id}
+            admin={isAdmin}
+            ns={isAdmin ? "dashboard" : "application"}
+            initialRange={visitRange || "7d"}
+          />
           </Box>
         )}
       </DialogContent>

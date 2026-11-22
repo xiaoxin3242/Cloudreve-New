@@ -372,7 +372,14 @@ const MyShortLink = () => {
                         )}
                       </Box>
                       <Tooltip title={t("shortlink.copy")}>
-                        <Button size="small" sx={{ minWidth: 0, px: 0.5 }} onClick={() => copyToClipboard(link.url)}>
+                        <Button
+                          size="small"
+                          sx={{ minWidth: 0, px: 0.5 }}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            copyToClipboard(link.url);
+                          }}
+                        >
                           <CopyOutlined fontSize="small" />
                         </Button>
                       </Tooltip>
@@ -397,7 +404,7 @@ const MyShortLink = () => {
                       )}
                     </TableCell>
                   )}
-                  <TableCell>
+                  <TableCell onClick={(e) => e.stopPropagation()}>
                     <Stack direction="row" alignItems="center" spacing={0.5}>
                       <Switch
                         size="small"
@@ -405,7 +412,11 @@ const MyShortLink = () => {
                         disabled={link.invalidated || busy}
                         onChange={() => toggleEnabled(link)}
                       />
-                      <Typography variant="caption" color={link.invalidated ? "error.main" : "text.secondary"}>
+                      <Typography
+                        variant="caption"
+                        color={link.invalidated ? "error.main" : "text.secondary"}
+                        sx={{ whiteSpace: "nowrap" }}
+                      >
                         {link.invalidated
                           ? t("shortlink.statusInvalid")
                           : link.enabled
@@ -429,7 +440,7 @@ const MyShortLink = () => {
                       <TimeBadge datetime={link.created_at} variant="inherit" timeAgoThreshold={0} />
                     </TableCell>
                   )}
-                  <TableCell align="right">
+                  <TableCell align="right" onClick={(e) => e.stopPropagation()}>
                     <Tooltip title={t("shortlink.viewStats")}>
                       <IconButton
                         size="small"
