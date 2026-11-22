@@ -32,14 +32,13 @@ export default defineConfig({
       workbox: {
         globIgnores: ["**/*leaflet*", "**/*mapbox*", "**/*Leaflet*", "**/*Mapbox*"],
         maximumFileSizeToCacheInBytes: 10000000,
-        navigateFallbackDenylist: [
-          /^\/pdfviewer.html/,
-          /^\/api\/(.+)/,
-          /^\/f\/(.+)/,
-          /^\/s\/(.+)/,
-          // 版本信息需原样返回，不能被导航回落成 index.html
-          /^\/version\.json/,
-        ],
+        // 导航请求（页面地址）绝不能被 SW 用预缓存的 index.html 应答：
+        // 短链 /{前缀}/{短码}、分享 /s/:id 等路径必须由服务端裁决（302 或提示页），
+        // 而短链前缀是管理员可配置的，静态 denylist 无法穷举——曾经的 denylist
+        // 漏掉自定义前缀，导致所有装了 SW 的浏览器打开短链直接得到 SPA 404 页。
+        // 置空 navigateFallback 后 SW 不注册 NavigationRoute，导航一律走网络；
+        // 代价仅是离线时无法打开页面（网盘场景可接受），静态资源仍被预缓存。
+        navigateFallback: undefined,
         // 显式声明，避免依赖 registerType 的隐式行为：
         // 新 SW 安装完立即接管，无需等待所有标签页关闭
         skipWaiting: true,

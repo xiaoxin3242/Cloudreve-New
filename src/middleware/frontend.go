@@ -78,17 +78,24 @@ func FrontendFileHandler(dep dependency.Dep) gin.HandlerFunc {
 			}, fileContent)
 
 			c.Header("Content-Type", "text/html")
-			c.Header("Cache-Control", "public, no-cache")
+			// The HTML shell must never be cached downstream: a CDN or the
+			// browser keeping an old shell turns every server-side route (short
+			// links in particular) into a stale SPA page until the entry is
+			// purged. Hashed assets are immutable, so only this file is costly.
+			c.Header("Cache-Control", "no-store")
 			c.String(200, finalHTML)
 			c.Abort()
 			return
 		}
 
-		// 这些文件必须每次回源校验，否则浏览器/Service Worker 会长期持有旧版本。
-		// version.json 用于前端版本比对，pdfviewer.html 是独立页面入口。
-		if path == "/sw.js" || path == "/version.json" || path == "/pdfviewer.html" ||
-			strings.HasPrefix(path, "/locales/") {
-			c.Header("Cache-Control", "public, no-cache")
+		// sw.js and version.json drive the frontend update check: a cached copy
+		// stalls every client on an old version. Locales are small and versioned
+		// client-side, so a short shared cache is enough to keep origin load low
+		// while still picking up translation updates quickly.
+		if path == "/sw.js" || path == "/version.json" || path == "/pdfviewer.html" {
+			c.Header("Cache-Control", "no-store")
+		} else if strings.HasPrefix(path, "/locales/") {
+			c.Header("Cache-Control", "max-age=300, must-revalidate")
 		} else if strings.HasPrefix(path, "/assets/pdfjs/") {
 			// viteStaticCopy 复制的 pdfjs 资源文件名不带 hash，不能长期缓存
 			c.Header("Cache-Control", "public, max-age=86400")
