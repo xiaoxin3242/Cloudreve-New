@@ -1,6 +1,9 @@
 import {
   Alert,
+  Autocomplete,
+  Box,
   Button,
+  CircularProgress,
   Dialog,
   DialogActions,
   DialogContent,
@@ -26,6 +29,7 @@ import {
   listShortLinkDomains,
   saveShortLinkDomain,
   saveShortLinkSettings,
+  searchShortLinkDomainUsers,
   ShortLinkDomain,
 } from "../../../api/shortlink.ts";
 import { useAppDispatch } from "../../../redux/hooks.ts";
@@ -36,6 +40,12 @@ interface ShortLinkDomainDialogProps {
   onClose: () => void;
 }
 
+interface PickerUser {
+  id: number;
+  nick: string;
+  email: string;
+}
+
 interface DraftDomain {
   id: number;
   url: string;
@@ -43,27 +53,15 @@ interface DraftDomain {
   enabled: boolean;
   weight: number;
   fallback_url: string;
-  /** Comma-separated user ids; empty means the domain is open to everyone. */
-  allowedUsers: string;
 }
 
-const emptyDraft: DraftDomain = {
-  id: 0,
-  url: "",
-  note: "",
-  enabled: true,
-  weight: 0,
-  fallback_url: "",
-  allowedUsers: "",
-};
+const emptyDraft: DraftDomain = { id: 0, url: "", note: "", enabled: true, weight: 0, fallback_url: "" };
 
-/** "1,5,23" -> [1,5,23]; invalid fragments are dropped silently. */
-const parseUserIds = (raw: string): number[] => {
-  const ids = raw
-    .split(/[,,]/)
-    .map((part) => Number(part.trim()))
-    .filter((id) => Number.isInteger(id) && id > 0);
-  return Array.from(new Set(ids));
+const userLabel = (user: PickerUser): string => {
+  if (user.nick && user.email) return `${user.nick} (${user.email})`;
+  if (user.nick) return user.nick;
+  if (user.email) return user.email;
+  return `ID ${user.id}`;
 };
 
 /**
@@ -82,6 +80,12 @@ const ShortLinkDomainDialog = ({ open, onClose }: ShortLinkDomainDialogProps) =>
   const [draft, setDraft] = useState<DraftDomain>(emptyDraft);
   const [editing, setEditing] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<ShortLinkDomain | null>(null);
+  // Users allowed on the domain being created/edited; the chips come from the
+  // search picker below and render nick/email from the enriched domain list.
+  const [selectedUsers, setSelectedUsers] = useState<PickerUser[]>([]);
+  const [searchInput, setSearchInput] = useState("");
+  const [searchOptions, setSearchOptions] = useState<PickerUser[]>([]);
+  const [searching, setSearching] = useState(false);
   // The admin-editable HTML shown near every user-facing domain selector.
   const [domainHint, setDomainHint] = useState("");
   const [hintSaving, setHintSaving] = useState(false);
@@ -99,9 +103,39 @@ const ShortLinkDomainDialog = ({ open, onClose }: ShortLinkDomainDialogProps) =>
 
   useEffect(() => {
     if (open) {
+      setSelectedUsers([]);
+      setSearchInput("");
+      setSearchOptions([]);
       load();
     }
   }, [open, load]);
+
+  // The user search endpoint matches nick/email of active users (min. 2
+  // characters); the picker dedupes against the current selection anyway.
+  useEffect(() => {
+    const keyword = searchInput.trim();
+    if (keyword.length < 2) {
+      setSearchOptions([]);
+      return;
+    }
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      setSearching(true);
+      dispatch(searchShortLinkDomainUsers(keyword))
+        .then((users) => {
+          if (cancelled) return;
+          setSearchOptions((users ?? []).map((user) => ({ id: user.id, nick: user.nick ?? "", email: user.email ?? "" })));
+        })
+        .catch(() => undefined)
+        .finally(() => {
+          if (!cancelled) setSearching(false);
+        });
+    }, 300);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [dispatch, searchInput]);
 
   const saveHint = () => {
     setHintSaving(true);
@@ -125,7 +159,7 @@ const ShortLinkDomainDialog = ({ open, onClose }: ShortLinkDomainDialogProps) =>
         enabled: draft.enabled,
         weight: draft.weight,
         fallback_url: draft.fallback_url.trim() || undefined,
-        allowed_users: parseUserIds(draft.allowedUsers),
+        allowed_users: selectedUsers.map((user) => user.id),
       }),
     )
       .then(() => {
@@ -229,6 +263,9 @@ const ShortLinkDomainDialog = ({ open, onClose }: ShortLinkDomainDialogProps) =>
             variant="contained"
             onClick={() => {
               setDraft(emptyDraft);
+              setSelectedUsers([]);
+              setSearchInput("");
+              setSearchOptions([]);
               setEditing(true);
             }}
           >
@@ -267,11 +304,23 @@ const ShortLinkDomainDialog = ({ open, onClose }: ShortLinkDomainDialogProps) =>
                     </Typography>
                   </TableCell>
                   <TableCell>
-                    <Typography variant="body2" noWrap>
-                      {(domain.allowed_users?.length ?? 0) > 0
-                        ? domain.allowed_users!.join(", ")
-                        : t("shortlink.domainAllowedUsersAll")}
-                    </Typography>
+                    <Stack direction="row" spacing={0.5} alignItems="center" flexWrap="wrap" useFlexGap>
+                      {(domain.allowed_user_details?.length ?? 0) > 0 ? (
+                        domain.allowed_user_details!.map((user) => (
+                          <Typography key={user.id} variant="body2" noWrap sx={{ maxWidth: 140 }}>
+                            {userLabel(user)}
+                          </Typography>
+                        ))
+                      ) : (domain.allowed_users?.length ?? 0) > 0 ? (
+                        <Typography variant="body2" noWrap>
+                          {domain.allowed_users!.map((id) => `#${id}`).join(", ")}
+                        </Typography>
+                      ) : (
+                        <Typography variant="body2" noWrap>
+                          {t("shortlink.domainAllowedUsersAll")}
+                        </Typography>
+                      )}
+                    </Stack>
                   </TableCell>
                   <TableCell>
                     <Switch
@@ -291,8 +340,16 @@ const ShortLinkDomainDialog = ({ open, onClose }: ShortLinkDomainDialogProps) =>
                           enabled: domain.enabled,
                           weight: domain.weight,
                           fallback_url: domain.fallback_url ?? "",
-                          allowedUsers: (domain.allowed_users ?? []).join(", "),
                         });
+                        setSelectedUsers(
+                          (domain.allowed_user_details ?? []).map((user) => ({
+                            id: user.id,
+                            nick: user.nick ?? "",
+                            email: user.email ?? "",
+                          })),
+                        );
+                        setSearchInput("");
+                        setSearchOptions([]);
                         setEditing(true);
                       }}
                     >
@@ -358,13 +415,54 @@ const ShortLinkDomainDialog = ({ open, onClose }: ShortLinkDomainDialogProps) =>
               onChange={(e) => setDraft({ ...draft, fallback_url: e.target.value })}
               helperText={t("shortlink.domainFallbackHint")}
             />
-            <TextField
+            <Autocomplete
+              multiple
               size="small"
-              label={t("shortlink.domainAllowedUsers")}
-              placeholder="1,5,23"
-              value={draft.allowedUsers}
-              onChange={(e) => setDraft({ ...draft, allowedUsers: e.target.value })}
-              helperText={t("shortlink.domainAllowedUsersHint")}
+              options={searchOptions}
+              value={selectedUsers}
+              loading={searching}
+              openOnFocus
+              filterSelectedOptions
+              // Search runs server-side: keep the typed keyword out of the
+              // local filter or empty results would collapse the dropdown.
+              filterOptions={(options) => options}
+              getOptionLabel={(user) => userLabel(user)}
+              isOptionEqualToValue={(option, value) => option.id === value.id}
+              onInputChange={(_e, value) => setSearchInput(value)}
+              onChange={(_e, value) =>
+                setSelectedUsers(value.map((user) => ({ id: user.id, nick: user.nick ?? "", email: user.email ?? "" })))
+              }
+              renderOption={(props, user) => {
+                const { key, ...rest } = props as React.ComponentProps<"li"> & { key: string };
+                return (
+                  <li key={key ?? user.id} {...rest}>
+                    <Stack direction="row" spacing={1} alignItems="center">
+                      <Box component="span">{user.nick || `ID ${user.id}`}</Box>
+                      <Box component="span" sx={{ color: "text.secondary" }}>
+                        {user.email}
+                      </Box>
+                    </Stack>
+                  </li>
+                );
+              }}
+              renderInput={(params) => (
+                <TextField
+                  {...params}
+                  size="small"
+                  label={t("shortlink.domainAllowedUsers")}
+                  placeholder={t("shortlink.domainAllowedUsersSearch")}
+                  helperText={t("shortlink.domainAllowedUsersHint")}
+                  InputProps={{
+                    ...params.InputProps,
+                    endAdornment: (
+                      <>
+                        {searching ? <CircularProgress size={16} /> : null}
+                        {params.InputProps.endAdornment}
+                      </>
+                    ),
+                  }}
+                />
+              )}
             />
             <Stack direction="row" alignItems="center" justifyContent="space-between">
               <Typography variant="body2">{t("shortlink.domainEnabled")}</Typography>

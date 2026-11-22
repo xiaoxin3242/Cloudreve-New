@@ -28,8 +28,19 @@ type Domain struct {
 	// empty list means every user; a user who lost access keeps the redirects
 	// of their existing links working.
 	AllowedUsers []int64   `json:"allowed_users,omitempty"`
-	CreatedAt    time.Time `json:"created_at"`
-	UpdatedAt    time.Time `json:"updated_at"`
+	// AllowedUserDetails carries nick/email for the ids above so the admin
+	// picker can render name chips instead of bare numbers. Filled by the
+	// admin list only; a user that no longer exists shows as an id.
+	AllowedUserDetails []DomainUserRef `json:"allowed_user_details,omitempty"`
+	CreatedAt          time.Time       `json:"created_at"`
+	UpdatedAt          time.Time       `json:"updated_at"`
+}
+
+// DomainUserRef is the display form of one allowed user.
+type DomainUserRef struct {
+	ID    int64  `json:"id"`
+	Nick  string `json:"nick"`
+	Email string `json:"email"`
 }
 
 const (
@@ -79,7 +90,76 @@ func ListDomains(ctx context.Context, dep dependency.Dep) ([]*Domain, error) {
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("failed to read short link domains: %w", err)
 	}
+	attachAllowedUserDetails(ctx, dep, out)
 	return out, nil
+}
+
+// attachAllowedUserDetails fills in nick/email for every allowed user id in
+// one query, so the admin picker renders real names instead of bare ids. A
+// user that no longer exists keeps an id-only entry.
+func attachAllowedUserDetails(ctx context.Context, dep dependency.Dep, domains []*Domain) {
+	if len(domains) == 0 {
+		return
+	}
+	drv := dep.DBClient().Driver()
+	if drv == nil {
+		return
+	}
+
+	idSet := map[int64]struct{}{}
+	for _, d := range domains {
+		for _, id := range d.AllowedUsers {
+			idSet[id] = struct{}{}
+		}
+	}
+	if len(idSet) == 0 {
+		return
+	}
+
+	ids := make([]int64, 0, len(idSet))
+	for id := range idSet {
+		ids = append(ids, id)
+	}
+	details := make(map[int64]DomainUserRef, len(ids))
+
+	for start := 0; start < len(ids); start += maxDeleteChunk {
+		end := start + maxDeleteChunk
+		if end > len(ids) {
+			end = len(ids)
+		}
+		chunk := ids[start:end]
+
+		args := make([]any, 0, len(chunk))
+		for _, id := range chunk {
+			args = append(args, id)
+		}
+		query := rebind(drv.Dialect(), `SELECT id, COALESCE(nick, ''), COALESCE(email, '') FROM users WHERE id IN (`+placeholders(len(chunk))+`)`)
+		var rows entsql.Rows
+		if err := drv.Query(ctx, query, args, &rows); err != nil {
+			// Display-only enrichment: a failed read degrades to id chips.
+			return
+		}
+		for rows.Next() {
+			var ref DomainUserRef
+			if err := rows.Scan(&ref.ID, &ref.Nick, &ref.Email); err != nil {
+				rows.Close()
+				return
+			}
+			details[ref.ID] = ref
+		}
+		rows.Close()
+	}
+
+	for _, d := range domains {
+		d.AllowedUserDetails = make([]DomainUserRef, 0, len(d.AllowedUsers))
+		for _, id := range d.AllowedUsers {
+			if ref, ok := details[id]; ok {
+				d.AllowedUserDetails = append(d.AllowedUserDetails, ref)
+			} else {
+				d.AllowedUserDetails = append(d.AllowedUserDetails, DomainUserRef{ID: id})
+			}
+		}
+	}
 }
 
 // EnabledDomains returns only the entries users may pick from, highest weight

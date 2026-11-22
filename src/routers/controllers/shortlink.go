@@ -43,6 +43,13 @@ type domainPayload struct {
 	Note string `json:"note,omitempty"`
 }
 
+// domainUserPayload is the search-result shape of the allowed-user picker.
+type domainUserPayload struct {
+	ID    int64  `json:"id"`
+	Nick  string `json:"nick"`
+	Email string `json:"email"`
+}
+
 // resolveUserDomain validates a domain chosen by a regular user: it must exist
 // and be enabled, so a stale client cannot bind to a disabled entry.
 func resolveUserDomain(c *gin.Context, dep dependency.Dep, domainID int) (int, error) {
@@ -711,6 +718,46 @@ func AdminShortLinkCreate(c *gin.Context) {
 		return
 	}
 	c.JSON(200, serializer.Response{Data: link})
+}
+
+// AdminShortLinkUserSearch searches users by nick or email for the domain
+// allowed-user picker. The two field filters run separately and merge: an
+// AND would only find users matching the keyword in both fields. Numeric ids
+// are returned because the allowed-user list stores them directly.
+func AdminShortLinkUserSearch(c *gin.Context) {
+	dep := dependency.FromContext(c)
+	keyword := strings.TrimSpace(c.Query("keyword"))
+	if len([]rune(keyword)) < 2 {
+		c.JSON(200, serializer.Response{Data: []domainUserPayload{}})
+		return
+	}
+
+	userClient := dep.UserClient()
+	seen := map[int]struct{}{}
+	out := make([]domainUserPayload, 0, 10)
+	for _, field := range []string{"nick", "email"} {
+		params := &inventory.ListUserParameters{
+			PaginationArgs: &inventory.PaginationArgs{Page: 0, PageSize: 10, OrderBy: "id", Order: "asc"},
+		}
+		switch field {
+		case "nick":
+			params.Nick = keyword
+		case "email":
+			params.Email = keyword
+		}
+		res, err := userClient.ListUsers(c, params)
+		if err != nil {
+			continue
+		}
+		for _, user := range res.Users {
+			if _, dup := seen[user.ID]; dup {
+				continue
+			}
+			seen[user.ID] = struct{}{}
+			out = append(out, domainUserPayload{ID: int64(user.ID), Nick: user.Nick, Email: user.Email})
+		}
+	}
+	c.JSON(200, serializer.Response{Data: out})
 }
 
 // AdminShortLinkDomains lists the managed short link domains.

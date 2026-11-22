@@ -137,6 +137,8 @@ export interface ShortLinkDomain {
   fallback_url?: string;
   /** Empty = available to every user; otherwise only these user ids may pick it. */
   allowed_users?: number[];
+  /** Nick/email of the allowed users, so the picker renders name chips. */
+  allowed_user_details?: { id: number; nick: string; email: string }[];
   created_at: string;
   updated_at: string;
 }
@@ -270,6 +272,20 @@ export function listShortLinkDomains(): ThunkResponse<ShortLinkDomain[]> {
   return async (dispatch) =>
     await dispatch(
       send("/admin/shortlink/domains", { method: "GET" }, { ...defaultOpts, bypassSnackbar: () => true }),
+    );
+}
+
+/** Searches users (nick or email) for the domain allowed-user picker. */
+export function searchShortLinkDomainUsers(
+  keyword: string,
+): ThunkResponse<{ id: number; nick: string; email: string }[]> {
+  return async (dispatch) =>
+    await dispatch(
+      send(
+        "/admin/shortlink/domains/users/search",
+        { method: "GET", params: { keyword } },
+        { ...defaultOpts, bypassSnackbar: () => true },
+      ),
     );
 }
 

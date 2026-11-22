@@ -110,6 +110,7 @@
     "defaultDomain": "默认域名",
     "domainAllowedUsers": "限制用户",
     "domainAllowedUsersHint": "留空对所有用户开放；填写用户 ID（逗号分隔，如 1,5,23）则仅这些用户可选该域名，已创建的短链跳转不受影响",
+    "domainAllowedUsersSearch": "输入用户名或邮箱搜索（至少 2 个字符）",
     "domainAllowedUsersAll": "全部用户",
     "domainHintTitle": "选择域名处的提示",
     "domainHintHint": "支持 HTML，显示在用户选择域名的位置；保存空内容将恢复内置默认文案",
