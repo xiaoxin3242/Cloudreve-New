@@ -390,9 +390,9 @@ const ShortLinkList = () => {
               value={filters.keyword}
               onChange={(e) => setFilters({ ...filters, keyword: e.target.value })}
               onKeyDown={(e) => e.key === "Enter" && applyFilters()}
-              sx={{ flex: 1, minWidth: 180 }}
+              sx={{ flex: 1, minWidth: { xs: "100%", sm: 180 } }}
             />
-            <FormControl size="small" sx={{ minWidth: 140 }}>
+            <FormControl size="small" sx={{ minWidth: { xs: "100%", sm: 140 } }}>
               <InputLabel>{t("shortlink.status")}</InputLabel>
               <Select
                 label={t("shortlink.status")}
@@ -405,7 +405,7 @@ const ShortLinkList = () => {
                 <MenuItem value="invalid">{t("shortlink.statusInvalid")}</MenuItem>
               </Select>
             </FormControl>
-            <FormControl size="small" sx={{ minWidth: 140 }}>
+            <FormControl size="small" sx={{ minWidth: { xs: "100%", sm: 140 } }}>
               <InputLabel>{t("shortlink.visitRange")}</InputLabel>
               <Select
                 label={t("shortlink.visitRange")}

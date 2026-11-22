@@ -275,7 +275,7 @@ const MyShortLink = () => {
               }}
               sx={{ flex: 1 }}
             />
-            <FormControl size="small" sx={{ minWidth: 160 }}>
+            <FormControl size="small" sx={{ minWidth: { xs: "100%", sm: 160 } }}>
               <InputLabel>{t("shortlink.status")}</InputLabel>
               <Select
                 label={t("shortlink.status")}
@@ -293,7 +293,7 @@ const MyShortLink = () => {
                 <MenuItem value="invalid">{t("shortlink.statusInvalid")}</MenuItem>
               </Select>
             </FormControl>
-            <FormControl size="small" sx={{ minWidth: 160 }}>
+            <FormControl size="small" sx={{ minWidth: { xs: "100%", sm: 160 } }}>
               <InputLabel>{t("shortlink.visitRange")}</InputLabel>
               <Select
                 label={t("shortlink.visitRange")}
@@ -328,7 +328,7 @@ const MyShortLink = () => {
         )}
 
         <TableContainer component={StyledTableContainerPaper} sx={{ mt: 2 }}>
-          <Table size="small" stickyHeader sx={{ width: "100%", minWidth: isNarrow ? 520 : 900 }}>
+          <Table size="small" stickyHeader sx={{ width: "100%", minWidth: isNarrow ? 400 : 900 }}>
             <TableHead>
               <TableRow>
                 <TableCell sx={{ whiteSpace: "nowrap" }}>{t("shortlink.colLink")}</TableCell>
@@ -418,7 +418,7 @@ const MyShortLink = () => {
                       <Typography
                         variant="caption"
                         color={link.invalidated ? "error.main" : "text.secondary"}
-                        sx={{ whiteSpace: "nowrap" }}
+                        sx={{ whiteSpace: "nowrap", display: { xs: "none", sm: "block" } }}
                       >
                         {link.invalidated
                           ? t("shortlink.statusInvalid")
