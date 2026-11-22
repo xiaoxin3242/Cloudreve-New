@@ -468,6 +468,18 @@ const ShortLinkDetailDialog = ({
                 }}
                 slotProps={{ inputLabel: { shrink: true } }}
               />
+              {(visitSince || visitUntil) && (
+                <Button
+                  size="small"
+                  onClick={() => {
+                    setVisitSince("");
+                    setVisitUntil("");
+                    setVisitPage(1);
+                  }}
+                >
+                  {t("shortlink.clearFilters")}
+                </Button>
+              )}
               {isAdmin && (
                 <>
                   <Button size="small" variant="outlined" onClick={exportVisits}>
@@ -533,7 +545,10 @@ const ShortLinkDetailDialog = ({
               <Typography variant="caption" color="text.secondary">
                 {t("shortlink.visitTotal", { count: visitTotal })}
               </Typography>
-              <Stack direction="row" spacing={1}>
+              <Stack direction="row" spacing={1} alignItems="center">
+                <Typography variant="caption" color="text.secondary">
+                  {visitPage} / {Math.max(1, Math.ceil(visitTotal / visitPageSize))}
+                </Typography>
                 <Button
                   size="small"
                   disabled={visitPage <= 1 || visitLoading}
