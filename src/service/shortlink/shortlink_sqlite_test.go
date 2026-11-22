@@ -1049,3 +1049,18 @@ func TestBuildOrderHasStableTiebreaker(t *testing.T) {
 		}
 	}
 }
+
+func TestEnsureSchemaIsIdempotent(t *testing.T) {
+	// The bootstrap runs on every boot; the added indexes must not make the
+	// second run fail.
+	ctx := context.Background()
+	dep := newShortLinkTestDep(t)
+	for round := 1; round <= 2; round++ {
+		if err := EnsureSchema(ctx, dep, dep.Logger()); err != nil {
+			t.Fatalf("ensure schema (round %d): %v", round, err)
+		}
+	}
+	if !Ready() {
+		t.Fatal("schema must be marked ready")
+	}
+}

@@ -81,6 +81,7 @@ func EnsureSchema(ctx context.Context, dep dependency.Dep, l logging.Logger) err
 			"CREATE INDEX `short_links_owner` ON `short_links` (`owner_id`)",
 			"CREATE INDEX `short_links_enabled` ON `short_links` (`enabled`)",
 			"CREATE INDEX `short_links_hits` ON `short_links` (`hits`)",
+			"CREATE INDEX `short_links_invalidated` ON `short_links` (`invalidated`)",
 			"CREATE INDEX `short_link_visits_link` ON `short_link_visits` (`short_link_id`, `created_at`)",
 			"CREATE INDEX `short_link_visits_created` ON `short_link_visits` (`created_at`)",
 			"CREATE INDEX `short_link_visits_slug` ON `short_link_visits` (`slug`)",
@@ -113,6 +114,11 @@ func EnsureSchema(ctx context.Context, dep dependency.Dep, l logging.Logger) err
 			`CREATE INDEX IF NOT EXISTS "short_links_owner" ON "short_links" ("owner_id")`,
 			`CREATE INDEX IF NOT EXISTS "short_links_enabled" ON "short_links" ("enabled")`,
 			`CREATE INDEX IF NOT EXISTS "short_links_hits" ON "short_links" ("hits")`,
+			`CREATE INDEX IF NOT EXISTS "short_links_invalidated" ON "short_links" ("invalidated")`,
+			// The redirect looks a slug up case-insensitively, so the plain
+			// unique index cannot serve it; without this expression index every
+			// lookup would scan the whole table.
+			`CREATE INDEX IF NOT EXISTS "short_links_slug_lower" ON "short_links" (lower("slug"))`,
 			`CREATE TABLE IF NOT EXISTS "short_link_visits" (
   "id" bigserial PRIMARY KEY,
   "short_link_id" bigint NOT NULL,
@@ -160,6 +166,11 @@ func EnsureSchema(ctx context.Context, dep dependency.Dep, l logging.Logger) err
 			`CREATE INDEX IF NOT EXISTS "short_links_owner" ON "short_links" ("owner_id")`,
 			`CREATE INDEX IF NOT EXISTS "short_links_enabled" ON "short_links" ("enabled")`,
 			`CREATE INDEX IF NOT EXISTS "short_links_hits" ON "short_links" ("hits")`,
+			`CREATE INDEX IF NOT EXISTS "short_links_invalidated" ON "short_links" ("invalidated")`,
+			// The redirect looks a slug up case-insensitively, so the plain
+			// unique index cannot serve it; without this expression index every
+			// lookup would scan the whole table.
+			`CREATE INDEX IF NOT EXISTS "short_links_slug_lower" ON "short_links" (lower("slug"))`,
 			`CREATE TABLE IF NOT EXISTS "short_link_visits" (
   "id" integer NOT NULL PRIMARY KEY AUTOINCREMENT,
   "short_link_id" bigint NOT NULL,

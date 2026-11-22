@@ -279,7 +279,11 @@ FROM short_links`)
 	collectVisits := settings.CollectVisits && Ready()
 	if collectVisits {
 		trend, today, err := visitTrend(ctx, dep)
-		if err == nil {
+		if err != nil {
+			// The other cards still render; the trend must not take the page down,
+			// but the operator should see in the log why it is empty.
+			dep.Logger().Debug("Failed to aggregate the short link visit trend: %s", err)
+		} else {
 			res.Trend, res.TodayHits = trend, today
 		}
 	}
