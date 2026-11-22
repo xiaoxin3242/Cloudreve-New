@@ -575,6 +575,7 @@
     "editTitle": "Edit short link /{{slug}}",
     "slug": "Edit short link URL",
     "visitsUnit": "{{count}} visits",
+    "totalVisitsShort": "{{count}} visits total",
     "slugHint": "4-32 letters or digits",
     "slugHintDynamic": "{{min}}-{{max}} characters: letters, digits and {{symbols}}",
     "slugHintPlain": "{{min}}-{{max}} characters: letters and digits only",

@@ -342,7 +342,7 @@ const MyShortLink = () => {
                         {t("shortlink.visitsUnit", { count: link.visits_window ?? 0 })}
                       </Typography>
                       <Typography variant="caption" color="text.secondary">
-                        {t("shortlink.visitsUnit", { count: link.hits })}
+                        {t("shortlink.totalVisitsShort", { count: link.hits })}
                       </Typography>
                     </Stack>
                   </TableCell>
