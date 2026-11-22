@@ -134,7 +134,9 @@ const ShortLinkStatsPanel = ({ linkId, admin, ns = "dashboard", initialRange }: 
           <Box
             sx={{
               display: "grid",
-              gridTemplateColumns: { xs: "1fr", sm: "repeat(3, 1fr)" },
+              // Two cards share the width on a phone and the third one spans the
+              // row: three stacked cards pushed the pie charts far below the fold.
+              gridTemplateColumns: { xs: "repeat(2, 1fr)", sm: "repeat(3, 1fr)" },
               gap: 2,
             }}
           >
@@ -153,7 +155,7 @@ const ShortLinkStatsPanel = ({ linkId, admin, ns = "dashboard", initialRange }: 
                 {data.estimate_from_hits ? t("shortlink.trafficFromHits") : t("shortlink.trafficHint")}
               </Typography>
             </Paper>
-            <Paper variant="outlined" sx={{ p: 2 }}>
+            <Paper variant="outlined" sx={{ p: 2, gridColumn: { xs: "1 / -1", sm: "auto" } }}>
               <Typography variant="caption" color="text.secondary">
                 {t("shortlink.fileSize")}
               </Typography>
