@@ -93,11 +93,13 @@ func UserCreateShortLink(c *gin.Context) {
 		return
 	}
 
-	// Reuse only a link with the same target, download mode and note: the note
-	// describes what the link is used for, so a different note is a new link.
-	if existing, _ := shortlink.FindExisting(c, dep, directLinkID, user.ID, forceDownload, remark, siteBase); existing != nil {
-		c.JSON(200, serializer.Response{Data: existing})
-		return
+	// Reuse only an automatic creation: an explicit slug is a deliberate request
+	// for that exact code, so returning an older link would silently ignore it.
+	if strings.TrimSpace(s.Slug) == "" {
+		if existing, _ := shortlink.FindExisting(c, dep, directLinkID, user.ID, forceDownload, remark, siteBase); existing != nil {
+			c.JSON(200, serializer.Response{Data: existing})
+			return
+		}
 	}
 
 	fileID, ownerID := directLinkMeta(c, dep, directLinkID)
