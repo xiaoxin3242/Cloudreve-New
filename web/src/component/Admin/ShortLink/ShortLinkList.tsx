@@ -563,8 +563,14 @@ const ShortLinkList = () => {
             </TableHead>
             <TableBody>
               {items.map((link) => (
-                <TableRow key={link.id} hover selected={selected.includes(link.id)}>
-                  <TableCell padding="checkbox">
+                <TableRow
+                  key={link.id}
+                  hover
+                  selected={selected.includes(link.id)}
+                  onClick={() => setDetail(link)}
+                  sx={{ cursor: "pointer" }}
+                >
+                  <TableCell padding="checkbox" onClick={(e) => e.stopPropagation()}>
                     <Checkbox
                       size="small"
                       checked={selected.includes(link.id)}
@@ -575,7 +581,7 @@ const ShortLinkList = () => {
                       }
                     />
                   </TableCell>
-                  <TableCell>
+                  <TableCell onClick={(e) => e.stopPropagation()}>
                     <Stack direction="row" alignItems="center" spacing={0.5}>
                       <Box sx={{ minWidth: 0 }}>
                         <Typography variant="body2" sx={{ fontFamily: "monospace" }} noWrap>
@@ -619,7 +625,7 @@ const ShortLinkList = () => {
                       </Typography>
                     </TableCell>
                   )}
-                  <TableCell>
+                  <TableCell onClick={(e) => e.stopPropagation()}>
                     <Stack direction="row" alignItems="center" spacing={1}>
                       <Switch
                         size="small"
@@ -655,7 +661,7 @@ const ShortLinkList = () => {
                       <TimeBadge datetime={link.created_at} variant="inherit" timeAgoThreshold={0} />
                     </TableCell>
                   )}
-                  <TableCell align="right">
+                  <TableCell align="right" onClick={(e) => e.stopPropagation()}>
                     <Tooltip title={t("shortlink.detail")}>
                       <IconButton size="small" sx={{ p: 1 }} onClick={() => setDetail(link)}>
                         <Open fontSize="small" />

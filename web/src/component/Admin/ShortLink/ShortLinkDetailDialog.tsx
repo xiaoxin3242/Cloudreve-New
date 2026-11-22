@@ -607,6 +607,9 @@ const ShortLinkDetailDialog = ({
                 allowFile
                 path=""
                 label={t("shortlink.pickFile")}
+                textFieldProps={{
+                  placeholder: link.file_name_live || link.file_name || t("shortlink.pickFile"),
+                }}
                 placeholderIcon={
                   <FileIcon
                     file={{ type: FileType.file, name: "" }}
