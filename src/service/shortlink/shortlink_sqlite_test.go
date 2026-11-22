@@ -950,3 +950,41 @@ func TestReadsDegradeWhenSchemaIsNotReady(t *testing.T) {
 		t.Fatalf("a link read must report not found: link=%+v err=%v", link, err)
 	}
 }
+
+func TestVisitTrendAggregatesByDay(t *testing.T) {
+	ctx := context.Background()
+	dep := newShortLinkTestDep(t)
+	InvalidateSettings()
+	InvalidateSlugCache()
+	defer InvalidateSettings()
+	defer InvalidateSlugCache()
+
+	if err := EnsureSchema(ctx, dep, dep.Logger()); err != nil {
+		t.Fatalf("ensure schema: %v", err)
+	}
+
+	now := time.Now()
+	yesterday := now.AddDate(0, 0, -1)
+	insertVisits(dep, []hit{
+		{ID: 1, Slug: "aaaaaaaa", At: yesterday, IP: "10.0.0.*"},
+		{ID: 1, Slug: "aaaaaaaa", At: yesterday, IP: "10.0.0.*"},
+		{ID: 1, Slug: "aaaaaaaa", At: now, IP: "10.0.0.*"},
+	})
+
+	points, today, err := visitTrend(ctx, dep)
+	if err != nil {
+		t.Fatalf("visit trend: %v", err)
+	}
+	if len(points) != 7 {
+		t.Fatalf("expected seven day buckets, got %d", len(points))
+	}
+	if today != 1 {
+		t.Fatalf("expected one visit today, got %d", today)
+	}
+	yesterdayKey := yesterday.Format("2006-01-02")
+	for _, point := range points {
+		if point.Date == yesterdayKey && point.Count != 2 {
+			t.Fatalf("expected two visits on %s, got %d", yesterdayKey, point.Count)
+		}
+	}
+}

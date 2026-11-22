@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"entgo.io/ent/dialect"
 	entsql "entgo.io/ent/dialect/sql"
 	"github.com/cloudreve/Cloudreve/v4/application/dependency"
 	"github.com/cloudreve/Cloudreve/v4/pkg/hashid"
@@ -411,24 +412,64 @@ func visitTrend(ctx context.Context, dep dependency.Dep) ([]TrendPoint, int, err
 
 	now := time.Now()
 	start := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location()).AddDate(0, 0, -6)
-	query := rebind(drv.Dialect(), `SELECT created_at FROM short_link_visits
-WHERE created_at >= ? ORDER BY created_at DESC LIMIT 100000`)
-
-	var rows entsql.Rows
-	if err := drv.Query(ctx, query, []any{start}, &rows); err != nil {
-		return nil, 0, fmt.Errorf("failed to query visit trend: %w", err)
-	}
-	defer rows.Close()
 
 	buckets := map[string]int{}
-	for rows.Next() {
-		var at time.Time
-		if err := rows.Scan(&at); err != nil {
-			return nil, 0, fmt.Errorf("failed to scan visit time: %w", err)
+	countTrendRows := func(rows entsql.Rows) error {
+		defer rows.Close()
+		for rows.Next() {
+			var day string
+			var count int
+			if err := rows.Scan(&day, &count); err != nil {
+				return fmt.Errorf("failed to scan visit trend: %w", err)
+			}
+			buckets[day] = count
 		}
-		// The driver returns UTC timestamps while the buckets below are built in the
-		// server zone; converting first keeps "today" aligned with the local date.
-		buckets[at.In(now.Location()).Format("2006-01-02")]++
+		if err := rows.Err(); err != nil {
+			return fmt.Errorf("failed to read visit trend: %w", err)
+		}
+		return nil
+	}
+
+	// MySQL and Postgres know how to render a day from their own timestamp
+	// column, so the trend can be aggregated without moving every row over the
+	// wire. SQLite stores timestamps in a format its strftime() does not always
+	// understand, so it keeps reading the raw values instead.
+	dialectName := drv.Dialect()
+	var dayExpr string
+	switch dialectName {
+	case dialect.MySQL:
+		dayExpr = "DATE_FORMAT(created_at, '%Y-%m-%d')"
+	case dialect.Postgres:
+		dayExpr = "to_char(created_at, 'YYYY-MM-DD')"
+	}
+
+	if dayExpr != "" {
+		query := rebind(dialectName, `SELECT `+dayExpr+` AS d, COUNT(*) FROM short_link_visits
+WHERE created_at >= ? GROUP BY d`)
+		var rows entsql.Rows
+		if err := drv.Query(ctx, query, []any{start}, &rows); err != nil {
+			return nil, 0, fmt.Errorf("failed to query visit trend: %w", err)
+		}
+		if err := countTrendRows(rows); err != nil {
+			return nil, 0, err
+		}
+	} else {
+		query := rebind(dialectName, `SELECT created_at FROM short_link_visits WHERE created_at >= ?`)
+		var rows entsql.Rows
+		if err := drv.Query(ctx, query, []any{start}, &rows); err != nil {
+			return nil, 0, fmt.Errorf("failed to query visit trend: %w", err)
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var at time.Time
+			if err := rows.Scan(&at); err != nil {
+				return nil, 0, fmt.Errorf("failed to scan visit trend: %w", err)
+			}
+			buckets[at.In(now.Location()).Format("2006-01-02")]++
+		}
+		if err := rows.Err(); err != nil {
+			return nil, 0, fmt.Errorf("failed to read visit trend: %w", err)
+		}
 	}
 
 	points := make([]TrendPoint, 0, 7)
