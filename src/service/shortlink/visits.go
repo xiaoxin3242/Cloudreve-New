@@ -268,6 +268,17 @@ func ClearVisits(ctx context.Context, dep dependency.Dep, linkID int) (int64, er
 		return 0, fmt.Errorf("failed to clear visits: %w", err)
 	}
 	affected, _ := res.RowsAffected()
+	if linkID > 0 {
+		// "Last access" is a snapshot of the most recent visit; leaving it behind
+		// after the trail is gone made the overview show a last visit that no
+		// longer exists. The lifetime hit counter is intentionally kept.
+		reset := rebind(drv.Dialect(), `UPDATE short_links
+SET last_access_at = NULL, last_ip = '', last_user_agent = '', last_referer = ?
+WHERE id = ?`)
+		if err := drv.Exec(ctx, reset, []any{"", linkID}, &res); err != nil {
+			dep.Logger().Debug("Failed to reset the last visit of short link %d: %s", linkID, err)
+		}
+	}
 	return affected, nil
 }
 

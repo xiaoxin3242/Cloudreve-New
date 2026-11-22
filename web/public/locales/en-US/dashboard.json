@@ -147,7 +147,7 @@
       "exportTooMany": "The current filter matches {{total}} rows, above the {{max}} rows one export can hold. Narrow the filter and retry.",
     "clearVisits": "Clear visits",
     "clearVisitsTitle": "Clear visit history",
-    "clearVisitsConfirm": "Remove every visit record of this short link? This cannot be undone.",
+    "clearVisitsConfirm": "Remove every visit record of this short link? This cannot be undone; the lifetime visit counter keeps its value.",
     "clearedVisits": "Cleared {{count}} records",
     "enableModule": "Enable short links",
     "enableModuleHint": "When disabled no new short links are created and existing ones return 404.",

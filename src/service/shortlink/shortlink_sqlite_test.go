@@ -1243,6 +1243,54 @@ func TestLookupRecordIsCaseInsensitive(t *testing.T) {
 	}
 }
 
+func TestClearVisitsResetsLastAccess(t *testing.T) {
+	ctx := context.Background()
+	dep := newShortLinkTestDep(t)
+	InvalidateSettings()
+	InvalidateSlugCache()
+	defer InvalidateSettings()
+	defer InvalidateSlugCache()
+
+	if err := EnsureSchema(ctx, dep, dep.Logger()); err != nil {
+		t.Fatalf("ensure schema: %v", err)
+	}
+
+	settings := Settings{Enabled: true, AllowCustom: true, Length: 8}
+	link, err := Create(ctx, dep, CreateInput{
+		Slug: "clearlast1", DirectLinkID: 9, FileID: 9, FileName: "f", OwnerID: 1, CreatedBy: 1,
+	}, settings, "https://example.com")
+	if err != nil {
+		t.Fatalf("create: %v", err)
+	}
+
+	// Mimic a flushed visit: the counters and the last-visit snapshot are set.
+	now := time.Now()
+	drv := dep.DBClient().Driver()
+	var res sql.Result
+	if err := drv.Exec(ctx, `UPDATE short_links
+SET hits = 3, last_access_at = ?, last_ip = '1.2.3.*', last_user_agent = 'ua', last_referer = 'ref'
+WHERE id = ?`, []any{now, link.ID}, &res); err != nil {
+		t.Fatalf("seed last access: %v", err)
+	}
+	insertVisits(dep, []hit{{ID: link.ID, Slug: link.Slug, At: now}})
+
+	removed, err := ClearVisits(ctx, dep, link.ID)
+	if err != nil || removed != 1 {
+		t.Fatalf("clear visits: removed=%d err=%v", removed, err)
+	}
+
+	got, err := Get(ctx, dep, link.ID, "")
+	if err != nil || got == nil {
+		t.Fatalf("reload: link=%+v err=%v", got, err)
+	}
+	if got.LastAccessAt != nil || got.LastIP != "" || got.LastUserAgent != "" || got.LastReferer != "" {
+		t.Fatalf("the last visit snapshot must be cleared with the trail: %+v", got)
+	}
+	if got.Hits != 3 {
+		t.Fatalf("the lifetime counter must survive clearing visits, got %d", got.Hits)
+	}
+}
+
 func TestSetEnabledChunksLargeIDList(t *testing.T) {
 	ctx := context.Background()
 	dep := newShortLinkTestDep(t)

@@ -147,7 +147,7 @@
       "exportTooMany": "当前筛选共有 {{total}} 条，超过一次导出的上限 {{max}} 条，请缩小筛选范围后再导出。",
     "clearVisits": "清空记录",
     "clearVisitsTitle": "清空访问记录",
-    "clearVisitsConfirm": "确定清空该短链的全部访问记录？此操作不可恢复。",
+    "clearVisitsConfirm": "确定清空该短链的全部访问记录？此操作不可恢复，列表中的累计访问量不会被清零。",
     "clearedVisits": "已清空 {{count}} 条记录",
     "enableModule": "启用短链接功能",
     "enableModuleHint": "关闭后不再生成新短链，已有短链访问将返回 404。",
