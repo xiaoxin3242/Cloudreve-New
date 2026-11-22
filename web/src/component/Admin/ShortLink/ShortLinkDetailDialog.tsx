@@ -496,13 +496,13 @@ const ShortLinkDetailDialog = ({
             <TableContainer sx={{ maxHeight: 360 }}>
               <Table size="small" stickyHeader sx={{ minWidth: 560 }}>
                 <TableHead>
-                <TableRow>
-                  <TableCell>{t("shortlink.visitTime")}</TableCell>
-                  <TableCell>{t("shortlink.visitIp")}</TableCell>
-                  <TableCell>{t("shortlink.visitReferer")}</TableCell>
-                  <TableCell>{t("shortlink.visitUserAgent")}</TableCell>
-                </TableRow>
-              </TableHead>
+                  <TableRow>
+                    <TableCell>{t("shortlink.visitTime")}</TableCell>
+                    <TableCell>{t("shortlink.visitIp")}</TableCell>
+                    <TableCell>{t("shortlink.visitReferer")}</TableCell>
+                    <TableCell>{t("shortlink.visitUserAgent")}</TableCell>
+                  </TableRow>
+                </TableHead>
               <TableBody>
                 {visits.map((visit) => (
                   <TableRow key={visit.id} hover>
@@ -691,16 +691,16 @@ const ShortLinkDetailDialog = ({
 
       {isAdmin && (
         <Dialog open={clearOpen} onClose={() => setClearOpen(false)} maxWidth="xs" fullWidth>
-        <DialogTitle>{t("shortlink.clearVisitsTitle")}</DialogTitle>
-        <DialogContent>
-          <Typography variant="body2">{t("shortlink.clearVisitsConfirm")}</Typography>
-        </DialogContent>
-        <DialogActions>
-          <Button onClick={() => setClearOpen(false)}>{t("shortlink.cancel")}</Button>
-          <Button color="error" variant="contained" onClick={clearVisits}>
-            {t("shortlink.clearVisits")}
-          </Button>
-        </DialogActions>
+          <DialogTitle>{t("shortlink.clearVisitsTitle")}</DialogTitle>
+          <DialogContent>
+            <Typography variant="body2">{t("shortlink.clearVisitsConfirm")}</Typography>
+          </DialogContent>
+          <DialogActions>
+            <Button onClick={() => setClearOpen(false)}>{t("shortlink.cancel")}</Button>
+            <Button color="error" variant="contained" onClick={clearVisits}>
+              {t("shortlink.clearVisits")}
+            </Button>
+          </DialogActions>
         </Dialog>
       )}
     </DraggableDialog>

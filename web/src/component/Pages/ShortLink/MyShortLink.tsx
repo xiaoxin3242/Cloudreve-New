@@ -286,7 +286,7 @@ const MyShortLink = () => {
                             onClick={(e) => {
                               e.stopPropagation();
                               setStatsTarget(link);
-                        setStatsTab(2);
+                              setStatsTab(2);
                             }}
                           >
                             {link.file_name_live || link.file_name || "-"}

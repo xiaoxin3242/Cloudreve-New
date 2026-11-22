@@ -96,6 +96,7 @@ const ShortLinkList = () => {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [deleteTargets, setDeleteTargets] = useState<number[]>([]);
   const [invalidConfirm, setInvalidConfirm] = useState(false);
+  const [bulkAllConfirm, setBulkAllConfirm] = useState<"enable_all" | "disable_all" | null>(null);
 
   const buildParams = useCallback(() => {
     const toIso = (value: string, endOfMinute: boolean) => {
@@ -508,14 +509,14 @@ const ShortLinkList = () => {
               <Button
                 size="small"
                 disabled={busy}
-                onClick={() => runBatch([], "enable_all", t("shortlink.enabledDone"))}
+                onClick={() => setBulkAllConfirm("enable_all")}
               >
                 {t("shortlink.enableAll")}
               </Button>
               <Button
                 size="small"
                 disabled={busy}
-                onClick={() => runBatch([], "disable_all", t("shortlink.disabledDone"))}
+                onClick={() => setBulkAllConfirm("disable_all")}
               >
                 {t("shortlink.disableAll")}
               </Button>
@@ -788,6 +789,46 @@ const ShortLinkList = () => {
               }}
             >
               {t("shortlink.purgeInvalid")}
+            </Button>
+          </DialogActions>
+        </Dialog>
+
+        <Dialog
+          open={bulkAllConfirm !== null}
+          onClose={() => setBulkAllConfirm(null)}
+          maxWidth="xs"
+          fullWidth
+        >
+          <DialogTitle>
+            {bulkAllConfirm === "enable_all"
+              ? t("shortlink.enableAllTitle")
+              : t("shortlink.disableAllTitle")}
+          </DialogTitle>
+          <DialogContent>
+            <Typography variant="body2">
+              {bulkAllConfirm === "enable_all"
+                ? t("shortlink.enableAllConfirm")
+                : t("shortlink.disableAllConfirm")}
+            </Typography>
+          </DialogContent>
+          <DialogActions>
+            <Button onClick={() => setBulkAllConfirm(null)}>{t("shortlink.cancel")}</Button>
+            <Button
+              color={bulkAllConfirm === "disable_all" ? "error" : "primary"}
+              variant="contained"
+              onClick={() => {
+                const action = bulkAllConfirm;
+                setBulkAllConfirm(null);
+                if (action === "enable_all") {
+                  runBatch([], "enable_all", t("shortlink.enabledDone"));
+                } else if (action === "disable_all") {
+                  runBatch([], "disable_all", t("shortlink.disabledDone"));
+                }
+              }}
+            >
+              {bulkAllConfirm === "enable_all"
+                ? t("shortlink.enableAll")
+                : t("shortlink.disableAll")}
             </Button>
           </DialogActions>
         </Dialog>

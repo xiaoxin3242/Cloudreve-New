@@ -206,7 +206,7 @@ export function createShortLink(data: {
 
 export function updateShortLink(
   id: number,
-  data: { slug?: string; force_download?: boolean; remark?: string },
+  data: { slug?: string; force_download?: boolean; remark?: string; uri?: string },
 ): ThunkResponse<ShortLink> {
   return async (dispatch) =>
     await dispatch(send(`/admin/shortlink/${id}`, { method: "PATCH", data }, { ...defaultOpts }));
