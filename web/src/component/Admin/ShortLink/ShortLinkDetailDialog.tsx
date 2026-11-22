@@ -363,7 +363,7 @@ const ShortLinkDetailDialog = ({
                   </Typography>
                 )}
                 <Typography variant="body2">
-                  <strong>{t("shortlink.colHits")}:</strong> {link.hits}
+                  <strong>{t("shortlink.colHits")}:</strong> {t("shortlink.visitsUnit", { count: link.hits })}
                 </Typography>
                 <Typography variant="body2">
                   <strong>{t("shortlink.colCreated")}:</strong>{" "}
