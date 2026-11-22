@@ -123,10 +123,12 @@ const RealnameSection = () => {
             >
               <MenuItem value={0}>{t("realname.noTemplate")}</MenuItem>
               {templates
-                .filter((tpl) => tpl.enabled)
+                // Keep the bound template even when it was disabled: filtering it
+                // out made the select render empty and hid the broken binding.
+                .filter((tpl) => tpl.enabled || tpl.id === templateID)
                 .map((tpl) => (
                   <MenuItem key={tpl.id} value={tpl.id}>
-                    {tpl.name}
+                    {tpl.enabled ? tpl.name : `${tpl.name} · ${t("realname.disabledTag")}`}
                   </MenuItem>
                 ))}
             </TextField>

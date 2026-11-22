@@ -188,10 +188,19 @@ const Realname = () => {
 
     const poll = async () => {
       try {
-        const v = codeConsumed ? await dispatch(getRealnameStatus()) : await dispatch(queryRealname(token));
+        const firstQuery = !codeConsumed;
+        const v = firstQuery ? await dispatch(queryRealname(token)) : await dispatch(getRealnameStatus());
         codeConsumed = true;
         if (stopped) return;
         setVerification(v);
+        // The return code is single-use: leaving it in the URL makes a reload ask
+        // the server to redeem it again, which surfaces as a "not found" error
+        // right after a successful verification.
+        if (firstQuery && v && v.status !== "pending" && v.status !== "processing") {
+          // Keep the code while the session is still running: a reload then
+          // re-redeems it (one failed request) and continues polling the status.
+          stripReturnCode();
+        }
         if (v?.status === "verified") {
           // The verification may have upgraded the group server-side. Refresh the
           // session copy so the sidebar, quotas and permission checks match the new
