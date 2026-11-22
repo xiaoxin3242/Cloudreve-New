@@ -343,13 +343,15 @@ const ShortLinkList = () => {
             <Typography variant="caption" color="text.secondary">
               {t("shortlink.trend")}
             </Typography>
-            <Stack direction="row" alignItems="flex-end" spacing={0.5} sx={{ height: 40, mt: 0.5 }}>
-              {stats && !stats.collect_visits ? (
-                <Typography variant="caption" color="text.secondary">
-                  {t("shortlink.statsUnavailable")}
-                </Typography>
-              ) : (
-                (stats?.trend ?? []).map((point) => (
+            {stats && !stats.collect_visits ? (
+              // The long explanation does not fit into the 40px bar area, where
+              // it used to overflow the card.
+              <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
+                {t("shortlink.statsUnavailable")}
+              </Typography>
+            ) : (
+              <Stack direction="row" alignItems="flex-end" spacing={0.5} sx={{ height: 40, mt: 0.5 }}>
+                {(stats?.trend ?? []).map((point) => (
                   <Tooltip key={point.date} title={t("shortlink.trendPoint", { date: point.date, count: point.count })}>
                     <Box
                       sx={{
@@ -360,9 +362,9 @@ const ShortLinkList = () => {
                       }}
                     />
                   </Tooltip>
-                ))
-              )}
-            </Stack>
+                ))}
+              </Stack>
+            )}
           </Paper>
         </Box>
 
@@ -376,7 +378,7 @@ const ShortLinkList = () => {
                 <Chip
                   key={link.id}
                   size="small"
-                  label={`/${link.slug} · ${link.hits}`}
+                  label={`/${link.slug} · ${t("shortlink.visitsUnit", { count: link.hits })}`}
                   onClick={() => setDetail(link)}
                   clickable
                 />

@@ -71,7 +71,11 @@ const DirectLinkItem = memo(
         {onShortLink && (
           <>
             <Tooltip title={t("application:fileManager.shortLink")}>
-              <IconButton size="small" onClick={() => onShortLink(target)} sx={{ flexShrink: 0 }}>
+              <IconButton
+                size="small"
+                onClick={() => onShortLink(target)}
+                sx={{ flexShrink: 0, display: { xs: "none", sm: "inline-flex" } }}
+              >
                 <BranchForkLink fontSize="small" />
               </IconButton>
             </Tooltip>

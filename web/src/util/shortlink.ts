@@ -9,10 +9,14 @@
  */
 export function buildSlugRegex(symbols: string): RegExp {
   const escaped = symbols.replace(/[.*+?^${}()|[\]\\-]/g, "\\$&");
+  // The server rejects two dots in a row: such a slug looks like a separate
+  // path segment and is easy to mistype in a chat. Keeping the rule here means
+  // the field turns red before the request instead of after it.
+  const noDoubleDot = "(?!.*\\.\\.)";
   if (!escaped) {
-    return /^[A-Za-z0-9]{4,32}$/;
+    return new RegExp(`^${noDoubleDot}[A-Za-z0-9]{4,32}$`);
   }
-  return new RegExp(`^[A-Za-z0-9][A-Za-z0-9${escaped}]{2,30}[A-Za-z0-9]$`);
+  return new RegExp(`^${noDoubleDot}[A-Za-z0-9][A-Za-z0-9${escaped}]{2,30}[A-Za-z0-9]$`);
 }
 
 /** Renders the allowed symbols with spaces so they are readable in a hint. */

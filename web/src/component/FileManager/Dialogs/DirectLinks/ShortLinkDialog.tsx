@@ -12,7 +12,7 @@ import {
   Typography,
 } from "@mui/material";
 import { QRCodeSVG } from "qrcode.react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   createFileShortLink,
@@ -53,6 +53,9 @@ const ShortLinkDialog = ({ open, uri, fileName, onClose }: ShortLinkDialogProps)
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [pendingDelete, setPendingDelete] = useState<number | null>(null);
+  // Reopening the dialog for another file can leave the previous list request in
+  // flight; only the newest answer may fill the list.
+  const loadSeq = useRef(0);
 
   // The punctuation allowed in a slug comes from the admin settings; the hint
   // and the client-side check mirror the server rules.
@@ -73,11 +76,16 @@ const ShortLinkDialog = ({ open, uri, fileName, onClose }: ShortLinkDialogProps)
 
   const load = useCallback(() => {
     if (!uri) return;
+    const seq = ++loadSeq.current;
     setLoading(true);
     dispatch(listFileShortLinks(uri))
-      .then((res) => setItems(res ?? []))
+      .then((res) => {
+        if (seq === loadSeq.current) setItems(res ?? []);
+      })
       .catch(() => undefined)
-      .finally(() => setLoading(false));
+      .finally(() => {
+        if (seq === loadSeq.current) setLoading(false);
+      });
   }, [dispatch, uri]);
 
   useEffect(() => {
@@ -281,7 +289,8 @@ const ShortLinkDialog = ({ open, uri, fileName, onClose }: ShortLinkDialogProps)
                         </Typography>
                       )}
                       <Typography variant="caption" color="text.secondary">
-                        {item.hits} · {item.force_download ? t("application:modals.forceDownload") : ""}
+                        {item.hits}
+                        {item.force_download ? ` · ${t("application:modals.forceDownload")}` : ""}
                       </Typography>
                     </Box>
                     <Button size="small" onClick={() => copyToClipboard(item.url)}>
