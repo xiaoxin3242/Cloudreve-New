@@ -57,6 +57,9 @@ const ShortLinkDialog = ({ open, uri, fileName, onClose }: ShortLinkDialogProps)
   const [created, setCreated] = useState<ShortLink | null>(null);
   const [loading, setLoading] = useState(false);
   const [creating, setCreating] = useState(false);
+  // In-flight guard for the delete confirm: a double click would fire the
+  // request twice and the second run would fail on the missing link.
+  const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [pendingDelete, setPendingDelete] = useState<number | null>(null);
@@ -165,7 +168,9 @@ const ShortLinkDialog = ({ open, uri, fileName, onClose }: ShortLinkDialogProps)
   };
 
   const remove = (id: number) => {
+    if (deleting) return;
     setPendingDelete(null);
+    setDeleting(true);
     dispatch(deleteFileShortLink(id))
       .then(() => {
         setItems((prev) => prev.filter((item) => item.id !== id));
@@ -173,7 +178,8 @@ const ShortLinkDialog = ({ open, uri, fileName, onClose }: ShortLinkDialogProps)
           setCreated(null);
         }
       })
-      .catch((e) => setError(e instanceof Error ? e.message : t("application:modals.shortLinkFailed")));
+      .catch((e) => setError(e instanceof Error ? e.message : t("application:modals.shortLinkFailed")))
+      .finally(() => setDeleting(false));
   };
 
   return (
@@ -364,7 +370,12 @@ const ShortLinkDialog = ({ open, uri, fileName, onClose }: ShortLinkDialogProps)
         </DialogContent>
         <DialogActions>
           <Button onClick={() => setPendingDelete(null)}>{t("application:modals.shortLinkCancel")}</Button>
-          <Button color="error" variant="contained" onClick={() => pendingDelete !== null && remove(pendingDelete)}>
+          <Button
+            color="error"
+            variant="contained"
+            onClick={() => pendingDelete !== null && remove(pendingDelete)}
+            disabled={deleting}
+          >
             {t("application:modals.shortLinkDelete")}
           </Button>
         </DialogActions>

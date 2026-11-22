@@ -131,7 +131,7 @@ const MyShortLink = () => {
   };
 
   const remove = () => {
-    if (!deleteTarget) return;
+    if (!deleteTarget || busy) return;
     const target = deleteTarget;
     setDeleteTarget(null);
     setBusy(true);

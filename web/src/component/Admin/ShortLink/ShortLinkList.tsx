@@ -203,6 +203,10 @@ const ShortLinkList = () => {
     doneMessage: string,
     options?: { domain_id?: number },
   ) => {
+    // Reentry guard: the confirm buttons inside the delete / purge / bulk
+    // dialogs are not disabled while a request runs, so a double click would
+    // fire the same batch twice.
+    if (busy) return;
     setBusy(true);
     setNotice("");
     setError("");
