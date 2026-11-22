@@ -309,21 +309,6 @@ func NormalizeSymbolsString(raw string) string {
 	return strings.Join(normalizeSymbols(raw), "")
 }
 
-// PublicURL builds the user-facing short URL. When a dedicated short domain is
-// configured it wins over the site URL.
-func PublicURL(ctx context.Context, dep dependency.Dep, siteBase string, slug string) string {
-	return buildURL(LoadSettings(ctx, dep), siteBase, slug)
-}
-
-func buildURL(s Settings, siteBase string, slug string) string {
-	base := s.Domain
-	if base == "" {
-		base = siteBase
-	}
-	base = strings.TrimRight(base, "/")
-	return base + "/" + s.Prefix + "/" + slug
-}
-
 // MatchPath splits /{prefix}/{slug} for the frontend middleware. It returns
 // false for every path that is not an exact two-segment short link.
 func MatchPath(path string, prefix string) (slug string, ok bool) {

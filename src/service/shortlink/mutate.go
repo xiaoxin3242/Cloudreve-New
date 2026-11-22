@@ -305,6 +305,13 @@ func SetDomain(ctx context.Context, dep dependency.Dep, ids []int, domainID int)
 		query := rebind(drv.Dialect(), `UPDATE short_links SET domain_id = ?, updated_at = ? WHERE id IN (`+placeholders(len(chunk))+`)`)
 		var res sql.Result
 		if err := drv.Exec(ctx, query, args, &res); err != nil {
+			if strings.Contains(strings.ToLower(err.Error()), "unique") ||
+				strings.Contains(strings.ToLower(err.Error()), "duplicate") {
+				// Moving a link into a scope where its slug is already taken
+				// violates the per-domain unique index: explain that instead of
+				// surfacing a raw database error.
+				return total, fmt.Errorf("some links use a slug that already exists in the target domain")
+			}
 			return total, fmt.Errorf("failed to update short links: %w", err)
 		}
 		if n, err := res.RowsAffected(); err == nil {
