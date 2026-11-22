@@ -312,7 +312,7 @@ const ShortLinkDetailDialog = ({
           value={tab}
           onChange={(_e, value) => setTab(value)}
           variant="fullWidth"
-          sx={{ mb: 2 }}
+          sx={{ mb: 2, "& .MuiTab-root": { minWidth: 0, px: { xs: 1, sm: 2 } } }}
         >
           <Tab label={t("shortlink.tabOverview")} />
           <Tab label={t("shortlink.tabVisits")} />
