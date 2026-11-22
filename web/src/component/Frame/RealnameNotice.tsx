@@ -61,6 +61,15 @@ const RealnameNotice = () => {
           setConfig(resp);
           setReadKey(key);
           setOpen(true);
+          return;
+        }
+
+        // A verification that is about to expire also warrants a login reminder:
+        // the user still has time to re-verify before losing access.
+        if (verification?.expiring_soon && resp.notify_login) {
+          setConfig(resp);
+          setReadKey(key);
+          setOpen(true);
         }
       })
       .catch(() => undefined);
@@ -78,10 +87,16 @@ const RealnameNotice = () => {
 
   const handleClose: DialogProps["onClose"] = () => dismiss(false);
   const expired = config?.verification?.status === "expired";
+  const expiringSoon = config?.verification?.status === "verified" && config?.verification?.expiring_soon;
+  const noticeBody = expired
+    ? t("realname.expiryLoginExpired")
+    : expiringSoon
+      ? t("realname.expiryLoginSoon")
+      : null;
 
   return (
     <DraggableDialog
-      title={expired ? t("realname.title") : t("realname.newUserTitle")}
+      title={expired || expiringSoon ? t("realname.title") : t("realname.newUserTitle")}
       showActions
       okText={t("realname.start")}
       showCancel
@@ -96,8 +111,8 @@ const RealnameNotice = () => {
     >
       <DialogContent>
         <Box sx={{ overflowWrap: "break-word" }}>
-          {expired ? (
-            <Typography variant="body2">{t("realname.expiryLoginExpired")}</Typography>
+          {noticeBody ? (
+            <Typography variant="body2">{noticeBody}</Typography>
           ) : config?.new_user_prompt_text ? (
             <Box
               sx={{ "& a": { color: "primary.main" } }}

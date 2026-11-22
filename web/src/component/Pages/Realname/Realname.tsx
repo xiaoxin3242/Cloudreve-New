@@ -532,6 +532,12 @@ const Realname = () => {
                       )}
                     </Stack>
 
+                    {current.status === "verified" && current.expiring_soon && (
+                      <Alert severity="warning" sx={{ mt: 1.5 }}>
+                        {t("realname.expiryLoginSoon")}
+                      </Alert>
+                    )}
+
                     {current.status === "verified" && (
                       <Grid2 container spacing={2} sx={{ mt: 1.5 }}>
                         {current.real_name_mask && (

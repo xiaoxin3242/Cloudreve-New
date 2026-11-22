@@ -601,17 +601,17 @@ const TemplateTab = () => {
         </Button>
       </Box>
       <TableContainer component={StyledTableContainerPaper}>
-        <Table size="small" stickyHeader sx={{ minWidth: 680 }}>
+        <Table size="small" stickyHeader sx={{ minWidth: 680, tableLayout: "fixed" }}>
           <TableHead>
             <TableRow>
-              <TableCell>{t("realname.colName")}</TableCell>
-              <TableCell>{t("realname.colProvider")}</TableCell>
-              <TableCell>{t("realname.colMethods")}</TableCell>
-              <TableCell align="right">{t("realname.colPrice")}</TableCell>
-              <TableCell align="right">{t("realname.colFree")}</TableCell>
-              <TableCell align="right">{t("realname.colValidity")}</TableCell>
-              <TableCell>{t("realname.colStatus")}</TableCell>
-              <TableCell align="right">{t("realname.colActions")}</TableCell>
+              <TableCell width={160}>{t("realname.colName")}</TableCell>
+              <TableCell width={90}>{t("realname.colProvider")}</TableCell>
+              <TableCell width={140}>{t("realname.colMethods")}</TableCell>
+              <TableCell align="right" width={90}>{t("realname.colPrice")}</TableCell>
+              <TableCell align="right" width={70}>{t("realname.colFree")}</TableCell>
+              <TableCell align="right" width={90}>{t("realname.colValidity")}</TableCell>
+              <TableCell width={80}>{t("realname.colStatus")}</TableCell>
+              <TableCell align="right" width={110}>{t("realname.colActions")}</TableCell>
             </TableRow>
           </TableHead>
           <TableBody>
