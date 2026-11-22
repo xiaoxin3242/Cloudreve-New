@@ -126,7 +126,7 @@
     "symbolsHint": "勾选后，自定义短链接中可以使用这些符号（字母和数字始终可用）。",
     "forceDownload": "强制下载",
     "enabledLabel": "启用该短链",
-    "invalidHint": "目标直链已不存在，该短链已自动停用。",
+    "invalidHint": "目标直链已不存在，该短链已自动停用。在下方选择新文件即可恢复。",
     "detailTitle": "短链 /{{slug}}",
     "tabOverview": "概览",
     "tabVisits": "访问记录",

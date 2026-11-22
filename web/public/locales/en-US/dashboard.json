@@ -126,7 +126,7 @@
     "symbolsHint": "Checked symbols may appear inside a custom short link. Letters and digits are always allowed.",
     "forceDownload": "Force download",
     "enabledLabel": "Enable this short link",
-    "invalidHint": "The target direct link no longer exists; this short link was disabled automatically.",
+    "invalidHint": "The target direct link no longer exists; this short link was disabled automatically. Pick a new file below to restore it.",
     "detailTitle": "Short link /{{slug}}",
     "tabOverview": "Overview",
     "tabVisits": "Visits",

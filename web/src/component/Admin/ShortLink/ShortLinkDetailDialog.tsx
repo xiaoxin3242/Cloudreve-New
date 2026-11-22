@@ -4,6 +4,7 @@ import {
   Button,
   ButtonBase,
   Checkbox,
+  Chip,
   Dialog,
   DialogActions,
   DialogContent,
@@ -333,6 +334,20 @@ const ShortLinkDetailDialog = ({
                 <Button size="small" sx={{ flexShrink: 0 }} onClick={() => copyToClipboard(link.url)}>
                   {t("shortlink.copy")}
                 </Button>
+                {/* The overview used to look identical for a working and a dead
+                    link; the state is now visible without opening the settings tab. */}
+                <Chip
+                  size="small"
+                  sx={{ flexShrink: 0 }}
+                  color={link.invalidated ? "error" : link.enabled ? "success" : "default"}
+                  label={
+                    link.invalidated
+                      ? t("shortlink.statusInvalid")
+                      : link.enabled
+                        ? t("shortlink.statusEnabled")
+                        : t("shortlink.statusDisabled")
+                  }
+                />
               </Stack>
 
               <Typography variant="caption" color="text.secondary" sx={{ mt: 2, display: "block" }}>
