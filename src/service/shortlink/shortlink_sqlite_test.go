@@ -1243,6 +1243,60 @@ func TestLookupRecordIsCaseInsensitive(t *testing.T) {
 	}
 }
 
+func TestRestoreInvalidReEnablesOnlyInvalidLinks(t *testing.T) {
+	ctx := context.Background()
+	dep := newShortLinkTestDep(t)
+	InvalidateSettings()
+	InvalidateSlugCache()
+	defer InvalidateSettings()
+	defer InvalidateSlugCache()
+
+	if err := EnsureSchema(ctx, dep, dep.Logger()); err != nil {
+		t.Fatalf("ensure schema: %v", err)
+	}
+
+	settings := Settings{Enabled: true, AllowCustom: true, Length: 8}
+	link, err := Create(ctx, dep, CreateInput{
+		Slug: "restorelink", DirectLinkID: 5, FileID: 5, FileName: "f", OwnerID: 1, CreatedBy: 1,
+	}, settings, "https://example.com")
+	if err != nil {
+		t.Fatalf("create: %v", err)
+	}
+
+	// An earlier visit found the target missing.
+	markInvalid(dep, link.ID)
+	got, err := Get(ctx, dep, link.ID, "")
+	if err != nil || got == nil {
+		t.Fatalf("get after invalidation: link=%+v err=%v", got, err)
+	}
+	if !got.Invalidated || got.Enabled {
+		t.Fatalf("an invalid link must be disabled: %+v", got)
+	}
+
+	// The file is back: the next visit restores the link.
+	restoreInvalid(dep, link.ID)
+	got, err = Get(ctx, dep, link.ID, "")
+	if err != nil || got == nil {
+		t.Fatalf("get after restore: link=%+v err=%v", got, err)
+	}
+	if got.Invalidated || !got.Enabled {
+		t.Fatalf("a restored link must serve again: %+v", got)
+	}
+
+	// A link switched off on purpose must never be switched back on.
+	if _, err := SetEnabled(ctx, dep, []int{link.ID}, false); err != nil {
+		t.Fatalf("disable: %v", err)
+	}
+	restoreInvalid(dep, link.ID)
+	got, err = Get(ctx, dep, link.ID, "")
+	if err != nil || got == nil {
+		t.Fatalf("get after disabled restore: link=%+v err=%v", got, err)
+	}
+	if got.Enabled {
+		t.Fatal("a link switched off on purpose must stay off")
+	}
+}
+
 func TestHintPageEscapesSiteName(t *testing.T) {
 	page := hintPage(`<script>alert(1)</script>`, "title", "message")
 	if strings.Contains(page, "<script>") {

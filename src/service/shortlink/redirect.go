@@ -89,7 +89,9 @@ func TryServe(c *gin.Context, dep dependency.Dep) bool {
 		notFound(c, dep)
 		return true
 	}
-	if !rec.Enabled || rec.Invalidated {
+	if !rec.Enabled && !rec.Invalidated {
+		// Disabled on purpose by its owner or an admin: never switch it back on
+		// behind their back, even when the target still exists.
 		notFound(c, dep)
 		return true
 	}
@@ -116,11 +118,25 @@ func TryServe(c *gin.Context, dep dependency.Dep) bool {
 		}
 		return true
 	}
-	if dl.Edges.File == nil || dl.Edges.File.Edges.Owner == nil {
+	if dl.Edges.File == nil {
+		// The direct link survived but its file is gone (moved to the trash or
+		// deleted on the storage side). Answering 500 forever would hide the
+		// failure: mark the link invalid so the management page offers a repair.
+		markInvalid(dep, rec.ID)
+		notFound(c, dep)
+		return true
+	}
+	if dl.Edges.File.Edges.Owner == nil {
 		// The eager loading above should always fill this in; treat a missing
-		// edge as a server-side inconsistency rather than disabling the link.
+		// owner as a server-side inconsistency rather than disabling the link.
 		serverError(c, dep)
 		return true
+	}
+	// An earlier visit marked the link invalid because the target was missing.
+	// The file came back (for example restored from the trash), so the link can
+	// serve again instead of staying dead forever.
+	if rec.Invalidated {
+		restoreInvalid(dep, rec.ID)
 	}
 
 	// The visit is only recorded once the redirect target is known: a link whose
@@ -246,6 +262,22 @@ func markInvalid(dep dependency.Dep, id int) {
 	query := rebind(drv.Dialect(), `UPDATE short_links SET invalidated = 1, enabled = 0, updated_at = ? WHERE id = ?`)
 	if err := drv.Exec(context.Background(), query, []any{time.Now(), id}, &res); err != nil {
 		dep.Logger().Debug("Failed to mark short link %d as invalid: %s", id, err)
+	}
+	InvalidateSlugCache()
+}
+
+// restoreInvalid clears the "target removed" flag after the target file came
+// back. The WHERE clause limits this to links an earlier visit flagged: a link
+// switched off on purpose must stay off.
+func restoreInvalid(dep dependency.Dep, id int) {
+	drv := dep.DBClient().Driver()
+	if drv == nil {
+		return
+	}
+	var res sql.Result
+	query := rebind(drv.Dialect(), `UPDATE short_links SET invalidated = 0, enabled = 1, updated_at = ? WHERE id = ? AND invalidated = 1`)
+	if err := drv.Exec(context.Background(), query, []any{time.Now(), id}, &res); err != nil {
+		dep.Logger().Debug("Failed to restore short link %d: %s", id, err)
 	}
 	InvalidateSlugCache()
 }
