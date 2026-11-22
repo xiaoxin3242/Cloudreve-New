@@ -374,7 +374,8 @@ func UserUpdateShortLink(c *gin.Context) {
 			return
 		}
 		if trimmed != link.Slug {
-			taken, err := shortlink.SlugTakenExcept(c, dep, trimmed, id)
+			// Uniqueness is scoped to the link's own domain.
+			taken, err := shortlink.SlugTakenExcept(c, dep, trimmed, link.DomainID, id)
 			if err != nil {
 				c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeDBError, "failed to check the keyword", err)))
 				return

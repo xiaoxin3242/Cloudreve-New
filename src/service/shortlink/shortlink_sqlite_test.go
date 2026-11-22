@@ -140,7 +140,7 @@ func TestSlugSyntaxAndKeywords(t *testing.T) {
 
 	// Generated slugs must honour the whitelist as well, otherwise enabling it
 	// would only restrict custom keywords.
-	generated, err := UniqueSlug(ctx, dep, Settings{Length: 8})
+	generated, err := UniqueSlug(ctx, dep, Settings{Length: 8}, 0)
 	if err != nil {
 		t.Fatalf("generate whitelisted slug: %v", err)
 	}
@@ -191,7 +191,7 @@ func TestShortLinkLifecycleSQLite(t *testing.T) {
 	if _, err := Create(ctx, dep, CreateInput{Slug: "promo123", DirectLinkID: 8, FileID: 4}, settings, siteBase); err == nil {
 		t.Fatal("duplicate slug must be rejected")
 	}
-	taken, err := SlugTaken(ctx, dep, "PROMO123")
+	taken, err := SlugTaken(ctx, dep, "PROMO123", 0)
 	if err != nil || !taken {
 		t.Fatalf("slug lookup must be case-insensitive, taken=%v err=%v", taken, err)
 	}
@@ -443,6 +443,100 @@ func TestDomainsLifecycleSQLite(t *testing.T) {
 	}
 	if final.DomainID != 0 || final.URL != siteBase+"/l/domlink1" {
 		t.Fatalf("link did not fall back to the default domain: id=%d url=%q", final.DomainID, final.URL)
+	}
+}
+
+func TestPerDomainSlugUniqueness(t *testing.T) {
+	ctx := context.Background()
+	dep := newShortLinkTestDep(t)
+	InvalidateSettings()
+	InvalidateKeywords()
+	InvalidateDomains()
+	InvalidateSlugCache()
+	defer InvalidateSettings()
+	defer InvalidateKeywords()
+	defer InvalidateDomains()
+	defer InvalidateSlugCache()
+
+	if err := EnsureSchema(ctx, dep, dep.Logger()); err != nil {
+		t.Fatalf("ensure schema: %v", err)
+	}
+
+	const siteBase = "https://pan.example.com"
+	settings := Settings{Enabled: true, AllowCustom: true, Length: 8}
+
+	a, err := SaveDomain(ctx, dep, DomainInput{URL: "https://www.aaa.com", Enabled: true})
+	if err != nil {
+		t.Fatalf("save domain a: %v", err)
+	}
+	b, err := SaveDomain(ctx, dep, DomainInput{URL: "https://www.bbb.com", Enabled: true})
+	if err != nil {
+		t.Fatalf("save domain b: %v", err)
+	}
+
+	// The same custom slug may live on different domains: every managed domain
+	// is an independent namespace.
+	onA, err := Create(ctx, dep, CreateInput{Slug: "shared", DirectLinkID: 7, DomainID: a.ID}, settings, siteBase)
+	if err != nil {
+		t.Fatalf("create on domain a: %v", err)
+	}
+	if onA.URL != "https://www.aaa.com/l/shared" {
+		t.Fatalf("unexpected url on a: %q", onA.URL)
+	}
+	onB, err := Create(ctx, dep, CreateInput{Slug: "shared", DirectLinkID: 8, DomainID: b.ID}, settings, siteBase)
+	if err != nil {
+		t.Fatalf("the same slug must be allowed on another domain: %v", err)
+	}
+	if onB.URL != "https://www.bbb.com/l/shared" {
+		t.Fatalf("unexpected url on b: %q", onB.URL)
+	}
+
+	// Inside one domain the slug stays unique, case-insensitively.
+	if _, err := Create(ctx, dep, CreateInput{Slug: "SHARED", DirectLinkID: 9, DomainID: a.ID}, settings, siteBase); err == nil {
+		t.Fatal("a case variant must be rejected within the same domain")
+	}
+
+	// The redirect resolves by the host the request arrived on.
+	recA, err := lookupRecord(ctx, dep, a.ID, "shared")
+	if err != nil || recA == nil || recA.DirectLinkID != 7 {
+		t.Fatalf("lookup on scope a: rec=%+v err=%v", recA, err)
+	}
+	recB, err := lookupRecord(ctx, dep, b.ID, "shared")
+	if err != nil || recB == nil || recB.DirectLinkID != 8 {
+		t.Fatalf("lookup on scope b: rec=%+v err=%v", recB, err)
+	}
+	recDefault, err := lookupRecord(ctx, dep, 0, "shared")
+	if err != nil || recDefault != nil {
+		t.Fatalf("the default scope must not see a domain-scoped slug: rec=%+v err=%v", recDefault, err)
+	}
+
+	// Deleting domain b unbinds its link; the default scope has no "shared" yet,
+	// so the link keeps its slug.
+	if _, err := DeleteDomains(ctx, dep, []int{b.ID}); err != nil {
+		t.Fatalf("delete domain b: %v", err)
+	}
+	moved, err := Get(ctx, dep, onB.ID, siteBase)
+	if err != nil || moved == nil {
+		t.Fatalf("reload unbound link: %v", err)
+	}
+	if moved.DomainID != 0 {
+		t.Fatalf("link was not unbound: %+v", moved)
+	}
+	if moved.Slug != "shared" {
+		t.Fatalf("a non-colliding slug must keep its name: %q", moved.Slug)
+	}
+
+	// Now the default scope also has "shared": deleting domain a must rename
+	// the colliding link instead of breaking the unique index.
+	if _, err := DeleteDomains(ctx, dep, []int{a.ID}); err != nil {
+		t.Fatalf("delete domain a: %v", err)
+	}
+	renamed, err := Get(ctx, dep, onA.ID, siteBase)
+	if err != nil || renamed == nil {
+		t.Fatalf("reload renamed link: %v", err)
+	}
+	if renamed.DomainID != 0 || renamed.Slug == "shared" || !strings.HasPrefix(renamed.Slug, "shared-") {
+		t.Fatalf("colliding link was not renamed: id=%d slug=%q", renamed.DomainID, renamed.Slug)
 	}
 }
 
@@ -792,7 +886,7 @@ func TestCacheAndMaintenanceSQLite(t *testing.T) {
 	}
 
 	// The first lookup fills the cache.
-	rec, err := lookupRecord(ctx, dep, link.Slug)
+	rec, err := lookupRecord(ctx, dep, 0, link.Slug)
 	if err != nil || rec == nil || rec.DirectLinkID != 11 {
 		t.Fatalf("lookup record: rec=%+v err=%v", rec, err)
 	}
@@ -802,7 +896,7 @@ func TestCacheAndMaintenanceSQLite(t *testing.T) {
 	if _, err := SetEnabled(ctx, dep, []int{link.ID}, false); err != nil {
 		t.Fatalf("disable: %v", err)
 	}
-	rec, _ = lookupRecord(ctx, dep, link.Slug)
+	rec, _ = lookupRecord(ctx, dep, 0, link.Slug)
 	if rec == nil || rec.Enabled {
 		t.Fatalf("cache was not invalidated after disabling: %+v", rec)
 	}
@@ -1354,7 +1448,7 @@ func TestLookupRecordIsCaseInsensitive(t *testing.T) {
 		t.Fatalf("create: %v", err)
 	}
 
-	rec, err := lookupRecord(ctx, dep, strings.ToLower(link.Slug))
+	rec, err := lookupRecord(ctx, dep, 0, strings.ToLower(link.Slug))
 	if err != nil {
 		t.Fatalf("lookup: %v", err)
 	}

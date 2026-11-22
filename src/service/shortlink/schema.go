@@ -89,6 +89,11 @@ func EnsureSchema(ctx context.Context, dep dependency.Dep, l logging.Logger) err
 			// before an index was added keeps skipping the CREATE TABLE above, so
 			// every index is also issued on its own. A duplicate name error is
 			// ignored by the best-effort loop below, which keeps this idempotent.
+			// Slug uniqueness is per domain: the old unique key is replaced by a
+			// plain lookup index plus a composite unique (slug, domain_id).
+			"ALTER TABLE `short_links` DROP INDEX `short_links_slug`",
+			"ALTER TABLE `short_links` ADD INDEX `short_links_slug` (`slug`)",
+			"ALTER TABLE `short_links` ADD UNIQUE INDEX `short_links_slug_domain` (`slug`, `domain_id`)",
 			"CREATE INDEX `short_links_direct_link` ON `short_links` (`direct_link_id`)",
 			"CREATE INDEX `short_links_file` ON `short_links` (`file_id`)",
 			"CREATE INDEX `short_links_owner` ON `short_links` (`owner_id`)",
@@ -122,7 +127,13 @@ func EnsureSchema(ctx context.Context, dep dependency.Dep, l logging.Logger) err
   "last_referer" varchar(512) NOT NULL DEFAULT '',
   "domain_id" bigint NOT NULL DEFAULT 0
 )`,
-			`CREATE UNIQUE INDEX IF NOT EXISTS "short_links_slug" ON "short_links" ("slug")`,
+			// Slug uniqueness is per domain: the old unique slug index is dropped
+			// first (existing installations still carry it), a plain index serves
+			// the lookup and the case-insensitive composite unique keeps one slug
+			// per scope, letting the same short code exist on other domains.
+			`DROP INDEX IF EXISTS "short_links_slug"`,
+			`CREATE INDEX IF NOT EXISTS "short_links_slug" ON "short_links" ("slug")`,
+			`CREATE UNIQUE INDEX IF NOT EXISTS "short_links_slug_domain" ON "short_links" (lower("slug"), "domain_id")`,
 			`CREATE INDEX IF NOT EXISTS "short_links_direct_link" ON "short_links" ("direct_link_id")`,
 			`CREATE INDEX IF NOT EXISTS "short_links_file" ON "short_links" ("file_id")`,
 			`CREATE INDEX IF NOT EXISTS "short_links_owner" ON "short_links" ("owner_id")`,
@@ -186,7 +197,12 @@ func EnsureSchema(ctx context.Context, dep dependency.Dep, l logging.Logger) err
   "last_referer" varchar(512) NOT NULL DEFAULT '',
   "domain_id" bigint NOT NULL DEFAULT 0
 )`,
-			`CREATE UNIQUE INDEX IF NOT EXISTS "short_links_slug" ON "short_links" ("slug")`,
+			// Slug uniqueness is per domain, same as PostgreSQL above: drop the
+			// old unique slug index, add a plain lookup index and the composite
+			// case-insensitive unique.
+			`DROP INDEX IF EXISTS "short_links_slug"`,
+			`CREATE INDEX IF NOT EXISTS "short_links_slug" ON "short_links" ("slug")`,
+			`CREATE UNIQUE INDEX IF NOT EXISTS "short_links_slug_domain" ON "short_links" (lower("slug"), "domain_id")`,
 			`CREATE INDEX IF NOT EXISTS "short_links_direct_link" ON "short_links" ("direct_link_id")`,
 			`CREATE INDEX IF NOT EXISTS "short_links_file" ON "short_links" ("file_id")`,
 			`CREATE INDEX IF NOT EXISTS "short_links_owner" ON "short_links" ("owner_id")`,

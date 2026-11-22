@@ -181,6 +181,9 @@ func List(ctx context.Context, dep dependency.Dep, f Filter, siteBase string) (*
 	// the context expires.
 	rows.Close()
 
+	// Domain-aware public URLs; safe here because the result set is closed.
+	resolveLinkURLs(ctx, dep, items, settings, siteBase)
+
 	// Window counters depend on the module's own tables; when the schema is not
 	// ready (bootstrap failed) they are skipped instead of failing the whole list.
 	ready := Ready()
@@ -244,6 +247,8 @@ func Get(ctx context.Context, dep dependency.Dep, id int, siteBase string) (*Lin
 			dep.Logger().Debug("Failed to read the file size of short link %d: %s", link.ID, sizeErr)
 		}
 	}
+	// The result set is closed at this point, so the domains table may be read.
+	resolveLinkURLs(ctx, dep, []*Link{link}, LoadSettings(ctx, dep), siteBase)
 	return link, nil
 }
 
@@ -295,6 +300,8 @@ FROM short_links`)
 		res.Top = append(res.Top, link)
 	}
 	rows.Close()
+	// The result set is closed, so the domains table may be read.
+	resolveLinkURLs(ctx, dep, res.Top, settings, siteBase)
 
 	// Trend and the "today" counter only exist when the module can actually
 	// record visits: a disabled switch or a missing schema both mean zero.
@@ -333,9 +340,9 @@ func scanLink(rows entsql.Rows, settings Settings, siteBase string, dep dependen
 		link.LastAccessAt = &t
 	}
 
-	// The public URL follows the domain the link is bound to; a domain that was
-	// deleted meanwhile falls back to the default base instead of a dead host.
-	link.URL = DomainBase(context.Background(), dep, settings, siteBase, link.DomainID) + "/" + settings.Prefix + "/" + link.Slug
+	// The public URL is resolved by resolveLinkURLs AFTER the result set has
+	// been released: it may need the domains table, and a nested query on the
+	// same single connection (SQLite) would block forever.
 	name := link.FileNameLive
 	if name == "" {
 		name = link.FileName
@@ -348,6 +355,16 @@ func scanLink(rows entsql.Rows, settings Settings, siteBase string, dep dependen
 		}
 	}
 	return link, nil
+}
+
+// resolveLinkURLs builds every link's public URL from its bound domain. It
+// must only run after the result set carrying the links has been closed: it
+// reads the domains table, which would deadlock on a single-connection SQLite
+// if called inside the scan loop.
+func resolveLinkURLs(ctx context.Context, dep dependency.Dep, items []*Link, settings Settings, siteBase string) {
+	for _, link := range items {
+		link.URL = DomainBase(ctx, dep, settings, siteBase, link.DomainID) + "/" + settings.Prefix + "/" + link.Slug
+	}
 }
 
 func normalizePage(page, pageSize int) (int, int) {

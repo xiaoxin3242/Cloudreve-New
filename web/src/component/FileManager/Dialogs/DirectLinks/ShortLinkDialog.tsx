@@ -119,8 +119,14 @@ const ShortLinkDialog = ({ open, uri, fileName, onClose }: ShortLinkDialogProps)
     if (!uri) return;
     const typed = policy?.allow_custom === false ? "" : slug.trim();
     // Catch the obvious duplicate before the request: a code already used by
-    // this file would only come back as a server error.
-    if (typed && items.some((item) => item.slug.toLowerCase() === typed.toLowerCase())) {
+    // this file on the SELECTED domain would only come back as a server error.
+    // Uniqueness is scoped per domain, so the same code may live on another one.
+    if (
+      typed &&
+      items.some(
+        (item) => item.slug.toLowerCase() === typed.toLowerCase() && (item.domain_id ?? 0) === domainId,
+      )
+    ) {
       setError(t("application:modals.shortLinkSlugTaken"));
       return;
     }

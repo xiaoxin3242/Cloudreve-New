@@ -78,7 +78,11 @@ func TryServe(c *gin.Context, dep dependency.Dep) bool {
 		return true
 	}
 
-	rec, err := lookupRecord(c.Request.Context(), dep, slug)
+	// Every managed domain is its own slug namespace: /v/123 may exist on two
+	// domains at once, so the lookup is scoped by the host the request arrived
+	// on. Hosts that are not managed resolve to the default domain.
+	domainID := DomainIDForHost(c.Request.Context(), dep, c.Request.Host)
+	rec, err := lookupRecord(c.Request.Context(), dep, domainID, slug)
 	if err != nil {
 		// A database outage must not look like a missing link: the operator has to
 		// see the failure in the logs instead of every short link silently 404ing.
@@ -247,8 +251,8 @@ func redirectTo(c *gin.Context, target string) {
 	c.Abort()
 }
 
-func lookupRecord(ctx context.Context, dep dependency.Dep, slug string) (*redirectRecord, error) {
-	if rec, ok := cachedRecord(slug); ok {
+func lookupRecord(ctx context.Context, dep dependency.Dep, domainID int, slug string) (*redirectRecord, error) {
+	if rec, ok := cachedRecord(domainID, slug); ok {
 		return rec, nil
 	}
 
@@ -259,11 +263,12 @@ func lookupRecord(ctx context.Context, dep dependency.Dep, slug string) (*redire
 
 	// The lookup is case-insensitive like the duplicate check: Postgres compares
 	// strings by bytes, so a link created as "ABC" would otherwise be unreachable
-	// as "abc" while SlugTaken already refused the second spelling.
+	// as "abc" while SlugTaken already refused the second spelling. The scope is
+	// the domain the request arrived on; the default domain is scope 0.
 	query := rebind(drv.Dialect(), `SELECT id, direct_link_id, enabled, invalidated, force_download, file_name
-FROM short_links WHERE LOWER(slug) = LOWER(?) LIMIT 1`)
+FROM short_links WHERE LOWER(slug) = LOWER(?) AND domain_id = ? LIMIT 1`)
 	var rows entsql.Rows
-	if err := drv.Query(ctx, query, []any{slug}, &rows); err != nil {
+	if err := drv.Query(ctx, query, []any{slug, domainID}, &rows); err != nil {
 		return nil, fmt.Errorf("failed to query short link: %w", err)
 	}
 	defer rows.Close()
@@ -274,7 +279,7 @@ FROM short_links WHERE LOWER(slug) = LOWER(?) LIMIT 1`)
 			// a healthy link for a whole TTL after a transient database hiccup.
 			return nil, fmt.Errorf("failed to read short link: %w", err)
 		}
-		storeRecord(slug, nil)
+		storeRecord(domainID, slug, nil)
 		return nil, nil
 	}
 	var rec redirectRecord
@@ -285,7 +290,7 @@ FROM short_links WHERE LOWER(slug) = LOWER(?) LIMIT 1`)
 	rec.Enabled = enabled == 1
 	rec.Invalidated = invalidated == 1
 	rec.ForceDownload = forceDownload == 1
-	storeRecord(slug, &rec)
+	storeRecord(domainID, slug, &rec)
 	return &rec, nil
 }
 

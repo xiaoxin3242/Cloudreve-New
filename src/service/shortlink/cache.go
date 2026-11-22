@@ -1,6 +1,8 @@
 package shortlink
 
 import (
+	"strconv"
+	"strings"
 	"sync"
 	"time"
 )
@@ -21,11 +23,18 @@ var (
 	slugCache   = map[string]cachedLookup{}
 )
 
+// lookupKey scopes the cache per domain: the same slug can legitimately exist
+// on two managed domains, and the lookup is case-insensitive so /v/ABC must
+// hit the entry stored for /v/abc.
+func lookupKey(domainID int, slug string) string {
+	return strconv.Itoa(domainID) + ":" + strings.ToLower(slug)
+}
+
 // cachedRecord returns (record, true) on a hit. A nil record is a cached miss,
 // which keeps random slug scans from reaching the database.
-func cachedRecord(slug string) (*redirectRecord, bool) {
+func cachedRecord(domainID int, slug string) (*redirectRecord, bool) {
 	slugCacheMu.RLock()
-	entry, ok := slugCache[slug]
+	entry, ok := slugCache[lookupKey(domainID, slug)]
 	slugCacheMu.RUnlock()
 	if !ok {
 		return nil, false
@@ -40,14 +49,14 @@ func cachedRecord(slug string) (*redirectRecord, bool) {
 	return &copied, true
 }
 
-func storeRecord(slug string, record *redirectRecord) {
+func storeRecord(domainID int, slug string, record *redirectRecord) {
 	slugCacheMu.Lock()
 	// Keep the map from growing without bound on a public site: the entries are
 	// cheap, but random scans can create millions of keys.
 	if len(slugCache) > 20000 {
 		slugCache = map[string]cachedLookup{}
 	}
-	slugCache[slug] = cachedLookup{record: record, at: time.Now()}
+	slugCache[lookupKey(domainID, slug)] = cachedLookup{record: record, at: time.Now()}
 	slugCacheMu.Unlock()
 }
 

@@ -39,7 +39,7 @@ func Create(ctx context.Context, dep dependency.Dep, in CreateInput, settings Se
 
 	slug := strings.TrimSpace(in.Slug)
 	if slug == "" {
-		generated, err := UniqueSlug(ctx, dep, settings)
+		generated, err := UniqueSlug(ctx, dep, settings, in.DomainID)
 		if err != nil {
 			return nil, err
 		}
@@ -51,7 +51,7 @@ func Create(ctx context.Context, dep dependency.Dep, in CreateInput, settings Se
 		if err := ValidateSlug(ctx, dep, slug, settings); err != nil {
 			return nil, err
 		}
-		taken, err := SlugTaken(ctx, dep, slug)
+		taken, err := SlugTaken(ctx, dep, slug, in.DomainID)
 		if err != nil {
 			return nil, err
 		}
@@ -77,7 +77,7 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 0, 0, ?)`)
 	}
 	InvalidateSlugCache()
 
-	id, err := findID(ctx, dep, slug)
+	id, err := findID(ctx, dep, slug, in.DomainID)
 	if err != nil {
 		return nil, err
 	}
@@ -158,7 +158,9 @@ func UpdateSlug(ctx context.Context, dep dependency.Dep, id int, slug string, se
 		return fmt.Errorf("short link not found")
 	}
 	if current.Slug != slug {
-		taken, err := SlugTakenExcept(ctx, dep, slug, id)
+		// Uniqueness is scoped to the link's domain: the same slug may exist on
+		// another managed domain.
+		taken, err := SlugTakenExcept(ctx, dep, slug, current.DomainID, id)
 		if err != nil {
 			return err
 		}
@@ -505,14 +507,17 @@ func DeleteKeywords(ctx context.Context, dep dependency.Dep, keywords []string) 
 	return affected, nil
 }
 
-func findID(ctx context.Context, dep dependency.Dep, slug string) (int, error) {
+func findID(ctx context.Context, dep dependency.Dep, slug string, domainID int) (int, error) {
 	drv := dep.DBClient().Driver()
 	if drv == nil {
 		return 0, fmt.Errorf("database driver is unavailable")
 	}
-	query := rebind(drv.Dialect(), `SELECT id FROM short_links WHERE LOWER(slug) = LOWER(?) LIMIT 1`)
+	// Scoped like every other slug lookup: the same short code may exist on
+	// several managed domains, so the row just inserted must be found in ITS
+	// domain scope.
+	query := rebind(drv.Dialect(), `SELECT id FROM short_links WHERE LOWER(slug) = LOWER(?) AND domain_id = ? LIMIT 1`)
 	var rows entsql.Rows
-	if err := drv.Query(ctx, query, []any{slug}, &rows); err != nil {
+	if err := drv.Query(ctx, query, []any{slug, domainID}, &rows); err != nil {
 		return 0, fmt.Errorf("failed to query new short link: %w", err)
 	}
 	defer rows.Close()

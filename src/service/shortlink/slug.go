@@ -107,17 +107,20 @@ func ValidateSlug(ctx context.Context, dep dependency.Dep, slug string, settings
 	return nil
 }
 
-// SlugTaken reports whether the slug already exists, case-insensitively: two
-// links that only differ in case look identical in a chat message.
-func SlugTaken(ctx context.Context, dep dependency.Dep, slug string) (bool, error) {
+// SlugTaken reports whether the slug already exists inside one domain scope,
+// case-insensitively: two links that only differ in case look identical in a
+// chat message. Different managed domains are independent namespaces, so the
+// same custom slug may exist on www.123.com and www.444.com at the same time.
+// The default domain is scope 0.
+func SlugTaken(ctx context.Context, dep dependency.Dep, slug string, domainID int) (bool, error) {
 	drv := dep.DBClient().Driver()
 	if drv == nil {
 		return false, fmt.Errorf("database driver is unavailable")
 	}
 
-	query := rebind(drv.Dialect(), `SELECT COUNT(*) FROM short_links WHERE LOWER(slug) = LOWER(?)`)
+	query := rebind(drv.Dialect(), `SELECT COUNT(*) FROM short_links WHERE LOWER(slug) = LOWER(?) AND domain_id = ?`)
 	var rows entsql.Rows
-	if err := drv.Query(ctx, query, []any{slug}, &rows); err != nil {
+	if err := drv.Query(ctx, query, []any{slug, domainID}, &rows); err != nil {
 		return false, fmt.Errorf("failed to check slug: %w", err)
 	}
 	defer rows.Close()
@@ -135,15 +138,15 @@ func SlugTaken(ctx context.Context, dep dependency.Dep, slug string) (bool, erro
 // SlugTakenExcept is SlugTaken for updates: the link being renamed must not
 // count as a conflict with itself, otherwise changing only the case of a slug
 // would be reported as "already in use".
-func SlugTakenExcept(ctx context.Context, dep dependency.Dep, slug string, excludeID int) (bool, error) {
+func SlugTakenExcept(ctx context.Context, dep dependency.Dep, slug string, domainID, excludeID int) (bool, error) {
 	drv := dep.DBClient().Driver()
 	if drv == nil {
 		return false, fmt.Errorf("database driver is unavailable")
 	}
 
-	query := rebind(drv.Dialect(), `SELECT COUNT(*) FROM short_links WHERE LOWER(slug) = LOWER(?) AND id <> ?`)
+	query := rebind(drv.Dialect(), `SELECT COUNT(*) FROM short_links WHERE LOWER(slug) = LOWER(?) AND domain_id = ? AND id <> ?`)
 	var rows entsql.Rows
-	if err := drv.Query(ctx, query, []any{slug, excludeID}, &rows); err != nil {
+	if err := drv.Query(ctx, query, []any{slug, domainID, excludeID}, &rows); err != nil {
 		return false, fmt.Errorf("failed to check slug: %w", err)
 	}
 	defer rows.Close()
@@ -193,9 +196,10 @@ func ValidateRemark(remark string) error {
 	return nil
 }
 
-// UniqueSlug returns a random slug that is not used yet. A non-empty whitelist
-// applies to generated slugs as well, so one of its words is used as prefix.
-func UniqueSlug(ctx context.Context, dep dependency.Dep, settings Settings) (string, error) {
+// UniqueSlug returns a random slug that is not used yet inside the given
+// domain scope. A non-empty whitelist applies to generated slugs as well, so
+// one of its words is used as prefix.
+func UniqueSlug(ctx context.Context, dep dependency.Dep, settings Settings, domainID int) (string, error) {
 	keywords := LoadKeywords(ctx, dep)
 	// Only ASCII words can be used as a prefix: a Chinese keyword would generate
 	// a slug that ValidateSlug rejects.
@@ -235,7 +239,7 @@ func UniqueSlug(ctx context.Context, dep dependency.Dep, settings Settings) (str
 		if err := ValidateSlug(ctx, dep, slug, settings); err != nil {
 			continue
 		}
-		taken, err := SlugTaken(ctx, dep, slug)
+		taken, err := SlugTaken(ctx, dep, slug, domainID)
 		if err != nil {
 			return "", err
 		}

@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"fmt"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -184,7 +185,10 @@ WHERE id = ?`)
 }
 
 // DeleteDomains removes domains and unbinds every short link that pointed at
-// them, so those links fall back to the default domain instead of dying.
+// them, so those links fall back to the default domain instead of dying. A
+// link whose slug is already taken inside the default scope would violate the
+// per-domain unique index, so it gets a numbered suffix appended before the
+// move: its public address changes anyway because the domain is gone.
 func DeleteDomains(ctx context.Context, dep dependency.Dep, ids []int) (int64, error) {
 	drv := dep.DBClient().Driver()
 	if drv == nil {
@@ -195,20 +199,118 @@ func DeleteDomains(ctx context.Context, dep dependency.Dep, ids []int) (int64, e
 		return 0, nil
 	}
 
-	args := make([]any, 0, len(ids))
+	readArgs := make([]any, 0, len(ids))
 	for _, id := range ids {
-		args = append(args, id)
+		readArgs = append(readArgs, id)
 	}
 
+	type linkRef struct {
+		id   int
+		slug string
+	}
+	readQuery := rebind(drv.Dialect(), `SELECT id, slug FROM short_links WHERE domain_id IN (`+placeholders(len(ids))+`) ORDER BY id ASC`)
+	var rows entsql.Rows
+	if err := drv.Query(ctx, readQuery, readArgs, &rows); err != nil {
+		return 0, fmt.Errorf("failed to read the short links of the domain: %w", err)
+	}
+	var links []linkRef
+	for rows.Next() {
+		var l linkRef
+		if err := rows.Scan(&l.id, &l.slug); err != nil {
+			rows.Close()
+			return 0, fmt.Errorf("failed to scan a short link of the domain: %w", err)
+		}
+		links = append(links, l)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return 0, fmt.Errorf("failed to read the short links of the domain: %w", err)
+	}
+
+	// The slugs that already live in the default scope, lower-cased for the
+	// same case-insensitive comparison the uniqueness check uses.
+	occupied := map[string]struct{}{}
+	occupiedQuery := rebind(drv.Dialect(), `SELECT LOWER(slug) FROM short_links WHERE domain_id = 0`)
+	if err := drv.Query(ctx, occupiedQuery, []any{}, &rows); err != nil {
+		return 0, fmt.Errorf("failed to read the default domain slugs: %w", err)
+	}
+	for rows.Next() {
+		var slug string
+		if err := rows.Scan(&slug); err != nil {
+			rows.Close()
+			return 0, fmt.Errorf("failed to scan a default domain slug: %w", err)
+		}
+		occupied[strings.ToLower(slug)] = struct{}{}
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return 0, fmt.Errorf("failed to read the default domain slugs: %w", err)
+	}
+
+	var freeIDs []int
+	var colliding []linkRef
+	for _, l := range links {
+		if _, taken := occupied[strings.ToLower(l.slug)]; taken {
+			colliding = append(colliding, l)
+		} else {
+			freeIDs = append(freeIDs, l.id)
+		}
+	}
+
+	now := time.Now()
 	var res sql.Result
-	unbind := rebind(drv.Dialect(), `UPDATE short_links SET domain_id = 0, updated_at = ? WHERE domain_id IN (`+placeholders(len(ids))+`)`)
-	if err := drv.Exec(ctx, unbind, append([]any{time.Now()}, args...), &res); err != nil {
-		return 0, fmt.Errorf("failed to unbind short links: %w", err)
+	// Non-colliding links move in chunks, keeping every IN list under the
+	// per-driver bind-parameter limits.
+	var totalMoved int64
+	for start := 0; start < len(freeIDs); start += maxDeleteChunk {
+		end := start + maxDeleteChunk
+		if end > len(freeIDs) {
+			end = len(freeIDs)
+		}
+		chunk := freeIDs[start:end]
+
+		args := make([]any, 0, len(chunk)+1)
+		args = append(args, now)
+		for _, id := range chunk {
+			args = append(args, id)
+		}
+		moveQuery := rebind(drv.Dialect(), `UPDATE short_links SET domain_id = 0, updated_at = ? WHERE id IN (`+placeholders(len(chunk))+`)`)
+		if err := drv.Exec(ctx, moveQuery, args, &res); err != nil {
+			return 0, fmt.Errorf("failed to unbind short links: %w", err)
+		}
+		if n, err := res.RowsAffected(); err == nil {
+			totalMoved += n
+		}
+	}
+
+	// Colliding links are renamed with a deterministic suffix and then moved.
+	for _, l := range colliding {
+		var newSlug string
+		for n := 2; ; n++ {
+			suffix := "-" + strconv.Itoa(n)
+			candidate := truncateRunes(l.slug, maxSlugLen-len(suffix)) + suffix
+			key := strings.ToLower(candidate)
+			if _, taken := occupied[key]; !taken {
+				newSlug = candidate
+				occupied[key] = struct{}{}
+				break
+			}
+		}
+		renameQuery := rebind(drv.Dialect(), `UPDATE short_links SET domain_id = 0, slug = ?, updated_at = ? WHERE id = ?`)
+		if err := drv.Exec(ctx, renameQuery, []any{newSlug, now, l.id}, &res); err != nil {
+			return 0, fmt.Errorf("failed to move and rename short link %d: %w", l.id, err)
+		}
+		if n, err := res.RowsAffected(); err == nil {
+			totalMoved += n
+		}
+	}
+	if totalMoved > 0 {
+		dep.Logger().Debug("Unbound %d short links from deleted domains", totalMoved)
 	}
 	InvalidateSlugCache()
 
 	deleteQuery := rebind(drv.Dialect(), `DELETE FROM short_link_domains WHERE id IN (`+placeholders(len(ids))+`)`)
-	if err := drv.Exec(ctx, deleteQuery, args, &res); err != nil {
+	if err := drv.Exec(ctx, deleteQuery, readArgs, &res); err != nil {
 		return 0, fmt.Errorf("failed to delete short link domains: %w", err)
 	}
 	InvalidateDomains()
@@ -276,6 +378,28 @@ func InvalidateDomains() {
 	domainsCache = nil
 	domainsAt = time.Time{}
 	domainsMu.Unlock()
+}
+
+// DomainIDForHost resolves the managed domain a request arrived on. Every
+// managed domain is an independent slug namespace, so this decides which
+// scope the redirect lookup uses; hosts that are not managed resolve to the
+// default domain (0). Disabled domains still serve their bound links.
+func DomainIDForHost(ctx context.Context, dep dependency.Dep, host string) int {
+	host = strings.ToLower(strings.TrimSpace(host))
+	if host == "" || !Ready() {
+		return 0
+	}
+
+	for _, d := range cachedDomains(ctx, dep) {
+		parsed, err := url.Parse(d.URL)
+		if err != nil || parsed.Host == "" {
+			continue
+		}
+		if strings.EqualFold(parsed.Host, host) {
+			return d.ID
+		}
+	}
+	return 0
 }
 
 // FallbackForHost resolves the 302 target configured for the domain the
