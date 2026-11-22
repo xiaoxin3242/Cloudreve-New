@@ -29,6 +29,9 @@ type Link struct {
 	OwnerNick     string `json:"owner_nick"`
 	OwnerEmail    string `json:"owner_email"`
 	CreatedBy     int    `json:"created_by"`
+	// DomainID binds the link to a managed short link domain; 0 means the
+	// legacy default domain (custom domain setting or the site URL).
+	DomainID      int    `json:"domain_id"`
 	Remark        string `json:"remark"`
 	ForceDownload bool   `json:"force_download"`
 	Enabled       bool   `json:"enabled"`
@@ -110,7 +113,7 @@ const (
 const linkColumns = `s.id, s.slug, s.direct_link_id, s.file_id, s.file_name, s.owner_id, s.created_by,
 s.force_download, s.enabled, s.invalidated, s.hits, s.last_access_at, s.last_ip,
 s.last_user_agent, s.last_referer, s.created_at, s.updated_at,
-COALESCE(d.name, ''), COALESCE(u.nick, ''), COALESCE(u.email, ''), s.remark`
+COALESCE(d.name, ''), COALESCE(u.nick, ''), COALESCE(u.email, ''), s.remark, s.domain_id`
 
 const linkFrom = ` FROM short_links s
 LEFT JOIN direct_links d ON d.id = s.direct_link_id
@@ -318,7 +321,7 @@ func scanLink(rows entsql.Rows, settings Settings, siteBase string, dep dependen
 	if err := rows.Scan(&link.ID, &link.Slug, &link.DirectLinkID, &link.FileID, &link.FileName,
 		&link.OwnerID, &link.CreatedBy, &forceDownload, &enabled, &invalidated, &link.Hits,
 		&lastAccess, &link.LastIP, &link.LastUserAgent, &link.LastReferer, &link.CreatedAt, &link.UpdatedAt,
-		&link.FileNameLive, &link.OwnerNick, &link.OwnerEmail, &link.Remark); err != nil {
+		&link.FileNameLive, &link.OwnerNick, &link.OwnerEmail, &link.Remark, &link.DomainID); err != nil {
 		return nil, fmt.Errorf("failed to scan short link row: %w", err)
 	}
 
@@ -330,7 +333,9 @@ func scanLink(rows entsql.Rows, settings Settings, siteBase string, dep dependen
 		link.LastAccessAt = &t
 	}
 
-	link.URL = buildURL(settings, siteBase, link.Slug)
+	// The public URL follows the domain the link is bound to; a domain that was
+	// deleted meanwhile falls back to the default base instead of a dead host.
+	link.URL = DomainBase(context.Background(), dep, settings, siteBase, link.DomainID) + "/" + settings.Prefix + "/" + link.Slug
 	name := link.FileNameLive
 	if name == "" {
 		name = link.FileName

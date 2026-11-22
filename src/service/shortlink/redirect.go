@@ -205,6 +205,35 @@ func TryServe(c *gin.Context, dep dependency.Dep) bool {
 	return true
 }
 
+// TryDomainFallback serves the operator's 302 target for requests that arrive
+// on a managed short link domain without being a short link. It runs after
+// TryServe returned false, so short-link-shaped paths (including dead links,
+// which keep their hint page) never reach it, and the infrastructure prefixes
+// (/api, /dav, /f/, /s/) are excluded by the caller.
+func TryDomainFallback(c *gin.Context, dep dependency.Dep) bool {
+	if !Ready() {
+		return false
+	}
+	// The backend-owned routes stay reachable even when the operator points a
+	// main site domain at the fallback: redirecting /api would take the whole
+	// instance down with no way back except raw SQL.
+	path := c.Request.URL.Path
+	for _, p := range []string{"/api", "/dav", "/f/", "/s/"} {
+		if path == p || strings.HasPrefix(path, p) {
+			return false
+		}
+	}
+	if path == "/manifest.json" || path == "/sw.js" || path == "/version.json" {
+		return false
+	}
+	fallback, ok := FallbackForHost(c.Request.Context(), dep, c.Request.Host)
+	if !ok {
+		return false
+	}
+	redirectTo(c, fallback)
+	return true
+}
+
 // redirectTo answers with a 302. HEAD requests get the same headers without a
 // body, which the default gin redirect renderer would otherwise send.
 func redirectTo(c *gin.Context, target string) {

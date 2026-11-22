@@ -1,0 +1,316 @@
+import {
+  Alert,
+  Button,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogTitle,
+  LinearProgress,
+  Stack,
+  Switch,
+  Table,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableHead,
+  TableRow,
+  TextField,
+  Typography,
+} from "@mui/material";
+import { Add, Delete } from "@mui/icons-material";
+import { useCallback, useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
+import {
+  deleteShortLinkDomains,
+  listShortLinkDomains,
+  saveShortLinkDomain,
+  ShortLinkDomain,
+} from "../../../api/shortlink.ts";
+import { useAppDispatch } from "../../../redux/hooks.ts";
+import DraggableDialog from "../../Dialogs/DraggableDialog";
+
+interface ShortLinkDomainDialogProps {
+  open: boolean;
+  onClose: () => void;
+}
+
+interface DraftDomain {
+  id: number;
+  url: string;
+  note: string;
+  enabled: boolean;
+  weight: number;
+  fallback_url: string;
+}
+
+const emptyDraft: DraftDomain = { id: 0, url: "", note: "", enabled: true, weight: 0, fallback_url: "" };
+
+/**
+ * Admin management for the short link domains. Every entry is a bare origin;
+ * the public prefix stays a global setting. A deleted domain unbinds its links
+ * back to the default domain, which the confirm text has to spell out.
+ */
+const ShortLinkDomainDialog = ({ open, onClose }: ShortLinkDomainDialogProps) => {
+  const dispatch = useAppDispatch();
+  const { t } = useTranslation("dashboard");
+
+  const [domains, setDomains] = useState<ShortLinkDomain[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [draft, setDraft] = useState<DraftDomain>(emptyDraft);
+  const [editing, setEditing] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<ShortLinkDomain | null>(null);
+
+  const load = useCallback(() => {
+    setLoading(true);
+    dispatch(listShortLinkDomains())
+      .then((res) => setDomains(res ?? []))
+      .catch((e) => setError(e instanceof Error ? e.message : t("shortlink.loadFailed")))
+      .finally(() => setLoading(false));
+  }, [dispatch, t]);
+
+  useEffect(() => {
+    if (open) {
+      load();
+    }
+  }, [open, load]);
+
+  const save = () => {
+    if (!draft.url.trim()) return;
+    setError("");
+    dispatch(
+      saveShortLinkDomain({
+        id: draft.id || undefined,
+        url: draft.url.trim(),
+        note: draft.note.trim() || undefined,
+        enabled: draft.enabled,
+        weight: draft.weight,
+        fallback_url: draft.fallback_url.trim() || undefined,
+      }),
+    )
+      .then(() => {
+        setEditing(false);
+        setDraft(emptyDraft);
+        setNotice(t("shortlink.saved"));
+        load();
+      })
+      .catch((e) => setError(e instanceof Error ? e.message : t("shortlink.actionFailed")));
+  };
+
+  const toggleEnabled = (domain: ShortLinkDomain, enabled: boolean) => {
+    setError("");
+    dispatch(
+      saveShortLinkDomain({
+        id: domain.id,
+        url: domain.url,
+        note: domain.note,
+        enabled,
+        weight: domain.weight,
+        fallback_url: domain.fallback_url,
+      }),
+    )
+      .then(() => load())
+      .catch((e) => setError(e instanceof Error ? e.message : t("shortlink.actionFailed")));
+  };
+
+  const remove = () => {
+    if (!deleteTarget) return;
+    setError("");
+    dispatch(deleteShortLinkDomains([deleteTarget.id]))
+      .then(() => {
+        setDeleteTarget(null);
+        setNotice(t("shortlink.domainDeleted"));
+        load();
+      })
+      .catch((e) => setError(e instanceof Error ? e.message : t("shortlink.actionFailed")));
+  };
+
+  return (
+    <DraggableDialog
+      title={t("shortlink.domainsTitle")}
+      dialogProps={{ open, onClose, maxWidth: "md", fullWidth: true }}
+      showActions
+      hideOk
+      showCancel
+      cancelText={t("common:close")}
+    >
+      <DialogContent>
+        {loading && <LinearProgress sx={{ mb: 1 }} />}
+        {error && (
+          <Alert severity="error" sx={{ mb: 2 }} onClose={() => setError("")}>
+            {error}
+          </Alert>
+        )}
+        {notice && (
+          <Alert severity="success" sx={{ mb: 2 }} onClose={() => setNotice("")}>
+            {notice}
+          </Alert>
+        )}
+
+        <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1 }}>
+          <Typography variant="caption" color="text.secondary">
+            {t("shortlink.domainsHint")}
+          </Typography>
+          <Button
+            startIcon={<Add />}
+            size="small"
+            variant="contained"
+            onClick={() => {
+              setDraft(emptyDraft);
+              setEditing(true);
+            }}
+          >
+            {t("shortlink.addDomain")}
+          </Button>
+        </Stack>
+
+        <TableContainer sx={{ maxHeight: 380 }}>
+          <Table size="small" stickyHeader>
+            <TableHead>
+              <TableRow>
+                <TableCell>{t("shortlink.domainUrl")}</TableCell>
+                <TableCell width={110}>{t("shortlink.domainNote")}</TableCell>
+                <TableCell width={90}>{t("shortlink.domainWeight")}</TableCell>
+                <TableCell width={200}>{t("shortlink.domainFallback")}</TableCell>
+                <TableCell width={90}>{t("shortlink.colStatus")}</TableCell>
+                <TableCell align="right" width={130}>
+                  {t("shortlink.colActions")}
+                </TableCell>
+              </TableRow>
+            </TableHead>
+            <TableBody>
+              {domains.map((domain) => (
+                <TableRow key={domain.id} hover>
+                  <TableCell sx={{ fontFamily: "monospace", wordBreak: "break-all" }}>{domain.url}</TableCell>
+                  <TableCell>
+                    <Typography variant="body2" noWrap title={domain.note || ""}>
+                      {domain.note || "-"}
+                    </Typography>
+                  </TableCell>
+                  <TableCell>{domain.weight}</TableCell>
+                  <TableCell>
+                    <Typography variant="body2" noWrap title={domain.fallback_url || ""}>
+                      {domain.fallback_url || "-"}
+                    </Typography>
+                  </TableCell>
+                  <TableCell>
+                    <Switch
+                      size="small"
+                      checked={domain.enabled}
+                      onChange={(e) => toggleEnabled(domain, e.target.checked)}
+                    />
+                  </TableCell>
+                  <TableCell align="right">
+                    <Button
+                      size="small"
+                      onClick={() => {
+                        setDraft({
+                          id: domain.id,
+                          url: domain.url,
+                          note: domain.note ?? "",
+                          enabled: domain.enabled,
+                          weight: domain.weight,
+                          fallback_url: domain.fallback_url ?? "",
+                        });
+                        setEditing(true);
+                      }}
+                    >
+                      {t("shortlink.edit")}
+                    </Button>
+                    <Button size="small" color="error" onClick={() => setDeleteTarget(domain)}>
+                      <Delete fontSize="small" />
+                    </Button>
+                  </TableCell>
+                </TableRow>
+              ))}
+              {domains.length === 0 && !loading && (
+                <TableRow>
+                  <TableCell colSpan={6} align="center" sx={{ py: 3 }}>
+                    <Typography variant="body2" color="text.secondary">
+                      {t("shortlink.domainsEmpty")}
+                    </Typography>
+                  </TableCell>
+                </TableRow>
+              )}
+            </TableBody>
+          </Table>
+        </TableContainer>
+      </DialogContent>
+
+      <Dialog open={editing} onClose={() => setEditing(false)} maxWidth="sm" fullWidth>
+        <DialogTitle>{draft.id ? t("shortlink.editDomain") : t("shortlink.addDomain")}</DialogTitle>
+        <DialogContent>
+          <Stack spacing={2} sx={{ pt: 1 }}>
+            <TextField
+              size="small"
+              label={t("shortlink.domainUrl")}
+              placeholder="https://www.123.com"
+              value={draft.url}
+              onChange={(e) => setDraft({ ...draft, url: e.target.value })}
+              helperText={t("shortlink.domainUrlHint")}
+              autoFocus
+            />
+            <Stack direction={{ xs: "column", sm: "row" }} spacing={2}>
+              <TextField
+                size="small"
+                label={t("shortlink.domainNote")}
+                value={draft.note}
+                onChange={(e) => setDraft({ ...draft, note: e.target.value })}
+                helperText={t("shortlink.domainNoteHint")}
+                sx={{ flex: 1 }}
+              />
+              <TextField
+                size="small"
+                type="number"
+                label={t("shortlink.domainWeight")}
+                value={draft.weight}
+                onChange={(e) => setDraft({ ...draft, weight: Number(e.target.value) })}
+                helperText={t("shortlink.domainWeightHint")}
+                sx={{ width: { sm: 160 } }}
+              />
+            </Stack>
+            <TextField
+              size="small"
+              label={t("shortlink.domainFallback")}
+              placeholder="https://www.example.com/landing"
+              value={draft.fallback_url}
+              onChange={(e) => setDraft({ ...draft, fallback_url: e.target.value })}
+              helperText={t("shortlink.domainFallbackHint")}
+            />
+            <Stack direction="row" alignItems="center" justifyContent="space-between">
+              <Typography variant="body2">{t("shortlink.domainEnabled")}</Typography>
+              <Switch
+                checked={draft.enabled}
+                onChange={(e) => setDraft({ ...draft, enabled: e.target.checked })}
+              />
+            </Stack>
+          </Stack>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setEditing(false)}>{t("shortlink.cancel")}</Button>
+          <Button variant="contained" onClick={save} disabled={!draft.url.trim()}>
+            {t("shortlink.save")}
+          </Button>
+        </DialogActions>
+      </Dialog>
+
+      <Dialog open={Boolean(deleteTarget)} onClose={() => setDeleteTarget(null)} maxWidth="xs" fullWidth>
+        <DialogTitle>{t("shortlink.deleteDomain")}</DialogTitle>
+        <DialogContent>
+          <Typography variant="body2">
+            {t("shortlink.deleteDomainConfirm", { url: deleteTarget?.url ?? "" })}
+          </Typography>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setDeleteTarget(null)}>{t("shortlink.cancel")}</Button>
+          <Button color="error" variant="contained" onClick={remove}>
+            {t("shortlink.delete")}
+          </Button>
+        </DialogActions>
+      </Dialog>
+    </DraggableDialog>
+  );
+};
+
+export default ShortLinkDomainDialog;

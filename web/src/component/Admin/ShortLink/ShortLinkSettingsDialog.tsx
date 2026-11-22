@@ -38,6 +38,7 @@ import {
 } from "../../../api/shortlink.ts";
 import { useAppDispatch } from "../../../redux/hooks.ts";
 import DraggableDialog from "../../Dialogs/DraggableDialog";
+import ShortLinkDomainDialog from "./ShortLinkDomainDialog.tsx";
 
 interface ShortLinkSettingsDialogProps {
   open: boolean;
@@ -62,6 +63,7 @@ const ShortLinkSettingsDialog = ({ open, onClose, onSaved }: ShortLinkSettingsDi
   const [newType, setNewType] = useState<"black" | "white">("black");
   const [newNote, setNewNote] = useState("");
   const [pendingDelete, setPendingDelete] = useState<string | null>(null);
+  const [domainsOpen, setDomainsOpen] = useState(false);
 
   const loadSettings = useCallback(() => {
     setLoading(true);
@@ -224,13 +226,27 @@ const ShortLinkSettingsDialog = ({ open, onClose, onSaved }: ShortLinkSettingsDi
 
             {settings.prefix !== originalPrefix && <Alert severity="warning">{t("shortlink.prefixWarn")}</Alert>}
 
-            <TextField
-              size="small"
-              label={t("shortlink.domain")}
-              value={settings.domain}
-              onChange={(e) => patchSettings({ domain: e.target.value })}
-              helperText={t("shortlink.domainHint")}
-            />
+            <Stack direction="row" spacing={1} alignItems="flex-start">
+              <TextField
+                size="small"
+                label={t("shortlink.domain")}
+                value={settings.domain}
+                onChange={(e) => patchSettings({ domain: e.target.value })}
+                helperText={t("shortlink.domainHint")}
+                sx={{ flex: 1 }}
+              />
+              <Button
+                variant="outlined"
+                size="small"
+                sx={{ height: 40, mt: 0.5, flexShrink: 0 }}
+                onClick={() => setDomainsOpen(true)}
+              >
+                {t("shortlink.domainsTitle")}
+              </Button>
+            </Stack>
+            <Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: -1 }}>
+              {t("shortlink.domainsEntryHint")}
+            </Typography>
 
             <Stack direction={{ xs: "column", sm: "row" }} spacing={2}>
               <FormControlLabel
@@ -433,6 +449,8 @@ const ShortLinkSettingsDialog = ({ open, onClose, onSaved }: ShortLinkSettingsDi
           </Button>
         </DialogActions>
       </Dialog>
+
+      <ShortLinkDomainDialog open={domainsOpen} onClose={() => setDomainsOpen(false)} />
     </DraggableDialog>
   );
 };

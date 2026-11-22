@@ -703,6 +703,8 @@
     "shortLinkSlug": "自定义短链接（可选）",
     "shortLinkForceDownload": "强制下载",
     "shortLinkGenerate": "生成短链接",
+    "shortLinkPickDomain": "链接域名",
+    "shortLinkDefaultDomain": "默认域名",
     "shortLinkResult": "已生成的短链接",
     "shortLinkExisting": "该文件已有的短链接",
     "shortLinkEmpty": "该文件还没有短链接",

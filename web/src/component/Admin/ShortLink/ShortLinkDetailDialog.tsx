@@ -9,9 +9,13 @@ import {
   DialogActions,
   DialogContent,
   DialogTitle,
+  FormControl,
   FormControlLabel,
+  InputLabel,
   LinearProgress,
+  MenuItem,
   Paper,
+  Select,
   Stack,
   Switch,
   Tab,
@@ -34,10 +38,12 @@ import {
   clearShortLinkVisits,
   exportShortLinkVisits,
   getShortLinkPolicy,
+  listShortLinkDomains,
   listShortLinkVisits,
   listFileShortLinkVisits,
   setShortLinkEnabled,
   ShortLink,
+  ShortLinkDomain,
   ShortLinkPolicy,
   ShortLinkVisit,
   updateShortLink,
@@ -132,6 +138,30 @@ const ShortLinkDetailDialog = ({
       .catch(() => undefined);
   }, [dispatch, open]);
 
+  // Admins pick from every managed domain; users only from the enabled ones,
+  // which already arrive weight-ordered inside the policy payload.
+  const [domains, setDomains] = useState<ShortLinkDomain[]>([]);
+  useEffect(() => {
+    if (!open) return;
+    if (isAdmin) {
+      dispatch(listShortLinkDomains())
+        .then((res) => setDomains(res ?? []))
+        .catch(() => undefined);
+    } else if (policy) {
+      setDomains(
+        (policy.domains ?? []).map((d) => ({
+          id: d.id,
+          url: d.url,
+          note: d.note,
+          enabled: true,
+          weight: 0,
+          created_at: "",
+          updated_at: "",
+        })),
+      );
+    }
+  }, [dispatch, open, isAdmin, policy]);
+
   const allowedSymbols = policy?.symbols ?? "-_.";
   const slugRegex = useMemo(() => buildSlugRegex(allowedSymbols), [allowedSymbols]);
   const slugHint = useMemo(() => {
@@ -203,6 +233,18 @@ const ShortLinkDetailDialog = ({
     setBusy(true);
     setError("");
     dispatch(updateLink(link.id, { remark }))
+      .then(() => {
+        setNotice(t("shortlink.saved"));
+        onChanged();
+      })
+      .catch((e) => setError(e instanceof Error ? e.message : t("shortlink.actionFailed")))
+      .finally(() => setBusy(false));
+  };
+
+  const saveDomain = (domainId: number) => {
+    setBusy(true);
+    setError("");
+    dispatch(updateLink(link.id, { domain_id: domainId }))
       .then(() => {
         setNotice(t("shortlink.saved"));
         onChanged();
@@ -648,6 +690,32 @@ const ShortLinkDetailDialog = ({
             </Stack>
 
             {link.invalidated && <Alert severity="warning">{t("shortlink.invalidHint")}</Alert>}
+
+            <Box>
+              <Typography variant="subtitle2" sx={{ mb: 0.5 }}>
+                {t("shortlink.pickDomain")}
+              </Typography>
+              <Typography variant="caption" color="text.secondary" sx={{ display: "block", mb: 1 }}>
+                {t("shortlink.pickDomainHint")}
+              </Typography>
+              <FormControl size="small" fullWidth>
+                <InputLabel>{t("shortlink.pickDomain")}</InputLabel>
+                <Select
+                  label={t("shortlink.pickDomain")}
+                  value={link.domain_id ?? 0}
+                  disabled={busy}
+                  onChange={(e) => saveDomain(Number(e.target.value))}
+                >
+                  <MenuItem value={0}>{t("shortlink.defaultDomain")}</MenuItem>
+                  {domains.map((d) => (
+                    <MenuItem key={d.id} value={d.id}>
+                      {d.note ? `${d.note}（${d.url}）` : d.url}
+                      {isAdmin && !d.enabled ? t("shortlink.domainDisabledSuffix") : ""}
+                    </MenuItem>
+                  ))}
+                </Select>
+              </FormControl>
+            </Box>
 
             <Box>
               <Typography variant="subtitle2" sx={{ mb: 0.5 }}>

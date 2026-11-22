@@ -6,7 +6,11 @@ import {
   DialogActions,
   DialogContent,
   DialogTitle,
+  FormControl,
   FormControlLabel,
+  InputLabel,
+  MenuItem,
+  Select,
   Stack,
   TextField,
   Typography,
@@ -46,6 +50,9 @@ const ShortLinkDialog = ({ open, uri, fileName, onClose }: ShortLinkDialogProps)
   const [remark, setRemark] = useState("");
   const [policy, setPolicy] = useState<ShortLinkPolicy | null>(null);
   const [forceDownload, setForceDownload] = useState(false);
+  // 0 = the default domain; the other options come from the admin-managed
+  // list inside the policy, already sorted by the configured weight.
+  const [domainId, setDomainId] = useState(0);
   const [items, setItems] = useState<ShortLink[]>([]);
   const [created, setCreated] = useState<ShortLink | null>(null);
   const [loading, setLoading] = useState(false);
@@ -95,6 +102,7 @@ const ShortLinkDialog = ({ open, uri, fileName, onClose }: ShortLinkDialogProps)
       setCreated(null);
       setSlug("");
       setRemark("");
+      setDomainId(0);
       load();
       dispatch(getShortLinkPolicy())
         .then((res) => {
@@ -125,6 +133,7 @@ const ShortLinkDialog = ({ open, uri, fileName, onClose }: ShortLinkDialogProps)
         slug: typed || undefined,
         remark: remark.trim() || undefined,
         force_download: forceDownload,
+        domain_id: domainId || undefined,
       }),
     )
       .then((link) => {
@@ -214,6 +223,24 @@ const ShortLinkDialog = ({ open, uri, fileName, onClose }: ShortLinkDialogProps)
                 {t("application:modals.shortLinkGenerate")}
               </Button>
             </Stack>
+
+            {(policy?.domains?.length ?? 0) > 0 && (
+              <FormControl size="small" fullWidth>
+                <InputLabel>{t("application:modals.shortLinkPickDomain")}</InputLabel>
+                <Select
+                  label={t("application:modals.shortLinkPickDomain")}
+                  value={domainId}
+                  onChange={(e) => setDomainId(Number(e.target.value))}
+                >
+                  <MenuItem value={0}>{t("application:modals.shortLinkDefaultDomain")}</MenuItem>
+                  {policy!.domains.map((d) => (
+                    <MenuItem key={d.id} value={d.id}>
+                      {d.note ? `${d.note}（${d.url}）` : d.url}
+                    </MenuItem>
+                  ))}
+                </Select>
+              </FormControl>
+            )}
 
             <TextField
               size="small"

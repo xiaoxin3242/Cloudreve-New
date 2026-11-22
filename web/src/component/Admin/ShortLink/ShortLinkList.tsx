@@ -36,11 +36,13 @@ import {
   batchShortLinks,
   exportShortLinks,
   getShortLinkStats,
+  listShortLinkDomains,
   listShortLinks,
   purgeShortLinkVisits,
   setShortLinkEnabled,
   ShortLink,
   ShortLinkBatchAction,
+  ShortLinkDomain,
   ShortLinkStats,
 } from "../../../api/shortlink.ts";
 import { useAppDispatch } from "../../../redux/hooks.ts";
@@ -97,6 +99,10 @@ const ShortLinkList = () => {
   const [deleteTargets, setDeleteTargets] = useState<number[]>([]);
   const [invalidConfirm, setInvalidConfirm] = useState(false);
   const [bulkAllConfirm, setBulkAllConfirm] = useState<"enable_all" | "disable_all" | null>(null);
+  // Batch domain replacement: the picker loads the managed domains on demand.
+  const [domainPickerOpen, setDomainPickerOpen] = useState(false);
+  const [domainPickerValue, setDomainPickerValue] = useState(0);
+  const [domains, setDomains] = useState<ShortLinkDomain[]>([]);
 
   const buildParams = useCallback(() => {
     const toIso = (value: string, endOfMinute: boolean) => {
@@ -191,11 +197,16 @@ const ShortLinkList = () => {
     setPage(1);
   };
 
-  const runBatch = (ids: number[], action: ShortLinkBatchAction, doneMessage: string) => {
+  const runBatch = (
+    ids: number[],
+    action: ShortLinkBatchAction,
+    doneMessage: string,
+    options?: { domain_id?: number },
+  ) => {
     setBusy(true);
     setNotice("");
     setError("");
-    dispatch(batchShortLinks(ids, action))
+    dispatch(batchShortLinks(ids, action, options))
       .then((res) => {
         setNotice(t("shortlink.batchDoneWith", { message: doneMessage, count: res?.affected ?? 0 }));
         setSelected([]);
@@ -520,6 +531,19 @@ const ShortLinkList = () => {
               >
                 {t("shortlink.disableAll")}
               </Button>
+              <Button
+                size="small"
+                disabled={selected.length === 0 || busy}
+                onClick={() => {
+                  setDomainPickerValue(0);
+                  setDomainPickerOpen(true);
+                  dispatch(listShortLinkDomains())
+                    .then((res) => setDomains(res ?? []))
+                    .catch(() => undefined);
+                }}
+              >
+                {t("shortlink.batchSetDomain")}
+              </Button>
               <Button size="small" color="warning" disabled={busy} onClick={() => setInvalidConfirm(true)}>
                 {t("shortlink.purgeInvalid")}
               </Button>
@@ -829,6 +853,46 @@ const ShortLinkList = () => {
               {bulkAllConfirm === "enable_all"
                 ? t("shortlink.enableAll")
                 : t("shortlink.disableAll")}
+            </Button>
+          </DialogActions>
+        </Dialog>
+
+        <Dialog open={domainPickerOpen} onClose={() => setDomainPickerOpen(false)} maxWidth="xs" fullWidth>
+          <DialogTitle>{t("shortlink.batchSetDomain")}</DialogTitle>
+          <DialogContent>
+            <Typography variant="body2" sx={{ mb: 2 }}>
+              {t("shortlink.batchSetDomainConfirm", { count: selected.length })}
+            </Typography>
+            <FormControl size="small" fullWidth>
+              <InputLabel>{t("shortlink.pickDomain")}</InputLabel>
+              <Select
+                label={t("shortlink.pickDomain")}
+                value={domainPickerValue}
+                onChange={(e) => setDomainPickerValue(Number(e.target.value))}
+              >
+                <MenuItem value={0}>{t("shortlink.defaultDomain")}</MenuItem>
+                {domains.map((d) => (
+                  <MenuItem key={d.id} value={d.id}>
+                    {d.note ? `${d.note}（${d.url}）` : d.url}
+                    {!d.enabled ? t("shortlink.domainDisabledSuffix") : ""}
+                  </MenuItem>
+                ))}
+              </Select>
+            </FormControl>
+          </DialogContent>
+          <DialogActions>
+            <Button onClick={() => setDomainPickerOpen(false)}>{t("shortlink.cancel")}</Button>
+            <Button
+              variant="contained"
+              disabled={busy}
+              onClick={() => {
+                const ids = selected;
+                const domainId = domainPickerValue;
+                setDomainPickerOpen(false);
+                runBatch(ids, "set_domain", t("shortlink.domainSetDone"), { domain_id: domainId });
+              }}
+            >
+              {t("shortlink.save")}
             </Button>
           </DialogActions>
         </Dialog>

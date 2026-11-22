@@ -703,6 +703,8 @@
     "shortLinkSlug": "Custom short link (optional)",
     "shortLinkForceDownload": "Force download",
     "shortLinkGenerate": "Create short link",
+    "shortLinkPickDomain": "Link domain",
+    "shortLinkDefaultDomain": "Default domain",
     "shortLinkResult": "Created short link",
     "shortLinkExisting": "Existing short links of this file",
     "shortLinkEmpty": "This file has no short link yet",

@@ -21,6 +21,9 @@ type CreateInput struct {
 	CreatedBy     int
 	Remark        string
 	ForceDownload bool
+	// DomainID binds the link to a managed short link domain; 0 keeps the
+	// legacy default domain.
+	DomainID int
 }
 
 // Create inserts a short link, generating a unique slug when the caller did not
@@ -60,8 +63,8 @@ func Create(ctx context.Context, dep dependency.Dep, in CreateInput, settings Se
 	now := time.Now()
 	insert := rebind(drv.Dialect(), `INSERT INTO short_links
 (created_at, updated_at, slug, direct_link_id, file_id, file_name, owner_id, created_by, remark,
-force_download, enabled, invalidated, hits)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 0, 0)`)
+force_download, enabled, invalidated, hits, domain_id)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 0, 0, ?)`)
 
 	force := 0
 	if in.ForceDownload {
@@ -69,7 +72,7 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 0, 0)`)
 	}
 	var res sql.Result
 	if err := drv.Exec(ctx, insert, []any{now, now, slug, in.DirectLinkID, in.FileID, in.FileName,
-		in.OwnerID, in.CreatedBy, in.Remark, force}, &res); err != nil {
+		in.OwnerID, in.CreatedBy, in.Remark, force, in.DomainID}, &res); err != nil {
 		return nil, fmt.Errorf("failed to create short link: %w", err)
 	}
 	InvalidateSlugCache()
@@ -89,9 +92,9 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 0, 0)`)
 }
 
 // FindExisting returns an enabled short link already created by the same user
-// for the same direct link and with the same note, so repeated clicks do not
-// pile up duplicates while a different note still creates a separate link.
-func FindExisting(ctx context.Context, dep dependency.Dep, directLinkID, createdBy int, forceDownload bool, remark, siteBase string) (*Link, error) {
+// for the same direct link, domain and note, so repeated clicks do not pile up
+// duplicates while a different note or domain still creates a separate link.
+func FindExisting(ctx context.Context, dep dependency.Dep, directLinkID, createdBy, domainID int, forceDownload bool, remark, siteBase string) (*Link, error) {
 	drv := dep.DBClient().Driver()
 	if drv == nil {
 		return nil, fmt.Errorf("database driver is unavailable")
@@ -102,10 +105,10 @@ func FindExisting(ctx context.Context, dep dependency.Dep, directLinkID, created
 		force = 1
 	}
 	query := rebind(drv.Dialect(), `SELECT id FROM short_links
-WHERE direct_link_id = ? AND created_by = ? AND force_download = ? AND remark = ? AND enabled = 1 AND invalidated = 0
+WHERE direct_link_id = ? AND created_by = ? AND domain_id = ? AND force_download = ? AND remark = ? AND enabled = 1 AND invalidated = 0
 ORDER BY id DESC LIMIT 1`)
 	var rows entsql.Rows
-	if err := drv.Query(ctx, query, []any{directLinkID, createdBy, force, remark}, &rows); err != nil {
+	if err := drv.Query(ctx, query, []any{directLinkID, createdBy, domainID, force, remark}, &rows); err != nil {
 		return nil, fmt.Errorf("failed to query existing short link: %w", err)
 	}
 	if !rows.Next() {
@@ -256,6 +259,56 @@ func SetEnabled(ctx context.Context, dep dependency.Dep, ids []int, enabled bool
 	}
 	// "Enable all" can hand over thousands of ids; the statement was chunked so
 	// every driver stays below its bind-parameter limit.
+	if total > 0 {
+		InvalidateSlugCache()
+	}
+	return total, nil
+}
+
+// SetDomain rebinds one or more links to a managed short link domain. A
+// domainID of 0 moves the links back to the default domain; a positive id must
+// exist, which keeps a stale client from pointing links at a deleted domain.
+func SetDomain(ctx context.Context, dep dependency.Dep, ids []int, domainID int) (int64, error) {
+	if domainID > 0 {
+		d, err := DomainByID(ctx, dep, domainID)
+		if err != nil {
+			return 0, err
+		}
+		if d == nil {
+			return 0, fmt.Errorf("short link domain not found")
+		}
+	}
+	drv := dep.DBClient().Driver()
+	if drv == nil {
+		return 0, fmt.Errorf("database driver is unavailable")
+	}
+	ids = uniqueIDs(ids)
+	if len(ids) == 0 {
+		return 0, nil
+	}
+
+	var total int64
+	for start := 0; start < len(ids); start += maxDeleteChunk {
+		end := start + maxDeleteChunk
+		if end > len(ids) {
+			end = len(ids)
+		}
+		chunk := ids[start:end]
+
+		args := make([]any, 0, len(chunk)+2)
+		args = append(args, domainID, time.Now())
+		for _, id := range chunk {
+			args = append(args, id)
+		}
+		query := rebind(drv.Dialect(), `UPDATE short_links SET domain_id = ?, updated_at = ? WHERE id IN (`+placeholders(len(chunk))+`)`)
+		var res sql.Result
+		if err := drv.Exec(ctx, query, args, &res); err != nil {
+			return total, fmt.Errorf("failed to update short links: %w", err)
+		}
+		if n, err := res.RowsAffected(); err == nil {
+			total += n
+		}
+	}
 	if total > 0 {
 		InvalidateSlugCache()
 	}

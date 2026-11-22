@@ -14,6 +14,8 @@ export interface ShortLink {
   owner_nick?: string;
   owner_email?: string;
   created_by: number;
+  /** Bound managed short link domain; 0 = the default domain. */
+  domain_id: number;
   /** Short note shown next to the link; empty means "no note". */
   remark: string;
   force_download: boolean;
@@ -110,6 +112,27 @@ export interface ShortLinkPolicy {
   max_length: number;
   remark_max: number;
   force_download: boolean;
+  /** Enabled managed domains, ordered by the admin-configured weight. */
+  domains: ShortLinkDomainOption[];
+}
+
+/** A domain a user may pick when creating or editing a short link. */
+export interface ShortLinkDomainOption {
+  id: number;
+  url: string;
+  note?: string;
+}
+
+/** One managed short link domain, admin side. */
+export interface ShortLinkDomain {
+  id: number;
+  url: string;
+  note?: string;
+  enabled: boolean;
+  weight: number;
+  fallback_url?: string;
+  created_at: string;
+  updated_at: string;
 }
 
 export interface ShortLinkKeyword {
@@ -152,7 +175,14 @@ export interface ShortLinkFilterParams {
 }
 
 export type ShortLinkBatchAction =
-  "enable" | "disable" | "delete" | "blacklist" | "enable_all" | "disable_all" | "delete_invalid";
+  | "enable"
+  | "disable"
+  | "delete"
+  | "blacklist"
+  | "enable_all"
+  | "disable_all"
+  | "delete_invalid"
+  | "set_domain";
 
 export function listShortLinks(params: ShortLinkFilterParams): ThunkResponse<ShortLinkList> {
   return async (dispatch) =>
@@ -200,13 +230,14 @@ export function createShortLink(data: {
   slug?: string;
   remark?: string;
   force_download?: boolean;
+  domain_id?: number;
 }): ThunkResponse<ShortLink> {
   return async (dispatch) => await dispatch(send("/admin/shortlink", { method: "POST", data }, { ...defaultOpts }));
 }
 
 export function updateShortLink(
   id: number,
-  data: { slug?: string; force_download?: boolean; remark?: string; uri?: string },
+  data: { slug?: string; force_download?: boolean; remark?: string; uri?: string; domain_id?: number },
 ): ThunkResponse<ShortLink> {
   return async (dispatch) =>
     await dispatch(send(`/admin/shortlink/${id}`, { method: "PATCH", data }, { ...defaultOpts }));
@@ -217,9 +248,41 @@ export function setShortLinkEnabled(id: number, enabled: boolean): ThunkResponse
     await dispatch(send(`/admin/shortlink/${id}/status`, { method: "POST", data: { enabled } }, { ...defaultOpts }));
 }
 
-export function batchShortLinks(ids: number[], action: ShortLinkBatchAction): ThunkResponse<{ affected: number }> {
+export function batchShortLinks(
+  ids: number[],
+  action: ShortLinkBatchAction,
+  options?: { domain_id?: number },
+): ThunkResponse<{ affected: number }> {
   return async (dispatch) =>
-    await dispatch(send("/admin/shortlink/batch", { method: "POST", data: { ids, action } }, { ...defaultOpts }));
+    await dispatch(
+      send("/admin/shortlink/batch", { method: "POST", data: { ids, action, ...options } }, { ...defaultOpts }),
+    );
+}
+
+/** Managed short link domains, admin side. */
+export function listShortLinkDomains(): ThunkResponse<ShortLinkDomain[]> {
+  return async (dispatch) =>
+    await dispatch(
+      send("/admin/shortlink/domains", { method: "GET" }, { ...defaultOpts, bypassSnackbar: () => true }),
+    );
+}
+
+/** Creates or updates one managed short link domain. */
+export function saveShortLinkDomain(data: {
+  id?: number;
+  url: string;
+  note?: string;
+  enabled?: boolean;
+  weight?: number;
+  fallback_url?: string;
+}): ThunkResponse<ShortLinkDomain> {
+  return async (dispatch) =>
+    await dispatch(send("/admin/shortlink/domains", { method: "POST", data }, { ...defaultOpts }));
+}
+
+export function deleteShortLinkDomains(ids: number[]): ThunkResponse<{ affected: number }> {
+  return async (dispatch) =>
+    await dispatch(send("/admin/shortlink/domains/delete", { method: "POST", data: { ids } }, { ...defaultOpts }));
 }
 
 export function getShortLinkSettings(): ThunkResponse<ShortLinkSettings> {
@@ -295,6 +358,7 @@ export function createFileShortLink(data: {
   slug?: string;
   remark?: string;
   force_download?: boolean;
+  domain_id?: number;
 }): ThunkResponse<ShortLink> {
   return async (dispatch) => await dispatch(send("/file/shortlink", { method: "POST", data }, { ...defaultOpts }));
 }
@@ -327,7 +391,7 @@ export function listMyShortLinks(params: {
 /** Edits a short link of the current user, including pointing it at another file. */
 export function updateFileShortLink(
   id: number,
-  data: { slug?: string; enabled?: boolean; force_download?: boolean; uri?: string; remark?: string },
+  data: { slug?: string; enabled?: boolean; force_download?: boolean; uri?: string; remark?: string; domain_id?: number },
 ): ThunkResponse<ShortLink> {
   return async (dispatch) =>
     await dispatch(send(`/file/shortlink/${id}`, { method: "PATCH", data }, { ...defaultOpts }));

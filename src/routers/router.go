@@ -1195,6 +1195,15 @@ func initMasterRouter(dep dependency.Dep) *gin.Engine {
 						middleware.RequiredScopes(types.ScopeAdminWrite),
 						controllers.AdminShortLinkDeleteKeywords,
 					)
+					shortLinks.GET("domains", controllers.AdminShortLinkDomains)
+					shortLinks.POST("domains",
+						middleware.RequiredScopes(types.ScopeAdminWrite),
+						controllers.AdminShortLinkDomainSave,
+					)
+					shortLinks.POST("domains/delete",
+						middleware.RequiredScopes(types.ScopeAdminWrite),
+						controllers.AdminShortLinkDomainDelete,
+					)
 					shortLinks.POST("visits/purge",
 						middleware.RequiredScopes(types.ScopeAdminWrite),
 						controllers.AdminShortLinkPurgeVisits,

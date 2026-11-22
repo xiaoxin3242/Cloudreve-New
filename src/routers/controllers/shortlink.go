@@ -30,6 +30,33 @@ type shortLinkCreateService struct {
 	Slug          string `json:"slug"`
 	Remark        string `json:"remark"`
 	ForceDownload *bool  `json:"force_download"`
+	// DomainID binds the new link to a managed short link domain; 0 keeps the
+	// default domain. Users may only pick enabled domains, admins any domain.
+	DomainID int `json:"domain_id"`
+}
+
+// domainPayload is the user-facing shape of a managed domain: just what the
+// domain selectors need, sorted by the admin-configured weight.
+type domainPayload struct {
+	ID   int    `json:"id"`
+	URL  string `json:"url"`
+	Note string `json:"note,omitempty"`
+}
+
+// resolveUserDomain validates a domain chosen by a regular user: it must exist
+// and be enabled, so a stale client cannot bind to a disabled entry.
+func resolveUserDomain(c *gin.Context, dep dependency.Dep, domainID int) (int, error) {
+	if domainID <= 0 {
+		return 0, nil
+	}
+	d, err := shortlink.DomainByID(c, dep, domainID)
+	if err != nil {
+		return 0, serializer.NewError(serializer.CodeDBError, "failed to read short link domain", err)
+	}
+	if d == nil || !d.Enabled {
+		return 0, serializer.NewError(serializer.CodeParamErr, "short link domain is not available", nil)
+	}
+	return domainID, nil
 }
 
 // UserShortLinkPolicy describes the slug and remark rules for the create/edit
@@ -37,15 +64,26 @@ type shortLinkCreateService struct {
 func UserShortLinkPolicy(c *gin.Context) {
 	dep := dependency.FromContext(c)
 	s := shortlink.LoadSettings(c, dep)
+	domains, err := shortlink.EnabledDomains(c, dep)
+	if err != nil {
+		// The dialogs still work with the default domain; an unreadable domain
+		// table must not take the whole policy down.
+		domains = []*shortlink.Domain{}
+	}
+	payload := make([]domainPayload, 0, len(domains))
+	for _, d := range domains {
+		payload = append(payload, domainPayload{ID: d.ID, URL: d.URL, Note: d.Note})
+	}
 	c.JSON(200, serializer.Response{Data: struct {
-		Enabled       bool   `json:"enabled"`
-		AllowCustom   bool   `json:"allow_custom"`
-		Symbols       string `json:"symbols"`
-		MinLength     int    `json:"min_length"`
-		MaxLength     int    `json:"max_length"`
-		RemarkMax     int    `json:"remark_max"`
-		ForceDownload bool   `json:"force_download"`
-	}{s.Enabled && shortlink.Ready(), s.AllowCustom, s.SymbolSet(), shortlink.SlugMinLen, shortlink.SlugMaxLen, shortlink.RemarkMaxLen, s.ForceDownload}})
+		Enabled       bool            `json:"enabled"`
+		AllowCustom   bool            `json:"allow_custom"`
+		Symbols       string          `json:"symbols"`
+		MinLength     int             `json:"min_length"`
+		MaxLength     int             `json:"max_length"`
+		RemarkMax     int             `json:"remark_max"`
+		ForceDownload bool            `json:"force_download"`
+		Domains       []domainPayload `json:"domains"`
+	}{s.Enabled && shortlink.Ready(), s.AllowCustom, s.SymbolSet(), shortlink.SlugMinLen, shortlink.SlugMaxLen, shortlink.RemarkMaxLen, s.ForceDownload, payload}})
 }
 
 // UserCreateShortLink creates a short link for one of the current user's files.
@@ -93,10 +131,16 @@ func UserCreateShortLink(c *gin.Context) {
 		return
 	}
 
+	domainID, dErr := resolveUserDomain(c, dep, s.DomainID)
+	if dErr != nil {
+		c.JSON(200, serializer.Err(c, dErr))
+		return
+	}
+
 	// Reuse only an automatic creation: an explicit slug is a deliberate request
 	// for that exact code, so returning an older link would silently ignore it.
 	if strings.TrimSpace(s.Slug) == "" {
-		if existing, _ := shortlink.FindExisting(c, dep, directLinkID, user.ID, forceDownload, remark, siteBase); existing != nil {
+		if existing, _ := shortlink.FindExisting(c, dep, directLinkID, user.ID, domainID, forceDownload, remark, siteBase); existing != nil {
 			c.JSON(200, serializer.Response{Data: existing})
 			return
 		}
@@ -116,6 +160,7 @@ func UserCreateShortLink(c *gin.Context) {
 		CreatedBy:     user.ID,
 		Remark:        remark,
 		ForceDownload: forceDownload,
+		DomainID:      domainID,
 	}, settings, siteBase)
 	if err != nil {
 		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeParamErr, err.Error(), err)))
@@ -290,6 +335,7 @@ func UserUpdateShortLink(c *gin.Context) {
 		ForceDownload *bool   `json:"force_download"`
 		Uri           *string `json:"uri"`
 		Remark        *string `json:"remark"`
+		DomainID      *int    `json:"domain_id"`
 	}
 	if err := c.ShouldBindJSON(&s); err != nil {
 		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeParamErr, "invalid request", err)))
@@ -382,6 +428,17 @@ func UserUpdateShortLink(c *gin.Context) {
 	}
 	if s.Remark != nil {
 		if err := shortlink.SetRemark(c, dep, id, strings.TrimSpace(*s.Remark)); err != nil {
+			c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeDBError, err.Error(), err)))
+			return
+		}
+	}
+	if s.DomainID != nil {
+		domainID, dErr := resolveUserDomain(c, dep, *s.DomainID)
+		if dErr != nil {
+			c.JSON(200, serializer.Err(c, dErr))
+			return
+		}
+		if _, err := shortlink.SetDomain(c, dep, []int{id}, domainID); err != nil {
 			c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeDBError, err.Error(), err)))
 			return
 		}
@@ -623,6 +680,14 @@ func AdminShortLinkCreate(c *gin.Context) {
 		return
 	}
 
+	domainID := s.DomainID
+	if domainID > 0 {
+		if d, dErr := shortlink.DomainByID(c, dep, domainID); dErr != nil || d == nil {
+			c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeParamErr, "short link domain not found", dErr)))
+			return
+		}
+	}
+
 	link, err := shortlink.Create(c, dep, shortlink.CreateInput{
 		Slug:          s.Slug,
 		DirectLinkID:  directLinkID,
@@ -632,12 +697,91 @@ func AdminShortLinkCreate(c *gin.Context) {
 		CreatedBy:     createdBy,
 		Remark:        remark,
 		ForceDownload: forceDownload,
+		DomainID:      domainID,
 	}, settings, siteBase)
 	if err != nil {
 		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeParamErr, err.Error(), err)))
 		return
 	}
 	c.JSON(200, serializer.Response{Data: link})
+}
+
+// AdminShortLinkDomains lists the managed short link domains.
+func AdminShortLinkDomains(c *gin.Context) {
+	dep := dependency.FromContext(c)
+	domains, err := shortlink.ListDomains(c, dep)
+	if err != nil {
+		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeDBError, err.Error(), err)))
+		return
+	}
+	c.JSON(200, serializer.Response{Data: domains})
+}
+
+// AdminShortLinkDomainSave creates or updates one managed domain.
+func AdminShortLinkDomainSave(c *gin.Context) {
+	dep := dependency.FromContext(c)
+
+	var s struct {
+		ID          int    `json:"id"`
+		URL         string `json:"url"`
+		Note        string `json:"note"`
+		Enabled     *bool  `json:"enabled"`
+		Weight      *int64 `json:"weight"`
+		FallbackURL string `json:"fallback_url"`
+	}
+	if err := c.ShouldBindJSON(&s); err != nil {
+		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeParamErr, "invalid request", err)))
+		return
+	}
+
+	enabled := true
+	if s.Enabled != nil {
+		enabled = *s.Enabled
+	}
+	var weight int64
+	if s.Weight != nil {
+		weight = *s.Weight
+	}
+
+	domain, err := shortlink.SaveDomain(c, dep, shortlink.DomainInput{
+		ID:          s.ID,
+		URL:         s.URL,
+		Note:        s.Note,
+		Enabled:     enabled,
+		Weight:      weight,
+		FallbackURL: s.FallbackURL,
+	})
+	if err != nil {
+		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeParamErr, err.Error(), err)))
+		return
+	}
+	c.JSON(200, serializer.Response{Data: domain})
+}
+
+// AdminShortLinkDomainDelete removes managed domains and unbinds their links.
+func AdminShortLinkDomainDelete(c *gin.Context) {
+	dep := dependency.FromContext(c)
+
+	var s struct {
+		IDs []int `json:"ids"`
+	}
+	if err := c.ShouldBindJSON(&s); err != nil {
+		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeParamErr, "invalid request", err)))
+		return
+	}
+	if len(s.IDs) > maxBatchIDs {
+		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeParamErr, "too many domains in one request", nil)))
+		return
+	}
+
+	affected, err := shortlink.DeleteDomains(c, dep, s.IDs)
+	if err != nil {
+		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeDBError, err.Error(), err)))
+		return
+	}
+	c.JSON(200, serializer.Response{Data: struct {
+		Affected int64 `json:"affected"`
+	}{Affected: affected}})
 }
 
 // AdminShortLinkUpdate renames a short link or toggles its download mode.
@@ -654,6 +798,7 @@ func AdminShortLinkUpdate(c *gin.Context) {
 		ForceDownload *bool   `json:"force_download"`
 		Remark        *string `json:"remark"`
 		Uri           *string `json:"uri"`
+		DomainID      *int    `json:"domain_id"`
 	}
 	if err := c.ShouldBindJSON(&s); err != nil {
 		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeParamErr, "invalid request", err)))
@@ -706,6 +851,14 @@ func AdminShortLinkUpdate(c *gin.Context) {
 			return
 		}
 		if err := shortlink.SetRemark(c, dep, id, remark); err != nil {
+			c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeDBError, err.Error(), err)))
+			return
+		}
+	}
+	if s.DomainID != nil {
+		// Admins may bind a link to any managed domain, even a disabled one:
+		// the binding survives until the domain is deleted.
+		if _, err := shortlink.SetDomain(c, dep, []int{id}, *s.DomainID); err != nil {
 			c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeDBError, err.Error(), err)))
 			return
 		}
@@ -771,8 +924,9 @@ func AdminShortLinkBatch(c *gin.Context) {
 	dep := dependency.FromContext(c)
 
 	var s struct {
-		IDs    []int  `json:"ids"`
-		Action string `json:"action"`
+		IDs      []int  `json:"ids"`
+		Action   string `json:"action"`
+		DomainID int    `json:"domain_id"`
 	}
 	if err := c.ShouldBindJSON(&s); err != nil {
 		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeParamErr, "invalid request", err)))
@@ -800,6 +954,8 @@ func AdminShortLinkBatch(c *gin.Context) {
 		affected, err = setAllEnabled(c, dep, true)
 	case "disable_all":
 		affected, err = setAllEnabled(c, dep, false)
+	case "set_domain":
+		affected, err = shortlink.SetDomain(c, dep, s.IDs, s.DomainID)
 	default:
 		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeParamErr, "unknown action", nil)))
 		return

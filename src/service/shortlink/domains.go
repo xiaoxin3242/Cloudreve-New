@@ -1,0 +1,409 @@
+package shortlink
+
+import (
+	"context"
+	"database/sql"
+	"fmt"
+	"net/url"
+	"strings"
+	"sync"
+	"time"
+
+	entsql "entgo.io/ent/dialect/sql"
+	"github.com/cloudreve/Cloudreve/v4/application/dependency"
+)
+
+// Domain is one custom short link domain managed by the admin. The stored URL
+// is a bare origin ("https://www.123.com"); the public prefix is a global
+// setting, so a link served on this domain reads {url}/{prefix}/{slug}.
+type Domain struct {
+	ID          int        `json:"id"`
+	URL         string     `json:"url"`
+	Note        string     `json:"note,omitempty"`
+	Enabled     bool       `json:"enabled"`
+	Weight      int64      `json:"weight"`
+	FallbackURL string     `json:"fallback_url,omitempty"`
+	CreatedAt   time.Time  `json:"created_at"`
+	UpdatedAt   time.Time  `json:"updated_at"`
+}
+
+const (
+	maxDomains       = 20
+	maxDomainNote    = 64
+	maxFallbackURL   = 512
+	maxDomainURL     = 255
+	maxDomainWeight  = 1000000
+	domainsCacheTTL  = 30 * time.Second
+)
+
+var (
+	domainsMu     sync.RWMutex
+	domainsCache  []*Domain
+	domainsAt     time.Time
+)
+
+// domainColumns is the projection shared by the domain queries.
+const domainColumns = `id, url, note, enabled, weight, fallback_url, created_at, updated_at`
+
+// ListDomains returns every managed domain, highest weight first. This is the
+// admin view: disabled entries are included so they can be toggled back on.
+func ListDomains(ctx context.Context, dep dependency.Dep) ([]*Domain, error) {
+	drv := dep.DBClient().Driver()
+	if drv == nil {
+		return nil, fmt.Errorf("database driver is unavailable")
+	}
+	if !Ready() {
+		return []*Domain{}, nil
+	}
+
+	query := rebind(drv.Dialect(), `SELECT `+domainColumns+` FROM short_link_domains ORDER BY weight DESC, id ASC`)
+	var rows entsql.Rows
+	if err := drv.Query(ctx, query, []any{}, &rows); err != nil {
+		return nil, fmt.Errorf("failed to list short link domains: %w", err)
+	}
+	defer rows.Close()
+
+	out := make([]*Domain, 0, 8)
+	for rows.Next() {
+		d, err := scanDomain(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, d)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("failed to read short link domains: %w", err)
+	}
+	return out, nil
+}
+
+// EnabledDomains returns only the entries users may pick from, highest weight
+// first. It feeds the domain selectors in the user-facing dialogs.
+func EnabledDomains(ctx context.Context, dep dependency.Dep) ([]*Domain, error) {
+	all, err := ListDomains(ctx, dep)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]*Domain, 0, len(all))
+	for _, d := range all {
+		if d.Enabled {
+			out = append(out, d)
+		}
+	}
+	return out, nil
+}
+
+// DomainInput carries one managed domain from the admin page.
+type DomainInput struct {
+	ID          int
+	URL         string
+	Note        string
+	Enabled     bool
+	Weight      int64
+	FallbackURL string
+}
+
+// SaveDomain creates or updates one domain (ID 0 = create). The URL is stored
+// as a normalized origin and must stay unique; a deleted domain's links fall
+// back to the default domain through the domain_id = 0 reset.
+func SaveDomain(ctx context.Context, dep dependency.Dep, in DomainInput) (*Domain, error) {
+	drv := dep.DBClient().Driver()
+	if drv == nil {
+		return nil, fmt.Errorf("database driver is unavailable")
+	}
+	if !Ready() {
+		return nil, fmt.Errorf("short link schema is not ready")
+	}
+
+	normalized, err := normalizeDomainURL(in.URL)
+	if err != nil {
+		return nil, err
+	}
+	note := strings.TrimSpace(in.Note)
+	if len(note) > maxDomainNote {
+		note = truncateRunes(note, maxDomainNote)
+	}
+	fallback, err := normalizeFallbackURL(in.FallbackURL)
+	if err != nil {
+		return nil, err
+	}
+	weight := in.Weight
+	if weight < 0 {
+		weight = 0
+	}
+	if weight > maxDomainWeight {
+		weight = maxDomainWeight
+	}
+
+	enabled := 0
+	if in.Enabled {
+		enabled = 1
+	}
+
+	now := time.Now()
+	if in.ID <= 0 {
+		if count, countErr := countDomains(ctx, dep); countErr != nil {
+			return nil, countErr
+		} else if count >= maxDomains {
+			return nil, fmt.Errorf("at most %d short link domains can be managed", maxDomains)
+		}
+
+		var res sql.Result
+		insert := rebind(drv.Dialect(), `INSERT INTO short_link_domains
+(url, note, enabled, weight, fallback_url, created_at, updated_at)
+VALUES (?, ?, ?, ?, ?, ?, ?)`)
+		if err := drv.Exec(ctx, insert, []any{normalized, note, enabled, weight, fallback, now, now}, &res); err != nil {
+			if strings.Contains(strings.ToLower(err.Error()), "unique") {
+				return nil, fmt.Errorf("this domain is already managed")
+			}
+			return nil, fmt.Errorf("failed to save short link domain: %w", err)
+		}
+	} else {
+		var res sql.Result
+		// The unique key doubles as the duplicate guard on update: rewriting a
+		// row to an origin another row already uses is rejected by the index.
+		update := rebind(drv.Dialect(), `UPDATE short_link_domains
+SET url = ?, note = ?, enabled = ?, weight = ?, fallback_url = ?, updated_at = ?
+WHERE id = ?`)
+		if err := drv.Exec(ctx, update, []any{normalized, note, enabled, weight, fallback, now, in.ID}, &res); err != nil {
+			if strings.Contains(strings.ToLower(err.Error()), "unique") {
+				return nil, fmt.Errorf("this domain is already managed")
+			}
+			return nil, fmt.Errorf("failed to save short link domain: %w", err)
+		}
+		if n, _ := res.RowsAffected(); n == 0 {
+			return nil, fmt.Errorf("short link domain not found")
+		}
+	}
+
+	InvalidateDomains()
+	if in.ID > 0 {
+		return DomainByID(ctx, dep, in.ID)
+	}
+	return domainByURL(ctx, dep, normalized)
+}
+
+// DeleteDomains removes domains and unbinds every short link that pointed at
+// them, so those links fall back to the default domain instead of dying.
+func DeleteDomains(ctx context.Context, dep dependency.Dep, ids []int) (int64, error) {
+	drv := dep.DBClient().Driver()
+	if drv == nil {
+		return 0, fmt.Errorf("database driver is unavailable")
+	}
+	ids = uniqueIDs(ids)
+	if len(ids) == 0 || !Ready() {
+		return 0, nil
+	}
+
+	args := make([]any, 0, len(ids))
+	for _, id := range ids {
+		args = append(args, id)
+	}
+
+	var res sql.Result
+	unbind := rebind(drv.Dialect(), `UPDATE short_links SET domain_id = 0, updated_at = ? WHERE domain_id IN (`+placeholders(len(ids))+`)`)
+	if err := drv.Exec(ctx, unbind, append([]any{time.Now()}, args...), &res); err != nil {
+		return 0, fmt.Errorf("failed to unbind short links: %w", err)
+	}
+	InvalidateSlugCache()
+
+	deleteQuery := rebind(drv.Dialect(), `DELETE FROM short_link_domains WHERE id IN (`+placeholders(len(ids))+`)`)
+	if err := drv.Exec(ctx, deleteQuery, args, &res); err != nil {
+		return 0, fmt.Errorf("failed to delete short link domains: %w", err)
+	}
+	InvalidateDomains()
+	affected, _ := res.RowsAffected()
+	return affected, nil
+}
+
+// DomainByID loads one managed domain, nil when it does not exist.
+func DomainByID(ctx context.Context, dep dependency.Dep, id int) (*Domain, error) {
+	drv := dep.DBClient().Driver()
+	if drv == nil {
+		return nil, fmt.Errorf("database driver is unavailable")
+	}
+	if id <= 0 || !Ready() {
+		return nil, nil
+	}
+
+	query := rebind(drv.Dialect(), `SELECT `+domainColumns+` FROM short_link_domains WHERE id = ? LIMIT 1`)
+	var rows entsql.Rows
+	if err := drv.Query(ctx, query, []any{id}, &rows); err != nil {
+		return nil, fmt.Errorf("failed to read short link domain: %w", err)
+	}
+	defer rows.Close()
+	if !rows.Next() {
+		if err := rows.Err(); err != nil {
+			return nil, fmt.Errorf("failed to read short link domain: %w", err)
+		}
+		return nil, nil
+	}
+	return scanDomain(rows)
+}
+
+// cachedDomains reads the domain list through the short TTL cache: the
+// fallback check runs on every anonymous request, so the table must not be
+// queried in the hot loop.
+func cachedDomains(ctx context.Context, dep dependency.Dep) []*Domain {
+	domainsMu.RLock()
+	if domainsCache != nil && time.Since(domainsAt) < domainsCacheTTL {
+		cached := domainsCache
+		domainsMu.RUnlock()
+		return cached
+	}
+	domainsMu.RUnlock()
+
+	out, err := ListDomains(ctx, dep)
+	if err != nil || out == nil {
+		// An unreadable table must not look like "no domains": keep serving the
+		// previous list (or none) without caching the failure for a full TTL.
+		domainsMu.RLock()
+		stale := domainsCache
+		domainsMu.RUnlock()
+		return stale
+	}
+
+	domainsMu.Lock()
+	domainsCache = out
+	domainsAt = time.Now()
+	domainsMu.Unlock()
+	return out
+}
+
+// InvalidateDomains drops the domain cache after an admin change.
+func InvalidateDomains() {
+	domainsMu.Lock()
+	domainsCache = nil
+	domainsAt = time.Time{}
+	domainsMu.Unlock()
+}
+
+// FallbackForHost resolves the 302 target configured for the domain the
+// request arrived on. Disabled domains never redirect; a matching domain
+// without a fallback lets the request continue untouched.
+func FallbackForHost(ctx context.Context, dep dependency.Dep, host string) (string, bool) {
+	host = strings.ToLower(strings.TrimSpace(host))
+	if host == "" || !Ready() {
+		return "", false
+	}
+
+	for _, d := range cachedDomains(ctx, dep) {
+		if !d.Enabled {
+			continue
+		}
+		parsed, err := url.Parse(d.URL)
+		if err != nil || parsed.Host == "" {
+			continue
+		}
+		if strings.EqualFold(parsed.Host, host) {
+			if strings.TrimSpace(d.FallbackURL) == "" {
+				return "", false
+			}
+			return d.FallbackURL, true
+		}
+	}
+	return "", false
+}
+
+// DomainBase resolves the public base URL of a link: a managed domain when the
+// link is bound to one, otherwise the legacy custom domain or the site URL.
+func DomainBase(ctx context.Context, dep dependency.Dep, settings Settings, siteBase string, domainID int) string {
+	if domainID > 0 {
+		for _, d := range cachedDomains(ctx, dep) {
+			if d.ID == domainID {
+				return strings.TrimRight(d.URL, "/")
+			}
+		}
+	}
+	base := settings.Domain
+	if base == "" {
+		base = siteBase
+	}
+	return strings.TrimRight(base, "/")
+}
+
+func scanDomain(rows entsql.Rows) (*Domain, error) {
+	d := &Domain{}
+	var enabled int
+	if err := rows.Scan(&d.ID, &d.URL, &d.Note, &enabled, &d.Weight, &d.FallbackURL, &d.CreatedAt, &d.UpdatedAt); err != nil {
+		return nil, fmt.Errorf("failed to scan short link domain: %w", err)
+	}
+	d.Enabled = enabled == 1
+	return d, nil
+}
+
+func countDomains(ctx context.Context, dep dependency.Dep) (int, error) {
+	drv := dep.DBClient().Driver()
+	var rows entsql.Rows
+	query := rebind(drv.Dialect(), `SELECT COUNT(*) FROM short_link_domains`)
+	if err := drv.Query(ctx, query, []any{}, &rows); err != nil {
+		return 0, fmt.Errorf("failed to count short link domains: %w", err)
+	}
+	defer rows.Close()
+	if !rows.Next() {
+		return 0, nil
+	}
+	var n int
+	if err := rows.Scan(&n); err != nil {
+		return 0, fmt.Errorf("failed to scan short link domain count: %w", err)
+	}
+	return n, nil
+}
+
+func domainByURL(ctx context.Context, dep dependency.Dep, normalized string) (*Domain, error) {
+	drv := dep.DBClient().Driver()
+	query := rebind(drv.Dialect(), `SELECT `+domainColumns+` FROM short_link_domains WHERE url = ? LIMIT 1`)
+	var rows entsql.Rows
+	if err := drv.Query(ctx, query, []any{normalized}, &rows); err != nil {
+		return nil, fmt.Errorf("failed to read short link domain: %w", err)
+	}
+	defer rows.Close()
+	if !rows.Next() {
+		return nil, fmt.Errorf("short link domain disappeared after creation")
+	}
+	return scanDomain(rows)
+}
+
+// normalizeDomainURL reduces an admin-supplied address to a bare origin:
+// scheme http/https, no path, query, fragment, user info or trailing slash.
+// The host is lower-cased so the uniqueness index is case-insensitive.
+func normalizeDomainURL(raw string) (string, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return "", fmt.Errorf("domain url is required")
+	}
+	if !strings.Contains(raw, "://") {
+		raw = "https://" + raw
+	}
+	parsed, err := url.Parse(raw)
+	if err != nil || parsed.Host == "" {
+		return "", fmt.Errorf("invalid domain url")
+	}
+	if parsed.Scheme != "http" && parsed.Scheme != "https" {
+		return "", fmt.Errorf("domain url must use http or https")
+	}
+	if strings.TrimSpace(parsed.EscapedPath()) != "" && parsed.EscapedPath() != "/" {
+		return "", fmt.Errorf("domain url must not contain a path")
+	}
+	if parsed.RawQuery != "" || parsed.Fragment != "" || parsed.User != nil {
+		return "", fmt.Errorf("domain url must be a bare origin")
+	}
+	return parsed.Scheme + "://" + strings.ToLower(parsed.Host), nil
+}
+
+// normalizeFallbackURL validates the optional 302 target: it must be an
+// absolute http(s) address when set at all.
+func normalizeFallbackURL(raw string) (string, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return "", nil
+	}
+	parsed, err := url.Parse(raw)
+	if err != nil || parsed.Host == "" || (parsed.Scheme != "http" && parsed.Scheme != "https") {
+		return "", fmt.Errorf("fallback url must be an absolute http(s) address")
+	}
+	if len(raw) > maxFallbackURL {
+		return "", fmt.Errorf("fallback url is too long")
+	}
+	return raw, nil
+}

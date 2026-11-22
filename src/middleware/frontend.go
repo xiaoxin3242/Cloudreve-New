@@ -20,6 +20,9 @@ func FrontendFileHandler(dep dependency.Dep) gin.HandlerFunc {
 		if shortlink.TryServe(c, dep) {
 			return
 		}
+		if shortlink.TryDomainFallback(c, dep) {
+			return
+		}
 		c.Next()
 	}
 
@@ -58,6 +61,13 @@ func FrontendFileHandler(dep dependency.Dep) gin.HandlerFunc {
 		// Short links must be resolved before the SPA fallback because their
 		// prefix is configurable and therefore cannot be a static route.
 		if shortlink.TryServe(c, dep) {
+			return
+		}
+
+		// A managed short link domain may redirect every non-short-link request
+		// ("only short links work here"). The SPA and the infrastructure paths
+		// (/api, /dav, /f/, /s/, manifest) above stay reachable by design.
+		if shortlink.TryDomainFallback(c, dep) {
 			return
 		}
 

@@ -219,11 +219,12 @@ func TestShortLinkLifecycleSQLite(t *testing.T) {
 	}
 
 	// A different note must not reuse the existing link, otherwise the note of
-	// the first link would silently apply to the new one.
-	if existing, err := FindExisting(ctx, dep, 7, 1, true, "季度归档", siteBase); err != nil || existing == nil {
+	// the first link would silently apply to the new one. The same rule applies
+	// to the domain: picking another managed domain creates a separate link.
+	if existing, err := FindExisting(ctx, dep, 7, 1, 0, true, "季度归档", siteBase); err != nil || existing == nil {
 		t.Fatalf("existing link with the same note not found: %v", err)
 	}
-	if other, err := FindExisting(ctx, dep, 7, 1, true, "另一个用途", siteBase); err != nil || other != nil {
+	if other, err := FindExisting(ctx, dep, 7, 1, 0, true, "另一个用途", siteBase); err != nil || other != nil {
 		t.Fatalf("a different note must not reuse the link: other=%+v err=%v", other, err)
 	}
 
@@ -323,6 +324,125 @@ func TestShortLinkLifecycleSQLite(t *testing.T) {
 	}
 	if !truncated {
 		t.Fatal("long keyword should be truncated to 64 characters")
+	}
+}
+
+func TestDomainsLifecycleSQLite(t *testing.T) {
+	ctx := context.Background()
+	dep := newShortLinkTestDep(t)
+	InvalidateSettings()
+	InvalidateKeywords()
+	InvalidateDomains()
+	defer InvalidateSettings()
+	defer InvalidateKeywords()
+	defer InvalidateDomains()
+
+	if err := EnsureSchema(ctx, dep, dep.Logger()); err != nil {
+		t.Fatalf("ensure schema: %v", err)
+	}
+
+	const siteBase = "https://pan.example.com"
+	settings := Settings{Enabled: true, AllowCustom: true, Length: 8}
+
+	// The scheme is optional and the origin is normalized to lower case.
+	main, err := SaveDomain(ctx, dep, DomainInput{URL: "WWW.123.COM", Enabled: true, Weight: 10, Note: "主站"})
+	if err != nil {
+		t.Fatalf("save domain: %v", err)
+	}
+	if main.URL != "https://www.123.com" {
+		t.Fatalf("domain url not normalized: %q", main.URL)
+	}
+
+	// Only a bare origin is a managed domain: a path would change where the
+	// slug starts, and the global prefix must stay in charge.
+	if _, err := SaveDomain(ctx, dep, DomainInput{URL: "https://www.bad.com/v/", Enabled: true}); err == nil {
+		t.Fatal("a domain url with a path must be rejected")
+	}
+
+	// Duplicate origins are rejected regardless of spelling.
+	if _, err := SaveDomain(ctx, dep, DomainInput{URL: "https://WWW.123.com", Enabled: true}); err == nil {
+		t.Fatal("duplicate domain must be rejected")
+	}
+
+	jump, err := SaveDomain(ctx, dep, DomainInput{
+		URL: "https://dwz.com", Enabled: true, Weight: 5, Note: "跳转站",
+		FallbackURL: "https://fallback.example.com/home",
+	})
+	if err != nil {
+		t.Fatalf("save second domain: %v", err)
+	}
+
+	// The fallback only fires for the domain that configured it, and a domain
+	// without one must not redirect either.
+	if _, ok := FallbackForHost(ctx, dep, "www.123.com"); ok {
+		t.Fatal("a domain without a fallback must not redirect")
+	}
+	if fb, ok := FallbackForHost(ctx, dep, "dwz.com"); !ok || fb != "https://fallback.example.com/home" {
+		t.Fatalf("unexpected fallback for dwz.com: ok=%v fb=%q", ok, fb)
+	}
+	if _, ok := FallbackForHost(ctx, dep, "other.example.com"); ok {
+		t.Fatal("an unknown host must not redirect")
+	}
+
+	// A disabled domain never redirects and never shows up in user selectors.
+	if _, err := SaveDomain(ctx, dep, DomainInput{ID: jump.ID, URL: "https://dwz.com", Enabled: false, Weight: 5, FallbackURL: "https://fallback.example.com/home"}); err != nil {
+		t.Fatalf("disable domain: %v", err)
+	}
+	if _, ok := FallbackForHost(ctx, dep, "dwz.com"); ok {
+		t.Fatal("a disabled domain must not redirect")
+	}
+	enabled, err := EnabledDomains(ctx, dep)
+	if err != nil {
+		t.Fatalf("list enabled domains: %v", err)
+	}
+	if len(enabled) != 1 || enabled[0].ID != main.ID {
+		t.Fatalf("expected only the enabled domain, got %d entries", len(enabled))
+	}
+
+	// Weight orders the user-facing selectors: the higher number wins.
+	all, err := ListDomains(ctx, dep)
+	if err != nil {
+		t.Fatalf("list domains: %v", err)
+	}
+	if len(all) != 2 || all[0].ID != main.ID || all[1].ID != jump.ID {
+		t.Fatalf("domains are not weight-ordered: %d entries", len(all))
+	}
+
+	// A link bound to a domain builds its public URL from that domain.
+	link, err := Create(ctx, dep, CreateInput{Slug: "domlink1", DirectLinkID: 7, FileID: 3, DomainID: main.ID}, settings, siteBase)
+	if err != nil {
+		t.Fatalf("create bound link: %v", err)
+	}
+	if link.URL != "https://www.123.com/l/domlink1" {
+		t.Fatalf("unexpected bound short url: %q", link.URL)
+	}
+
+	// Rebinding rewrites the public URL; an unknown domain id is rejected so a
+	// stale client cannot point links at a deleted domain.
+	if _, err := SetDomain(ctx, dep, []int{link.ID}, jump.ID); err != nil {
+		t.Fatalf("set domain: %v", err)
+	}
+	reloaded, err := Get(ctx, dep, link.ID, siteBase)
+	if err != nil || reloaded == nil {
+		t.Fatalf("reload link: %v", err)
+	}
+	if reloaded.DomainID != jump.ID || reloaded.URL != "https://dwz.com/l/domlink1" {
+		t.Fatalf("domain not rebound: id=%d url=%q", reloaded.DomainID, reloaded.URL)
+	}
+	if _, err := SetDomain(ctx, dep, []int{link.ID}, 999); err == nil {
+		t.Fatal("an unknown domain id must be rejected")
+	}
+
+	// Deleting a domain unbinds its links, which fall back to the default base.
+	if _, err := DeleteDomains(ctx, dep, []int{jump.ID}); err != nil {
+		t.Fatalf("delete domain: %v", err)
+	}
+	final, err := Get(ctx, dep, link.ID, siteBase)
+	if err != nil || final == nil {
+		t.Fatalf("reload unbound link: %v", err)
+	}
+	if final.DomainID != 0 || final.URL != siteBase+"/l/domlink1" {
+		t.Fatalf("link did not fall back to the default domain: id=%d url=%q", final.DomainID, final.URL)
 	}
 }
 

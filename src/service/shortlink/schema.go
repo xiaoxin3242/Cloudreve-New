@@ -43,6 +43,7 @@ func EnsureSchema(ctx context.Context, dep dependency.Dep, l logging.Logger) err
 				"`last_ip` varchar(64) NOT NULL DEFAULT ''," +
 				"`last_user_agent` varchar(512) NOT NULL DEFAULT ''," +
 				"`last_referer` varchar(512) NOT NULL DEFAULT ''," +
+				"`domain_id` bigint NOT NULL DEFAULT 0," +
 				"PRIMARY KEY (`id`)," +
 				"UNIQUE KEY `short_links_slug` (`slug`)," +
 				"KEY `short_links_direct_link` (`direct_link_id`)," +
@@ -50,6 +51,18 @@ func EnsureSchema(ctx context.Context, dep dependency.Dep, l logging.Logger) err
 				"KEY `short_links_owner` (`owner_id`)," +
 				"KEY `short_links_enabled` (`enabled`)," +
 				"KEY `short_links_hits` (`hits`)" +
+				") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin",
+			"CREATE TABLE IF NOT EXISTS `short_link_domains` (" +
+				"`id` bigint NOT NULL AUTO_INCREMENT," +
+				"`url` varchar(255) COLLATE utf8mb4_bin NOT NULL," +
+				"`note` varchar(64) NOT NULL DEFAULT ''," +
+				"`enabled` tinyint NOT NULL DEFAULT 1," +
+				"`weight` bigint NOT NULL DEFAULT 0," +
+				"`fallback_url` varchar(512) NOT NULL DEFAULT ''," +
+				"`created_at` datetime NOT NULL," +
+				"`updated_at` datetime NOT NULL," +
+				"PRIMARY KEY (`id`)," +
+				"UNIQUE KEY `short_link_domains_url` (`url`)" +
 				") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin",
 			"CREATE TABLE IF NOT EXISTS `short_link_visits` (" +
 				"`id` bigint NOT NULL AUTO_INCREMENT," +
@@ -106,7 +119,8 @@ func EnsureSchema(ctx context.Context, dep dependency.Dep, l logging.Logger) err
   "last_access_at" timestamp NULL,
   "last_ip" varchar(64) NOT NULL DEFAULT '',
   "last_user_agent" varchar(512) NOT NULL DEFAULT '',
-  "last_referer" varchar(512) NOT NULL DEFAULT ''
+  "last_referer" varchar(512) NOT NULL DEFAULT '',
+  "domain_id" bigint NOT NULL DEFAULT 0
 )`,
 			`CREATE UNIQUE INDEX IF NOT EXISTS "short_links_slug" ON "short_links" ("slug")`,
 			`CREATE INDEX IF NOT EXISTS "short_links_direct_link" ON "short_links" ("direct_link_id")`,
@@ -119,6 +133,17 @@ func EnsureSchema(ctx context.Context, dep dependency.Dep, l logging.Logger) err
 			// unique index cannot serve it; without this expression index every
 			// lookup would scan the whole table.
 			`CREATE INDEX IF NOT EXISTS "short_links_slug_lower" ON "short_links" (lower("slug"))`,
+			`CREATE TABLE IF NOT EXISTS "short_link_domains" (
+  "id" bigserial PRIMARY KEY,
+  "url" varchar(255) NOT NULL,
+  "note" varchar(64) NOT NULL DEFAULT '',
+  "enabled" smallint NOT NULL DEFAULT 1,
+  "weight" bigint NOT NULL DEFAULT 0,
+  "fallback_url" varchar(512) NOT NULL DEFAULT '',
+  "created_at" timestamp NOT NULL,
+  "updated_at" timestamp NOT NULL
+)`,
+			`CREATE UNIQUE INDEX IF NOT EXISTS "short_link_domains_url" ON "short_link_domains" ("url")`,
 			`CREATE TABLE IF NOT EXISTS "short_link_visits" (
   "id" bigserial PRIMARY KEY,
   "short_link_id" bigint NOT NULL,
@@ -158,7 +183,8 @@ func EnsureSchema(ctx context.Context, dep dependency.Dep, l logging.Logger) err
   "last_access_at" datetime NULL,
   "last_ip" varchar(64) NOT NULL DEFAULT '',
   "last_user_agent" varchar(512) NOT NULL DEFAULT '',
-  "last_referer" varchar(512) NOT NULL DEFAULT ''
+  "last_referer" varchar(512) NOT NULL DEFAULT '',
+  "domain_id" bigint NOT NULL DEFAULT 0
 )`,
 			`CREATE UNIQUE INDEX IF NOT EXISTS "short_links_slug" ON "short_links" ("slug")`,
 			`CREATE INDEX IF NOT EXISTS "short_links_direct_link" ON "short_links" ("direct_link_id")`,
@@ -183,6 +209,17 @@ func EnsureSchema(ctx context.Context, dep dependency.Dep, l logging.Logger) err
 			`CREATE INDEX IF NOT EXISTS "short_link_visits_link" ON "short_link_visits" ("short_link_id", "created_at")`,
 			`CREATE INDEX IF NOT EXISTS "short_link_visits_created" ON "short_link_visits" ("created_at")`,
 			`CREATE INDEX IF NOT EXISTS "short_link_visits_slug" ON "short_link_visits" ("slug")`,
+			`CREATE TABLE IF NOT EXISTS "short_link_domains" (
+  "id" integer NOT NULL PRIMARY KEY AUTOINCREMENT,
+  "url" varchar(255) NOT NULL,
+  "note" varchar(64) NOT NULL DEFAULT '',
+  "enabled" integer NOT NULL DEFAULT 1,
+  "weight" bigint NOT NULL DEFAULT 0,
+  "fallback_url" varchar(512) NOT NULL DEFAULT '',
+  "created_at" datetime NOT NULL,
+  "updated_at" datetime NOT NULL
+)`,
+			`CREATE UNIQUE INDEX IF NOT EXISTS "short_link_domains_url" ON "short_link_domains" ("url")`,
 			`CREATE TABLE IF NOT EXISTS "short_link_keywords" (
   "keyword" varchar(64) NOT NULL PRIMARY KEY,
   "type" varchar(8) NOT NULL DEFAULT 'black',
@@ -196,11 +233,20 @@ func EnsureSchema(ctx context.Context, dep dependency.Dep, l logging.Logger) err
 	// existed; a duplicate-column error is ignored below like the other patches.
 	switch drv.Dialect() {
 	case dialect.MySQL:
-		stmts = append(stmts, "ALTER TABLE `short_links` ADD COLUMN `remark` varchar(64) NOT NULL DEFAULT ''")
+		stmts = append(stmts,
+			"ALTER TABLE `short_links` ADD COLUMN `remark` varchar(64) NOT NULL DEFAULT ''",
+			"ALTER TABLE `short_links` ADD COLUMN `domain_id` bigint NOT NULL DEFAULT 0",
+		)
 	case dialect.Postgres:
-		stmts = append(stmts, `ALTER TABLE "short_links" ADD COLUMN IF NOT EXISTS "remark" varchar(64) NOT NULL DEFAULT ''`)
+		stmts = append(stmts,
+			`ALTER TABLE "short_links" ADD COLUMN IF NOT EXISTS "remark" varchar(64) NOT NULL DEFAULT ''`,
+			`ALTER TABLE "short_links" ADD COLUMN IF NOT EXISTS "domain_id" bigint NOT NULL DEFAULT 0`,
+		)
 	default:
-		stmts = append(stmts, `ALTER TABLE short_links ADD COLUMN remark varchar(64) NOT NULL DEFAULT ''`)
+		stmts = append(stmts,
+			`ALTER TABLE short_links ADD COLUMN remark varchar(64) NOT NULL DEFAULT ''`,
+			`ALTER TABLE short_links ADD COLUMN domain_id bigint NOT NULL DEFAULT 0`,
+		)
 	}
 
 	for i, stmt := range stmts {
