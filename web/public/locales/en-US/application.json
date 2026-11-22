@@ -116,6 +116,8 @@
     "hisFiles": "His/Her files",
     "myShare": "Shared by me",
     "myShortLinks": "My short links",
+    "clearCache": "Clear cache",
+    "clearCacheConfirm": "This unregisters the offline cache, wipes the browser caches and reloads the page (your login session is kept), forcing the newest frontend to load. Continue?",
     "shop": "Shop",
     "trash": "Trash",
     "sharedWithMe": "Shared with me",

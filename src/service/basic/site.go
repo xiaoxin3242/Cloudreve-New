@@ -82,6 +82,12 @@ type SiteConfig struct {
 	// link dialog; when off, every user-facing short link entry is hidden.
 	ShortlinkEnabled bool `json:"shortlink_enabled,omitempty"`
 
+	// Browser cache cleanup entry in the sidebar: registers a menu item that
+	// unregisters the service worker, wipes CacheStorage and reloads. Off by
+	// default; operators enable it when they need a way to force stale
+	// clients onto the newest frontend.
+	CacheCleanupEnabled bool `json:"cache_cleanup_enabled,omitempty"`
+
 	// Value added service settings, matching Pro's /site/config/vas payload.
 	PointEnabled       bool                    `json:"point_enabled,omitempty"`
 	PointPrice         int64                   `json:"point_price,omitempty"`
@@ -281,9 +287,20 @@ func (s *GetSettingService) GetSiteConfig(c *gin.Context) (*SiteConfig, error) {
 		RealnameEnabled:      realnameEnabled(c),
 		RealnameEntryVisible: realnameEntryVisible(c),
 		ShortlinkEnabled:     shortlinkEnabled(c),
+		CacheCleanupEnabled:  cacheCleanupEnabled(c),
 		CustomNavItems:       customNavItems,
 		CustomHTML:           customHTML,
 	}, nil
+}
+
+// cacheCleanupEnabled mirrors the admin switch of the sidebar cache cleanup
+// entry. A missing row defaults to off: the entry only appears on demand.
+func cacheCleanupEnabled(c *gin.Context) bool {
+	value, err := dependency.FromContext(c).SettingClient().Get(c, "cache_cleanup_enabled")
+	if err != nil {
+		return false
+	}
+	return value == "1" || strings.EqualFold(value, "true")
 }
 
 func realnameEnabled(c *gin.Context) bool {

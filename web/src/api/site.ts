@@ -64,6 +64,8 @@ export interface SiteConfig {
   realname_enabled?: boolean;
   realname_entry_visible?: boolean;
   shortlink_enabled?: boolean;
+  /** Sidebar "clear browser cache" entry, enabled by the admin. */
+  cache_cleanup_enabled?: boolean;
   point_enabled?: boolean;
   point_price?: number;
   share_point_gain_rate?: number;

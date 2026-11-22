@@ -118,6 +118,8 @@
     "sharedWithMe": "与我共享",
     "myShare": "我的分享",
     "myShortLinks": "我的短链",
+    "clearCache": "清理缓存",
+    "clearCacheConfirm": "将注销离线缓存、清空浏览器缓存并刷新页面（登录状态不受影响），用于强制加载最新前端。确定继续？",
     "shop": "商店",
     "remoteDownload": "离线下载",
     "connect": "连接与挂载",

@@ -214,6 +214,31 @@ const SiteInformation = () => {
         </SettingSection>
         <SettingSection>
           <Typography variant="h6" gutterBottom>
+            {t("settings.cacheCleanup")}
+          </Typography>
+          <SettingSectionContent>
+            <SettingForm lgWidth={5}>
+              <FormControl fullWidth>
+                <FormControlLabel
+                  control={
+                    <Switch
+                      checked={isTrueVal(values.cache_cleanup_enabled)}
+                      onChange={(e) =>
+                        setSettings({
+                          cache_cleanup_enabled: e.target.checked ? "1" : "0",
+                        })
+                      }
+                    />
+                  }
+                  label={t("settings.cacheCleanupEntry")}
+                />
+                <NoMarginHelperText>{t("settings.cacheCleanupDes")}</NoMarginHelperText>
+              </FormControl>
+            </SettingForm>
+          </SettingSectionContent>
+        </SettingSection>
+        <SettingSection>
+          <Typography variant="h6" gutterBottom>
             {t("vas.mobileApp")}
           </Typography>
           <SettingSectionContent>

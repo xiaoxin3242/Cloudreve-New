@@ -177,6 +177,7 @@ const Settings = () => {
                     "siteNotice",
                     "app_feedback_link",
                     "app_forum_link",
+                    "cache_cleanup_enabled",
                   ]}
                 >
                   <SiteInformation />

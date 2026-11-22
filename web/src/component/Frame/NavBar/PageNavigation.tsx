@@ -7,10 +7,12 @@ import { useLocation, useNavigate } from "react-router-dom";
 import { useSnackbar } from "notistack";
 import { getRealnameStatus } from "../../../api/realname.ts";
 import { GroupPermission } from "../../../api/user.ts";
+import { confirmOperation } from "../../../redux/thunks/dialog.ts";
 import { useAppDispatch, useAppSelector } from "../../../redux/hooks.ts";
 import SessionManager from "../../../session";
 import { GroupBS } from "../../../session/utils.ts";
 import BoxMultiple from "../../Icons/BoxMultiple.tsx";
+import Broom from "../../Icons/Broom.tsx";
 import BoxMultipleFilled from "../../Icons/BoxMultipleFilled.tsx";
 import CloudDownload from "../../Icons/CloudDownload.tsx";
 import CloudDownloadOutlined from "../../Icons/CloudDownloadOutlined.tsx";
@@ -57,6 +59,8 @@ export interface NavigationItem {
   icon?: ((props: SvgIconProps) => JSX.Element)[] | (typeof SvgIcon)[];
   iconifyName?: string;
   path: string;
+  /** When set, clicking runs this instead of navigating to path. */
+  onClick?: () => void;
 }
 
 let NavigationItems: NavigationItem[];
@@ -104,6 +108,14 @@ const RealnameNavigationItem: NavigationItem = {
   path: "/realname",
 };
 
+// Action entry, not a route: the path is only there to satisfy the item shape
+// and is chosen so the "active" highlighting can never match a real page.
+const ClearCacheNavigationItem: NavigationItem = {
+  label: "navbar.clearCache",
+  icon: [Broom, Broom],
+  path: "/__clear_browser_cache",
+};
+
 export const SideNavItemComponent = ({ item }: { item: NavigationItem }) => {
   const { t } = useTranslation("application");
   const navigate = useNavigate();
@@ -116,7 +128,9 @@ export const SideNavItemComponent = ({ item }: { item: NavigationItem }) => {
     <>
       <SideNavItem
         key={item.label}
-        onClick={() => (item.iconifyName ? window.open(item.path, "_blank") : navigate(item.path))}
+        onClick={() =>
+          item.onClick ? item.onClick() : item.iconifyName ? window.open(item.path, "_blank") : navigate(item.path)
+        }
         label={t(item.label)}
         active={active}
         icon={
@@ -271,6 +285,7 @@ const PageNavigation = () => {
   const realnameEnabled = useAppSelector((state) => state.siteConfig.basic.config.realname_enabled);
   const realnameEntryVisible = useAppSelector((state) => state.siteConfig.basic.config.realname_entry_visible);
   const shortlinkEnabled = useAppSelector((state) => state.siteConfig.basic.config.shortlink_enabled);
+  const cacheCleanupEnabled = useAppSelector((state) => state.siteConfig.basic.config.cache_cleanup_enabled);
   const appPromotionEnabled = useAppSelector((state) => state.siteConfig.basic.config.app_promotion);
   const user = SessionManager.currentLoginOrNull();
   const isAdmin = useMemo(() => {
@@ -314,6 +329,29 @@ const PageNavigation = () => {
   }, [dispatch, enqueueSnackbar, isLogin, realnameEnabled]);
   const customNavItems = useAppSelector((state) => state.siteConfig.basic.config.custom_nav_items);
 
+  // Unregister the service worker and wipe CacheStorage, then reload: the app
+  // re-registers a fresh worker on boot, so the client is guaranteed to run
+  // the newest frontend. Auth tokens live in localStorage and survive.
+  const clearBrowserCache = () => {
+    dispatch(confirmOperation(t("navbar.clearCacheConfirm")))
+      .then(async () => {
+        try {
+          if ("serviceWorker" in navigator) {
+            const registrations = await navigator.serviceWorker.getRegistrations();
+            await Promise.all(registrations.map((registration) => registration.unregister()));
+          }
+          if ("caches" in window) {
+            const keys = await caches.keys();
+            await Promise.all(keys.map((key) => caches.delete(key)));
+          }
+        } catch {
+          // Best effort: still reload, the network refreshes what it can.
+        }
+        window.location.reload();
+      })
+      .catch(() => undefined);
+  };
+
   return (
     <>
       {isLogin && (
@@ -329,6 +367,11 @@ const PageNavigation = () => {
             {shopNavEnabled && <SideNavItemComponent item={ShopNavigationItem} />}
             {realnameEnabled && realnameEntryVisible !== false && (
               <SideNavItemComponent item={RealnameNavigationItem} />
+            )}
+            {cacheCleanupEnabled && (
+              <SideNavItemComponent
+                item={{ ...ClearCacheNavigationItem, onClick: clearBrowserCache }}
+              />
             )}
           </>
         </Box>
