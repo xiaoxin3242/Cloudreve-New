@@ -1006,6 +1006,10 @@ func AdminBatch(c *gin.Context, req *AdminBatchRequest) error {
 	// the revert only fires when no valid verification is left, using the source
 	// group recorded by whichever row performed the upgrade.
 	for userID := range affectedUsers {
+		// The batch may have approved, revoked or reset a record: drop the memoized
+		// answer before the reconciliation reads it, otherwise a revoke keeps the
+		// user treated as verified for the cache lifetime.
+		InvalidateVerifiedCache(userID)
 		if !reconcileGroupUpgrades(ctx, dep, userID, operator) {
 			dep.Logger().Warning("Failed to fully revert group upgrades for user %d after a real-name action", userID)
 		}

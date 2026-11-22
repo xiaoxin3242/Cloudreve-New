@@ -59,6 +59,9 @@ func ApplyGroupUpgrade(ctx context.Context, dep dependency.Dep, v *inventory.Rea
 	if v == nil || v.UserID <= 0 {
 		return
 	}
+	// A verification that reaches this point may have just been approved: the
+	// memoized "is verified" answer must not lag behind the approval.
+	InvalidateVerifiedCache(v.UserID)
 	// Expired verifications no longer grant anything, so they must not move the
 	// user either.
 	if v.Status != inventory.RealnameStatusVerified {
@@ -317,6 +320,9 @@ func ReconcileExpiredUpgrades(ctx context.Context) {
 			dep.Logger().Warning("Failed to expire real-name records for user %d: %s", userID, err)
 			continue
 		}
+		// The user just lost their verified state: drop the memoized answer so the
+		// restriction applies on the next request, not a few seconds later.
+		InvalidateVerifiedCache(userID)
 		processed++
 	}
 	if processed > 0 {

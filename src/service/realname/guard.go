@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/cloudreve/Cloudreve/v4/application/dependency"
@@ -14,18 +15,72 @@ import (
 )
 
 // IsVerified reports whether the user currently holds a valid verification.
+// verifiedCacheTTL memoizes the answer for a read-only burst: the guard runs once
+// per file in a directory listing, and a 100 file page used to issue 100+ identical
+// queries. Every state change that can flip the answer calls
+// InvalidateVerifiedCache, so the TTL only covers bursts inside one request.
+const verifiedCacheTTL = 3 * time.Second
+
+type verifiedCacheEntry struct {
+	verified bool
+	at       time.Time
+}
+
+var (
+	verifiedCacheMu sync.RWMutex
+	verifiedCache   = map[int]verifiedCacheEntry{}
+
+	latestCacheMu sync.RWMutex
+	latestCache   = map[int]latestCacheEntry{}
+)
+
+type latestCacheEntry struct {
+	value *inventory.RealnameVerification
+	at    time.Time
+}
+
 func IsVerified(ctx context.Context, dep dependency.Dep, userID int) bool {
 	if userID <= 0 {
 		return false
 	}
+
+	verifiedCacheMu.RLock()
+	entry, ok := verifiedCache[userID]
+	verifiedCacheMu.RUnlock()
+	if ok && time.Since(entry.at) < verifiedCacheTTL {
+		return entry.verified
+	}
+
 	client := inventory.NewRealnameClient(dep.DBClient())
 	// Any still-valid verified record counts: a newer pending/rejected attempt
 	// must not strip an existing holder of their real-name status.
 	v, err := client.GetActiveVerifiedVerification(ctx, userID)
-	if err != nil || v == nil {
-		return false
+	verified := err == nil && v != nil
+
+	verifiedCacheMu.Lock()
+	// Keep the map bounded on a busy site: a stale entry is cheap, but the map
+	// must not grow forever.
+	if len(verifiedCache) > 20000 {
+		verifiedCache = map[int]verifiedCacheEntry{}
 	}
-	return true
+	verifiedCache[userID] = verifiedCacheEntry{verified: verified, at: time.Now()}
+	verifiedCacheMu.Unlock()
+	return verified
+}
+
+// InvalidateVerifiedCache drops the memoized answers of one user. It is called
+// whenever a verification is approved, revoked, expired or reset, so a permission
+// change is effective on the very next request.
+func InvalidateVerifiedCache(userID int) {
+	if userID <= 0 {
+		return
+	}
+	verifiedCacheMu.Lock()
+	delete(verifiedCache, userID)
+	verifiedCacheMu.Unlock()
+	latestCacheMu.Lock()
+	delete(latestCache, userID)
+	latestCacheMu.Unlock()
 }
 
 // RegisterGuard installs the service implementation into the inventory-level
@@ -54,11 +109,28 @@ func (g dependencyGuard) EnsurePreview(ctx context.Context, user *ent.User, file
 // verification. A newer pending or reset row carries no verified_at, and using
 // it would strip a previously verified user of their legacy-file exemption.
 func latestVerification(ctx context.Context, dep dependency.Dep, userID int) *inventory.RealnameVerification {
+	if userID <= 0 {
+		return nil
+	}
+	latestCacheMu.RLock()
+	entry, ok := latestCache[userID]
+	latestCacheMu.RUnlock()
+	if ok && time.Since(entry.at) < verifiedCacheTTL {
+		return entry.value
+	}
+
 	client := inventory.NewRealnameClient(dep.DBClient())
 	v, err := client.GetLatestVerifiedHistory(ctx, userID)
 	if err != nil {
-		return nil
+		v = nil
 	}
+
+	latestCacheMu.Lock()
+	if len(latestCache) > 20000 {
+		latestCache = map[int]latestCacheEntry{}
+	}
+	latestCache[userID] = latestCacheEntry{value: v, at: time.Now()}
+	latestCacheMu.Unlock()
 	return v
 }
 
