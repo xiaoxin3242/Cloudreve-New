@@ -364,6 +364,17 @@ func TestDomainsLifecycleSQLite(t *testing.T) {
 		t.Fatal("duplicate domain must be rejected")
 	}
 
+	// Saving a domain without touching anything must succeed and echo the row:
+	// MySQL reports zero *changed* rows for a no-op update, which must not be
+	// mistaken for a missing domain.
+	unchanged, err := SaveDomain(ctx, dep, DomainInput{ID: main.ID, URL: "https://www.123.com", Enabled: true, Weight: 10, Note: "主站"})
+	if err != nil {
+		t.Fatalf("saving an unchanged domain failed: %v", err)
+	}
+	if unchanged == nil || unchanged.ID != main.ID {
+		t.Fatalf("unchanged save should return the existing domain, got %+v", unchanged)
+	}
+
 	// A fallback that points back at the managed domain itself produces an
 	// infinite 302 loop on every non-short-link request.
 	if _, err := SaveDomain(ctx, dep, DomainInput{

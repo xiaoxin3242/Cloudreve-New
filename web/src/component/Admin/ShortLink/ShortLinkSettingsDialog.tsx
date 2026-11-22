@@ -63,6 +63,9 @@ const ShortLinkSettingsDialog = ({ open, onClose, onSaved }: ShortLinkSettingsDi
   const [newType, setNewType] = useState<"black" | "white">("black");
   const [newNote, setNewNote] = useState("");
   const [pendingDelete, setPendingDelete] = useState<string | null>(null);
+  // In-flight guard: a double click on "add" would fire the request twice and
+  // the second run would fail on the unique keyword index.
+  const [keywordBusy, setKeywordBusy] = useState(false);
   const [domainsOpen, setDomainsOpen] = useState(false);
 
   const loadSettings = useCallback(() => {
@@ -136,8 +139,9 @@ const ShortLinkSettingsDialog = ({ open, onClose, onSaved }: ShortLinkSettingsDi
 
   const addKeyword = () => {
     const keyword = newKeyword.trim();
-    if (!keyword) return;
+    if (!keyword || keywordBusy) return;
     setError("");
+    setKeywordBusy(true);
     dispatch(saveShortLinkKeyword({ keyword, type: newType, note: newNote.trim() || undefined }))
       .then(() => {
         setNewKeyword("");
@@ -147,17 +151,21 @@ const ShortLinkSettingsDialog = ({ open, onClose, onSaved }: ShortLinkSettingsDi
         // the edits that are still unsaved on the other tab.
         loadKeywords();
       })
-      .catch((e) => setError(e instanceof Error ? e.message : t("shortlink.actionFailed")));
+      .catch((e) => setError(e instanceof Error ? e.message : t("shortlink.actionFailed")))
+      .finally(() => setKeywordBusy(false));
   };
 
   const removeKeyword = (keyword: string) => {
+    if (keywordBusy) return;
     setError("");
+    setKeywordBusy(true);
     dispatch(deleteShortLinkKeywords([keyword]))
       .then(() => {
         setPendingDelete(null);
         loadKeywords();
       })
-      .catch((e) => setError(e instanceof Error ? e.message : t("shortlink.actionFailed")));
+      .catch((e) => setError(e instanceof Error ? e.message : t("shortlink.actionFailed")))
+      .finally(() => setKeywordBusy(false));
   };
 
   return (
@@ -382,7 +390,7 @@ const ShortLinkSettingsDialog = ({ open, onClose, onSaved }: ShortLinkSettingsDi
                 onChange={(e) => setNewNote(e.target.value)}
                 sx={{ flex: 1 }}
               />
-              <Button variant="contained" size="small" onClick={addKeyword} disabled={!newKeyword.trim()}>
+              <Button variant="contained" size="small" onClick={addKeyword} disabled={!newKeyword.trim() || keywordBusy}>
                 {t("shortlink.add")}
               </Button>
             </Stack>
@@ -444,7 +452,7 @@ const ShortLinkSettingsDialog = ({ open, onClose, onSaved }: ShortLinkSettingsDi
         </DialogContent>
         <DialogActions>
           <Button onClick={() => setPendingDelete(null)}>{t("shortlink.cancel")}</Button>
-          <Button color="error" variant="contained" onClick={() => pendingDelete && removeKeyword(pendingDelete)}>
+          <Button color="error" variant="contained" onClick={() => pendingDelete && removeKeyword(pendingDelete)} disabled={keywordBusy}>
             {t("shortlink.delete")}
           </Button>
         </DialogActions>

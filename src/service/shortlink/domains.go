@@ -296,7 +296,7 @@ func SaveDomain(ctx context.Context, dep dependency.Dep, in DomainInput) (*Domai
 (url, note, enabled, weight, fallback_url, allowed_users, created_at, updated_at)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
 		if err := drv.Exec(ctx, insert, []any{normalized, note, enabled, weight, fallback, allowedUsers, now, now}, &res); err != nil {
-			if strings.Contains(strings.ToLower(err.Error()), "unique") {
+			if isDuplicateKeyError(err) {
 				return nil, fmt.Errorf("this domain is already managed")
 			}
 			return nil, fmt.Errorf("failed to save short link domain: %w", err)
@@ -309,13 +309,23 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
 SET url = ?, note = ?, enabled = ?, weight = ?, fallback_url = ?, allowed_users = ?, updated_at = ?
 WHERE id = ?`)
 		if err := drv.Exec(ctx, update, []any{normalized, note, enabled, weight, fallback, allowedUsers, now, in.ID}, &res); err != nil {
-			if strings.Contains(strings.ToLower(err.Error()), "unique") {
+			if isDuplicateKeyError(err) {
 				return nil, fmt.Errorf("this domain is already managed")
 			}
 			return nil, fmt.Errorf("failed to save short link domain: %w", err)
 		}
 		if n, _ := res.RowsAffected(); n == 0 {
-			return nil, fmt.Errorf("short link domain not found")
+			// MySQL reports rows *changed* rather than matched, so saving a
+			// domain without touching any value lands here even though the row
+			// exists. Only fail when the row is really gone.
+			existing, existErr := DomainByID(ctx, dep, in.ID)
+			if existErr != nil {
+				return nil, existErr
+			}
+			if existing == nil {
+				return nil, fmt.Errorf("short link domain not found")
+			}
+			return existing, nil
 		}
 	}
 
@@ -737,4 +747,16 @@ func normalizeFallbackURL(raw string) (string, error) {
 		return "", fmt.Errorf("fallback url is too long")
 	}
 	return raw, nil
+}
+
+// isDuplicateKeyError recognises a unique-index violation across the three
+// supported dialects: SQLite says "UNIQUE constraint failed", Postgres
+// "duplicate key value violates unique constraint" and MySQL "Error 1062:
+// Duplicate entry ...", so both keywords have to be matched.
+func isDuplicateKeyError(err error) bool {
+	if err == nil {
+		return false
+	}
+	msg := strings.ToLower(err.Error())
+	return strings.Contains(msg, "unique") || strings.Contains(msg, "duplicate")
 }
