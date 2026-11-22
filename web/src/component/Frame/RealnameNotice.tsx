@@ -10,8 +10,10 @@ import DraggableDialog from "../Dialogs/DraggableDialog.tsx";
 
 // Persisted per verification record so the reminder is shown once per state
 // change (new user prompt, expiry) rather than on every page load.
-const noticeKey = (v?: RealnameVerification | null): string =>
-  v?.id ? `realname_notice_${v.id}_${v.status}` : "realname_notice_new_user";
+// The user id is part of the key for the "no record yet" case: without it the
+// second account that signed in on the same tab never saw the prompt.
+const noticeKey = (v?: RealnameVerification | null, uid?: string | number): string =>
+  v?.id ? `realname_notice_${v.id}_${v.status}` : `realname_notice_new_user_${uid ?? 0}`;
 
 const RealnameNotice = () => {
   const { t } = useTranslation("application");
@@ -43,7 +45,7 @@ const RealnameNotice = () => {
         }
 
         const verification = resp.verification;
-        const key = noticeKey(verification);
+        const key = noticeKey(verification, uid);
         if (SessionManager.get(key)) {
           return;
         }
