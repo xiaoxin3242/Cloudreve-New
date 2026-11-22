@@ -101,14 +101,16 @@ func LinkStatsFor(ctx context.Context, dep dependency.Dep, linkID int, rawRange 
 			collected = false
 		} else {
 			stats.Truncated = truncated
-			stats.Visits = int64(len(agents))
 
 			devices := map[string]int64{}
 			browsers := map[string]int64{}
-			for _, ua := range agents {
-				devices[ClassifyDevice(ua)]++
-				browsers[ClassifyBrowser(ua)]++
+			var total int64
+			for _, agent := range agents {
+				devices[ClassifyDevice(agent.UA)] += agent.Count
+				browsers[ClassifyBrowser(agent.UA)] += agent.Count
+				total += agent.Count
 			}
+			stats.Visits = total
 			stats.Devices = sortedBuckets(devices)
 			stats.Browsers = sortedBuckets(browsers)
 		}
@@ -180,29 +182,38 @@ func AttachVisitWindows(ctx context.Context, dep dependency.Dep, items []*Link, 
 	return nil
 }
 
-// visitAgents returns the user agents of one link inside the window, newest
-// first is not needed: the rows are only counted and classified.
-func visitAgents(ctx context.Context, dep dependency.Dep, linkID int, since time.Time) ([]string, bool, error) {
+// agentCount is one distinct user agent with the number of visits it carried.
+type agentCount struct {
+	UA    string
+	Count int64
+}
+
+// visitAgents returns the distinct user agents of one link inside the window
+// together with their visit count. Aggregating in SQL keeps a busy link from
+// shipping one row per visit: a 31 day window can hold hundreds of thousands of
+// rows while the number of distinct browsers rarely exceeds a few thousand.
+// The most frequent agents are kept when the distinct count is capped.
+func visitAgents(ctx context.Context, dep dependency.Dep, linkID int, since time.Time) ([]agentCount, bool, error) {
 	drv := dep.DBClient().Driver()
 	if drv == nil {
 		return nil, false, fmt.Errorf("database driver is unavailable")
 	}
 
-	query := rebind(drv.Dialect(), `SELECT user_agent FROM short_link_visits
-WHERE short_link_id = ? AND created_at >= ? ORDER BY created_at DESC LIMIT ?`)
+	query := rebind(drv.Dialect(), `SELECT user_agent, COUNT(*) AS n FROM short_link_visits
+WHERE short_link_id = ? AND created_at >= ? GROUP BY user_agent ORDER BY n DESC LIMIT ?`)
 	var rows entsql.Rows
 	if err := drv.Query(ctx, query, []any{linkID, since, maxStatRows + 1}, &rows); err != nil {
 		return nil, false, fmt.Errorf("failed to query visits: %w", err)
 	}
 	defer rows.Close()
 
-	agents := make([]string, 0, 256)
+	agents := make([]agentCount, 0, 256)
 	for rows.Next() {
-		var ua string
-		if err := rows.Scan(&ua); err != nil {
+		var agent agentCount
+		if err := rows.Scan(&agent.UA, &agent.Count); err != nil {
 			return nil, false, fmt.Errorf("failed to scan visit: %w", err)
 		}
-		agents = append(agents, ua)
+		agents = append(agents, agent)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, false, fmt.Errorf("failed to read visits: %w", err)

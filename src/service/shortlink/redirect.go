@@ -126,6 +126,12 @@ func TryServe(c *gin.Context, dep dependency.Dep) bool {
 	// file has gone away answers 404 and must not inflate the counters (and keep
 	// the "most visited" list pointing at a dead link).
 	record := func() {
+		// A HEAD request (a monitor probe, a CDN health check) resolves the same
+		// target but is not a visit: counting it inflated the statistics without
+		// any file ever being downloaded.
+		if c.Request.Method != "GET" {
+			return
+		}
 		recordHit(dep, hit{
 			ID:   rec.ID,
 			Slug: slug,
