@@ -22,6 +22,7 @@ import {
   Tabs,
   TextField,
   Typography,
+  useMediaQuery,
 } from "@mui/material";
 import { QRCodeSVG } from "qrcode.react";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -76,6 +77,7 @@ const ShortLinkDetailDialog = ({
   const dispatch = useAppDispatch();
   const { t } = useTranslation("dashboard");
   const isAdmin = admin !== false;
+  const isMobile = useMediaQuery("(max-width:600px)");
   const updateLink = isAdmin ? updateShortLink : updateFileShortLink;
 
   const [tab, setTab] = useState(initialTab ?? 0);
@@ -354,10 +356,12 @@ const ShortLinkDetailDialog = ({
                     </Stack>
                   </ButtonBase>
                 </Paper>
-                <Typography variant="body2">
-                  <strong>{t("shortlink.colOwner")}:</strong>{" "}
-                  {link.owner_nick || link.owner_email || `#${link.owner_id}`}
-                </Typography>
+                {isAdmin && (
+                  <Typography variant="body2">
+                    <strong>{t("shortlink.colOwner")}:</strong>{" "}
+                    {link.owner_nick || link.owner_email || `#${link.owner_id}`}
+                  </Typography>
+                )}
                 <Typography variant="body2">
                   <strong>{t("shortlink.colHits")}:</strong> {link.hits}
                 </Typography>
@@ -398,7 +402,7 @@ const ShortLinkDetailDialog = ({
                   borderColor: "divider",
                 }}
               >
-                <QRCodeSVG value={link.url} size={160} />
+                <QRCodeSVG value={link.url} size={isMobile ? 120 : 160} />
               </Box>
               <Typography variant="caption" color="text.secondary">
                 {t("shortlink.scanHint")}

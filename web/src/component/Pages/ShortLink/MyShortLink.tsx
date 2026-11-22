@@ -119,6 +119,9 @@ const MyShortLink = () => {
         const list = res?.items ?? [];
         const count = res?.total ?? 0;
         setItems(list);
+        // Keep the open detail dialog in sync: the row it was opened from may
+        // have just been renamed or re-targeted.
+        setStatsTarget((prev) => (prev ? list.find((item) => item.id === prev.id) ?? prev : prev));
         setTotal(count);
         setCollectVisits(res?.collect_visits ?? true);
         if (list.length === 0 && count > 0 && page > 1) {
