@@ -86,6 +86,15 @@ func EnsureSchema(ctx context.Context, dep dependency.Dep, l logging.Logger) err
 				"PRIMARY KEY (`keyword`)" +
 				") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin",
 
+			// Column patches must run BEFORE the per-domain unique index below:
+			// on an installation that predates domain_id, ADD UNIQUE (slug,
+			// domain_id) would fail on the missing column and the index would
+			// only be created on the next boot. A duplicate-column error on a
+			// fresh install is ignored by the best-effort loop.
+			"ALTER TABLE `short_links` ADD COLUMN `remark` varchar(64) NOT NULL DEFAULT ''",
+			"ALTER TABLE `short_links` ADD COLUMN `domain_id` bigint NOT NULL DEFAULT 0",
+			"ALTER TABLE `short_link_domains` ADD COLUMN `allowed_users` varchar(512) NOT NULL DEFAULT ''",
+
 			// MySQL has no CREATE INDEX IF NOT EXISTS: an installation created
 			// before an index was added keeps skipping the CREATE TABLE above, so
 			// every index is also issued on its own. A duplicate name error is
@@ -128,6 +137,11 @@ func EnsureSchema(ctx context.Context, dep dependency.Dep, l logging.Logger) err
   "last_referer" varchar(512) NOT NULL DEFAULT '',
   "domain_id" bigint NOT NULL DEFAULT 0
 )`,
+			// Column patches before the index patches, same reason as MySQL
+			// above (Postgres tolerates any order thanks to IF NOT EXISTS).
+			`ALTER TABLE "short_links" ADD COLUMN IF NOT EXISTS "remark" varchar(64) NOT NULL DEFAULT ''`,
+			`ALTER TABLE "short_links" ADD COLUMN IF NOT EXISTS "domain_id" bigint NOT NULL DEFAULT 0`,
+			`ALTER TABLE "short_link_domains" ADD COLUMN IF NOT EXISTS "allowed_users" varchar(512) NOT NULL DEFAULT ''`,
 			// Slug uniqueness is per domain: the old unique slug index is dropped
 			// first (existing installations still carry it), a plain index serves
 			// the lookup and the case-insensitive composite unique keeps one slug
@@ -199,6 +213,11 @@ func EnsureSchema(ctx context.Context, dep dependency.Dep, l logging.Logger) err
   "last_referer" varchar(512) NOT NULL DEFAULT '',
   "domain_id" bigint NOT NULL DEFAULT 0
 )`,
+			// Column patches before the index patches, same reason as MySQL:
+			// lower(slug), domain_id) needs the domain_id column to exist.
+			`ALTER TABLE short_links ADD COLUMN remark varchar(64) NOT NULL DEFAULT ''`,
+			`ALTER TABLE short_links ADD COLUMN domain_id bigint NOT NULL DEFAULT 0`,
+			`ALTER TABLE short_link_domains ADD COLUMN allowed_users varchar(512) NOT NULL DEFAULT ''`,
 			// Slug uniqueness is per domain, same as PostgreSQL above: drop the
 			// old unique slug index, add a plain lookup index and the composite
 			// case-insensitive unique.
@@ -246,29 +265,6 @@ func EnsureSchema(ctx context.Context, dep dependency.Dep, l logging.Logger) err
   "created_at" datetime NOT NULL
 )`,
 		}
-	}
-
-	// Best-effort patch for installations created before the remark column
-	// existed; a duplicate-column error is ignored below like the other patches.
-	switch drv.Dialect() {
-	case dialect.MySQL:
-		stmts = append(stmts,
-			"ALTER TABLE `short_links` ADD COLUMN `remark` varchar(64) NOT NULL DEFAULT ''",
-			"ALTER TABLE `short_links` ADD COLUMN `domain_id` bigint NOT NULL DEFAULT 0",
-			"ALTER TABLE `short_link_domains` ADD COLUMN `allowed_users` varchar(512) NOT NULL DEFAULT ''",
-		)
-	case dialect.Postgres:
-		stmts = append(stmts,
-			`ALTER TABLE "short_links" ADD COLUMN IF NOT EXISTS "remark" varchar(64) NOT NULL DEFAULT ''`,
-			`ALTER TABLE "short_links" ADD COLUMN IF NOT EXISTS "domain_id" bigint NOT NULL DEFAULT 0`,
-			`ALTER TABLE "short_link_domains" ADD COLUMN IF NOT EXISTS "allowed_users" varchar(512) NOT NULL DEFAULT ''`,
-		)
-	default:
-		stmts = append(stmts,
-			`ALTER TABLE short_links ADD COLUMN remark varchar(64) NOT NULL DEFAULT ''`,
-			`ALTER TABLE short_links ADD COLUMN domain_id bigint NOT NULL DEFAULT 0`,
-			`ALTER TABLE short_link_domains ADD COLUMN allowed_users varchar(512) NOT NULL DEFAULT ''`,
-		)
 	}
 
 	for i, stmt := range stmts {
