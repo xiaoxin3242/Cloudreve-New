@@ -327,7 +327,7 @@ const ShortLinkDetailDialog = ({
               <Typography variant="caption" color="text.secondary">
                 {t("shortlink.colLink")}
               </Typography>
-              <Stack direction="row" alignItems="center" spacing={1}>
+              <Stack direction="row" alignItems="center" spacing={1} flexWrap="wrap" useFlexGap>
                 <Typography variant="body1" sx={{ fontFamily: "monospace", wordBreak: "break-all" }}>
                   {link.url}
                 </Typography>
