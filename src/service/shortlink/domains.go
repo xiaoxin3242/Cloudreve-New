@@ -90,6 +90,17 @@ func ListDomains(ctx context.Context, dep dependency.Dep) ([]*Domain, error) {
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("failed to read short link domains: %w", err)
 	}
+	return out, nil
+}
+
+// ListDomainsWithDetails is ListDomains enriched with nick/email for the
+// allowed users. The redirect hot path must use the plain ListDomains: the
+// extra users query runs once per cache TTL otherwise.
+func ListDomainsWithDetails(ctx context.Context, dep dependency.Dep) ([]*Domain, error) {
+	out, err := ListDomains(ctx, dep)
+	if err != nil {
+		return nil, err
+	}
 	attachAllowedUserDetails(ctx, dep, out)
 	return out, nil
 }
@@ -504,7 +515,12 @@ func InvalidateDomains() {
 // managed domain is an independent slug namespace, so this decides which
 // scope the redirect lookup uses; hosts that are not managed resolve to the
 // default domain (0). Disabled domains still serve their bound links.
-func DomainIDForHost(ctx context.Context, dep dependency.Dep, host string) int {
+//
+// defaultHost is the host of the legacy default base (custom domain setting
+// or the site URL). A managed domain equal to it is skipped: that host was
+// already serving scope-0 links before it became "managed", and splitting it
+// into a second namespace would 404 every one of those old links.
+func DomainIDForHost(ctx context.Context, dep dependency.Dep, host, defaultHost string) int {
 	host = strings.ToLower(strings.TrimSpace(host))
 	if host == "" || !Ready() {
 		return 0
@@ -513,6 +529,9 @@ func DomainIDForHost(ctx context.Context, dep dependency.Dep, host string) int {
 	for _, d := range cachedDomains(ctx, dep) {
 		parsed, err := url.Parse(d.URL)
 		if err != nil || parsed.Host == "" {
+			continue
+		}
+		if defaultHost != "" && strings.EqualFold(parsed.Host, defaultHost) {
 			continue
 		}
 		if strings.EqualFold(parsed.Host, host) {

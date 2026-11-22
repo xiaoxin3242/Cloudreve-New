@@ -274,7 +274,7 @@ const ShortLinkDomainDialog = ({ open, onClose }: ShortLinkDomainDialogProps) =>
         </Stack>
 
         <TableContainer sx={{ maxHeight: 380 }}>
-          <Table size="small" stickyHeader>
+          <Table size="small" stickyHeader sx={{ minWidth: 760 }}>
             <TableHead>
               <TableRow>
                 <TableCell>{t("shortlink.domainUrl")}</TableCell>

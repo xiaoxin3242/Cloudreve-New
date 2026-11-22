@@ -80,8 +80,10 @@ func TryServe(c *gin.Context, dep dependency.Dep) bool {
 
 	// Every managed domain is its own slug namespace: /v/123 may exist on two
 	// domains at once, so the lookup is scoped by the host the request arrived
-	// on. Hosts that are not managed resolve to the default domain.
-	domainID := DomainIDForHost(c.Request.Context(), dep, c.Request.Host)
+	// on. Hosts that are not managed resolve to the default domain, and so does
+	// the default host itself even if an operator added it as a managed domain
+	// (its scope-0 links predate that).
+	domainID := DomainIDForHost(c.Request.Context(), dep, c.Request.Host, defaultHost(c, dep, settings))
 	rec, err := lookupRecord(c.Request.Context(), dep, domainID, slug)
 	if err != nil {
 		// A database outage must not look like a missing link: the operator has to
@@ -236,6 +238,21 @@ func TryDomainFallback(c *gin.Context, dep dependency.Dep) bool {
 	}
 	redirectTo(c, fallback)
 	return true
+}
+
+// defaultHost resolves the host of the legacy default base: the custom domain
+// setting when configured, otherwise the site URL. Cached settings make this
+// cheap on the redirect path.
+func defaultHost(c *gin.Context, dep dependency.Dep, settings Settings) string {
+	base := settings.Domain
+	if base == "" {
+		base = dep.SettingProvider().SiteURL(c).String()
+	}
+	parsed, err := url.Parse(base)
+	if err != nil {
+		return ""
+	}
+	return strings.ToLower(parsed.Host)
 }
 
 // redirectTo answers with a 302. HEAD requests get the same headers without a

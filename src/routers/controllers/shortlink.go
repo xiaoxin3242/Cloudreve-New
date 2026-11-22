@@ -763,7 +763,9 @@ func AdminShortLinkUserSearch(c *gin.Context) {
 // AdminShortLinkDomains lists the managed short link domains.
 func AdminShortLinkDomains(c *gin.Context) {
 	dep := dependency.FromContext(c)
-	domains, err := shortlink.ListDomains(c, dep)
+	// The admin view resolves nick/email for the allowed users; the redirect
+	// path keeps using the unenriched list.
+	domains, err := shortlink.ListDomainsWithDetails(c, dep)
 	if err != nil {
 		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeDBError, err.Error(), err)))
 		return
