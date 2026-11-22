@@ -167,8 +167,9 @@ const ShortLinkDialog = ({ open, uri, fileName, onClose }: ShortLinkDialogProps)
         title={t("application:modals.shortLinkTitle")}
         dialogProps={{ open, onClose, maxWidth: "sm", fullWidth: true }}
         showActions
+        showCancel
+        cancelText={t("application:modals.shortLinkClose")}
         hideOk
-        secondaryAction={<Button onClick={onClose}>{t("application:modals.shortLinkClose")}</Button>}
       >
         <DialogContent>
           <Stack spacing={2}>

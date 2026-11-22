@@ -6,8 +6,10 @@ import {
   Dialog,
   DialogActions,
   DialogContent,
+  FormControl,
   FormControlLabel,
   FormGroup,
+  InputLabel,
   MenuItem,
   Select,
   Stack,
@@ -16,6 +18,7 @@ import {
   Table,
   TableBody,
   TableCell,
+  TableContainer,
   TableHead,
   TableRow,
   Tabs,
@@ -116,7 +119,12 @@ const ShortLinkSettingsDialog = ({ open, onClose, onSaved }: ShortLinkSettingsDi
       }),
     )
       .then((res) => {
-        if (res) setSettings(res);
+        if (res) {
+          setSettings(res);
+          // The warning compares the draft with the saved prefix: keeping the old
+          // value would leave "the prefix changed" visible after saving it.
+          setOriginalPrefix(res.prefix);
+        }
         setNotice(t("shortlink.saved"));
         onSaved();
       })
@@ -155,17 +163,14 @@ const ShortLinkSettingsDialog = ({ open, onClose, onSaved }: ShortLinkSettingsDi
       title={t("shortlink.settings")}
       dialogProps={{ open, onClose, maxWidth: "md", fullWidth: true }}
       showActions
-      hideOk
-      secondaryAction={
-        <Stack direction="row" spacing={1}>
-          <Button onClick={onClose}>{t("shortlink.cancel")}</Button>
-          {tab === 0 && (
-            <Button variant="contained" disabled={saving || loading || !settings} onClick={save}>
-              {t("shortlink.save")}
-            </Button>
-          )}
-        </Stack>
-      }
+      hideOk={tab !== 0}
+      okText={t("shortlink.save")}
+      onAccept={save}
+      loading={saving}
+      disabled={!settings || loading}
+      showCancel
+      cancelText={t("shortlink.cancel")}
+      secondaryAction={undefined}
     >
       <DialogContent>
         {error && (
@@ -343,15 +348,17 @@ const ShortLinkSettingsDialog = ({ open, onClose, onSaved }: ShortLinkSettingsDi
                 onChange={(e) => setNewKeyword(e.target.value)}
                 sx={{ flex: 1 }}
               />
-              <Select
-                size="small"
-                value={newType}
-                onChange={(e) => setNewType(e.target.value as "black" | "white")}
-                sx={{ minWidth: 140 }}
-              >
-                <MenuItem value="black">{t("shortlink.keywordBlack")}</MenuItem>
-                <MenuItem value="white">{t("shortlink.keywordWhite")}</MenuItem>
-              </Select>
+              <FormControl size="small" sx={{ minWidth: { xs: "100%", sm: 140 } }}>
+                <InputLabel>{t("shortlink.keywordType")}</InputLabel>
+                <Select
+                  label={t("shortlink.keywordType")}
+                  value={newType}
+                  onChange={(e) => setNewType(e.target.value as "black" | "white")}
+                >
+                  <MenuItem value="black">{t("shortlink.keywordBlack")}</MenuItem>
+                  <MenuItem value="white">{t("shortlink.keywordWhite")}</MenuItem>
+                </Select>
+              </FormControl>
               <TextField
                 size="small"
                 label={t("shortlink.keywordNote")}
@@ -368,41 +375,49 @@ const ShortLinkSettingsDialog = ({ open, onClose, onSaved }: ShortLinkSettingsDi
               {t("shortlink.keywordHint")}
             </Typography>
 
-            <Table size="small">
-              <TableHead>
-                <TableRow>
-                  <TableCell>{t("shortlink.keyword")}</TableCell>
-                  <TableCell>{t("shortlink.keywordType")}</TableCell>
-                  <TableCell>{t("shortlink.keywordNote")}</TableCell>
-                  <TableCell align="right">{t("shortlink.colActions")}</TableCell>
-                </TableRow>
-              </TableHead>
-              <TableBody>
-                {keywords.map((item) => (
-                  <TableRow key={item.keyword} hover>
-                    <TableCell sx={{ fontFamily: "monospace" }}>{item.keyword}</TableCell>
-                    <TableCell>
-                      {item.type === "white" ? t("shortlink.keywordWhite") : t("shortlink.keywordBlack")}
-                    </TableCell>
-                    <TableCell>{item.note || "-"}</TableCell>
-                    <TableCell align="right">
-                      <Button size="small" color="error" onClick={() => setPendingDelete(item.keyword)}>
-                        {t("shortlink.delete")}
-                      </Button>
-                    </TableCell>
-                  </TableRow>
-                ))}
-                {keywords.length === 0 && (
+            <TableContainer>
+              <Table size="small">
+                <TableHead>
                   <TableRow>
-                    <TableCell colSpan={4} align="center" sx={{ py: 3 }}>
-                      <Typography variant="body2" color="text.secondary">
-                        {t("shortlink.emptyKeywords")}
-                      </Typography>
-                    </TableCell>
+                    <TableCell>{t("shortlink.keyword")}</TableCell>
+                    <TableCell>{t("shortlink.keywordType")}</TableCell>
+                    <TableCell>{t("shortlink.keywordNote")}</TableCell>
+                    <TableCell align="right">{t("shortlink.colActions")}</TableCell>
                   </TableRow>
-                )}
-              </TableBody>
-            </Table>
+                </TableHead>
+                <TableBody>
+                  {keywords.map((item) => (
+                    <TableRow key={item.keyword} hover>
+                      <TableCell sx={{ fontFamily: "monospace", wordBreak: "break-all" }}>
+                        {item.keyword}
+                      </TableCell>
+                      <TableCell sx={{ whiteSpace: "nowrap" }}>
+                        {item.type === "white" ? t("shortlink.keywordWhite") : t("shortlink.keywordBlack")}
+                      </TableCell>
+                      <TableCell sx={{ maxWidth: 220 }}>
+                        <Typography variant="body2" noWrap title={item.note || ""}>
+                          {item.note || "-"}
+                        </Typography>
+                      </TableCell>
+                      <TableCell align="right">
+                        <Button size="small" color="error" onClick={() => setPendingDelete(item.keyword)}>
+                          {t("shortlink.delete")}
+                        </Button>
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                  {keywords.length === 0 && (
+                    <TableRow>
+                      <TableCell colSpan={4} align="center" sx={{ py: 3 }}>
+                        <Typography variant="body2" color="text.secondary">
+                          {t("shortlink.emptyKeywords")}
+                        </Typography>
+                      </TableCell>
+                    </TableRow>
+                  )}
+                </TableBody>
+              </Table>
+            </TableContainer>
           </Box>
         )}
       </DialogContent>

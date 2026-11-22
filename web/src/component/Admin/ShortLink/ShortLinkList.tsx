@@ -336,7 +336,7 @@ const ShortLinkList = () => {
             </Typography>
             <Typography variant="h5">{stats?.total_hits ?? 0}</Typography>
             <Typography variant="caption" color="text.secondary">
-              {t("shortlink.todayHits", { count: stats?.today_hits ?? 0 })}
+              {stats && !stats.collect_visits ? "-" : t("shortlink.todayHits", { count: stats?.today_hits ?? 0 })}
             </Typography>
           </Paper>
           <Paper variant="outlined" sx={{ p: 2 }}>
