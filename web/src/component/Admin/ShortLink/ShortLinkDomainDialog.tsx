@@ -79,6 +79,11 @@ const ShortLinkDomainDialog = ({ open, onClose }: ShortLinkDomainDialogProps) =>
   const [notice, setNotice] = useState("");
   const [draft, setDraft] = useState<DraftDomain>(emptyDraft);
   const [editing, setEditing] = useState(false);
+  // In-flight guards: a double click on "save" would fire the request twice and
+  // the second run would fail with "domain already exists"; the same applies to
+  // the delete confirm.
+  const [saving, setSaving] = useState(false);
+  const [removing, setRemoving] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<ShortLinkDomain | null>(null);
   // Users allowed on the domain being created/edited; the chips come from the
   // search picker below and render nick/email from the enriched domain list.
@@ -149,8 +154,9 @@ const ShortLinkDomainDialog = ({ open, onClose }: ShortLinkDomainDialogProps) =>
   };
 
   const save = () => {
-    if (!draft.url.trim()) return;
+    if (!draft.url.trim() || saving) return;
     setError("");
+    setSaving(true);
     dispatch(
       saveShortLinkDomain({
         id: draft.id || undefined,
@@ -168,7 +174,8 @@ const ShortLinkDomainDialog = ({ open, onClose }: ShortLinkDomainDialogProps) =>
         setNotice(t("shortlink.saved"));
         load();
       })
-      .catch((e) => setError(e instanceof Error ? e.message : t("shortlink.actionFailed")));
+      .catch((e) => setError(e instanceof Error ? e.message : t("shortlink.actionFailed")))
+      .finally(() => setSaving(false));
   };
 
   const toggleEnabled = (domain: ShortLinkDomain, enabled: boolean) => {
@@ -191,15 +198,17 @@ const ShortLinkDomainDialog = ({ open, onClose }: ShortLinkDomainDialogProps) =>
   };
 
   const remove = () => {
-    if (!deleteTarget) return;
+    if (!deleteTarget || removing) return;
     setError("");
+    setRemoving(true);
     dispatch(deleteShortLinkDomains([deleteTarget.id]))
       .then(() => {
         setDeleteTarget(null);
         setNotice(t("shortlink.domainDeleted"));
         load();
       })
-      .catch((e) => setError(e instanceof Error ? e.message : t("shortlink.actionFailed")));
+      .catch((e) => setError(e instanceof Error ? e.message : t("shortlink.actionFailed")))
+      .finally(() => setRemoving(false));
   };
 
   return (
@@ -475,7 +484,7 @@ const ShortLinkDomainDialog = ({ open, onClose }: ShortLinkDomainDialogProps) =>
         </DialogContent>
         <DialogActions>
           <Button onClick={() => setEditing(false)}>{t("shortlink.cancel")}</Button>
-          <Button variant="contained" onClick={save} disabled={!draft.url.trim()}>
+          <Button variant="contained" onClick={save} disabled={!draft.url.trim() || saving}>
             {t("shortlink.save")}
           </Button>
         </DialogActions>
@@ -490,7 +499,7 @@ const ShortLinkDomainDialog = ({ open, onClose }: ShortLinkDomainDialogProps) =>
         </DialogContent>
         <DialogActions>
           <Button onClick={() => setDeleteTarget(null)}>{t("shortlink.cancel")}</Button>
-          <Button color="error" variant="contained" onClick={remove}>
+          <Button color="error" variant="contained" onClick={remove} disabled={removing}>
             {t("shortlink.delete")}
           </Button>
         </DialogActions>

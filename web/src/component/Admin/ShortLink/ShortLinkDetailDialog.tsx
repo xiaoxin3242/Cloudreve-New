@@ -123,11 +123,15 @@ const ShortLinkDetailDialog = ({
   }, [link.id, link.slug, link.remark, link.force_download, link.enabled, link.invalidated]);
 
   // Switching to another link also switches its visit history: keep the paging
-  // and the filters of the previous link from leaking into the new one.
+  // and the filters of the previous link from leaking into the new one. The
+  // rows are cleared as well, otherwise the previous link's visits stay on
+  // screen until the fresh answer arrives.
   useEffect(() => {
     setVisitPage(1);
     setVisitSince("");
     setVisitUntil("");
+    setVisits([]);
+    setVisitTotal(0);
     setTab(initialTab ?? 0);
   }, [link.id, initialTab]);
 
