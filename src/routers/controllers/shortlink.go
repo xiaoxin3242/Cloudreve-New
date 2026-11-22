@@ -50,8 +50,11 @@ type domainUserPayload struct {
 	Email string `json:"email"`
 }
 
-// resolveUserDomain validates a domain chosen by a regular user: it must exist
-// and be enabled, so a stale client cannot bind to a disabled entry.
+// resolveUserDomain validates a domain chosen by a regular user: it must exist,
+// be enabled and - when the admin restricted it to specific users - the caller
+// must be on that list. The policy endpoint only hides restricted domains in
+// the picker, so this server-side check is what actually keeps a hand-crafted
+// request from binding a link to a bespoke domain the user may not use.
 func resolveUserDomain(c *gin.Context, dep dependency.Dep, domainID int) (int, error) {
 	if domainID <= 0 {
 		return 0, nil
@@ -62,6 +65,18 @@ func resolveUserDomain(c *gin.Context, dep dependency.Dep, domainID int) (int, e
 	}
 	if d == nil || !d.Enabled {
 		return 0, serializer.NewError(serializer.CodeParamErr, "short link domain is not available", nil)
+	}
+	if user := inventory.UserFromContext(c); user != nil && len(d.AllowedUsers) > 0 && !isAdmin(user) {
+		allowed := false
+		for _, id := range d.AllowedUsers {
+			if int64(user.ID) == id {
+				allowed = true
+				break
+			}
+		}
+		if !allowed {
+			return 0, serializer.NewError(serializer.CodeGroupNotAllowed, "you are not allowed to use this short link domain", nil)
+		}
 	}
 	return domainID, nil
 }
