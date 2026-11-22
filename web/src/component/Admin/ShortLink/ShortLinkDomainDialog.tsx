@@ -157,7 +157,7 @@ const ShortLinkDomainDialog = ({ open, onClose }: ShortLinkDomainDialogProps) =>
         url: draft.url.trim(),
         note: draft.note.trim() || undefined,
         enabled: draft.enabled,
-        weight: draft.weight,
+        weight: Number.isFinite(draft.weight) ? draft.weight : 0,
         fallback_url: draft.fallback_url.trim() || undefined,
         allowed_users: selectedUsers.map((user) => user.id),
       }),

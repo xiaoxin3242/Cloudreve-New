@@ -244,7 +244,7 @@ const ShortLinkSettingsDialog = ({ open, onClose, onSaved }: ShortLinkSettingsDi
                 {t("shortlink.domainsTitle")}
               </Button>
             </Stack>
-            <Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: -1 }}>
+            <Typography variant="caption" color="text.secondary" sx={{ display: "block" }}>
               {t("shortlink.domainsEntryHint")}
             </Typography>
 
