@@ -231,21 +231,34 @@ const ShortLinkDialog = ({ open, uri, fileName, onClose }: ShortLinkDialogProps)
             </Stack>
 
             {(policy?.domains?.length ?? 0) > 0 && (
-              <FormControl size="small" fullWidth>
-                <InputLabel>{t("application:modals.shortLinkPickDomain")}</InputLabel>
-                <Select
-                  label={t("application:modals.shortLinkPickDomain")}
-                  value={domainId}
-                  onChange={(e) => setDomainId(Number(e.target.value))}
-                >
-                  <MenuItem value={0}>{t("application:modals.shortLinkDefaultDomain")}</MenuItem>
-                  {policy!.domains.map((d) => (
-                    <MenuItem key={d.id} value={d.id}>
-                      {d.note ? `${d.note}（${d.url}）` : d.url}
-                    </MenuItem>
-                  ))}
-                </Select>
-              </FormControl>
+              <>
+                <FormControl size="small" fullWidth>
+                  <InputLabel>{t("application:modals.shortLinkPickDomain")}</InputLabel>
+                  <Select
+                    label={t("application:modals.shortLinkPickDomain")}
+                    value={domainId}
+                    onChange={(e) => setDomainId(Number(e.target.value))}
+                  >
+                    <MenuItem value={0}>{t("application:modals.shortLinkDefaultDomain")}</MenuItem>
+                    {policy!.domains.map((d) => (
+                      <MenuItem key={d.id} value={d.id}>
+                        {d.note ? `${d.note}（${d.url}）` : d.url}
+                      </MenuItem>
+                    ))}
+                  </Select>
+                </FormControl>
+                {/* Admin-authored pitch for bespoke domains; the content is
+                restricted to admins, same trust level as the site notice. */}
+                {policy!.domain_hint && (
+                  <Typography
+                    variant="caption"
+                    color="text.secondary"
+                    component="div"
+                    sx={{ "& a": { color: "primary.main" } }}
+                    dangerouslySetInnerHTML={{ __html: policy!.domain_hint }}
+                  />
+                )}
+              </>
             )}
 
             <TextField

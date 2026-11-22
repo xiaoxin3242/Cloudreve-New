@@ -540,6 +540,70 @@ func TestPerDomainSlugUniqueness(t *testing.T) {
 	}
 }
 
+func TestDomainAllowedUsersFilter(t *testing.T) {
+	ctx := context.Background()
+	dep := newShortLinkTestDep(t)
+	InvalidateSettings()
+	InvalidateKeywords()
+	InvalidateDomains()
+	defer InvalidateSettings()
+	defer InvalidateKeywords()
+	defer InvalidateDomains()
+
+	if err := EnsureSchema(ctx, dep, dep.Logger()); err != nil {
+		t.Fatalf("ensure schema: %v", err)
+	}
+
+	// The id list is normalized: duplicates and malformed fragments are dropped.
+	bespoke, err := SaveDomain(ctx, dep, DomainInput{URL: "https://vip.example.com", Enabled: true, AllowedUsers: []int64{7, 5, 7, 0, 9}})
+	if err != nil {
+		t.Fatalf("save restricted domain: %v", err)
+	}
+	if len(bespoke.AllowedUsers) != 3 {
+		t.Fatalf("allowed users not normalized: %v", bespoke.AllowedUsers)
+	}
+	for _, id := range []int64{5, 7, 9} {
+		found := false
+		for _, got := range bespoke.AllowedUsers {
+			if got == id {
+				found = true
+				break
+			}
+		}
+		if !found {
+			t.Fatalf("allowed users missing %d: %v", id, bespoke.AllowedUsers)
+		}
+	}
+
+	open, err := SaveDomain(ctx, dep, DomainInput{URL: "https://open.example.com", Enabled: true})
+	if err != nil {
+		t.Fatalf("save open domain: %v", err)
+	}
+
+	// A listed user sees both domains; anybody else only the unrestricted one.
+	forUser5, err := EnabledDomainsForUser(ctx, dep, 5)
+	if err != nil || len(forUser5) != 2 {
+		t.Fatalf("user 5 must see both domains: %d entries err=%v", len(forUser5), err)
+	}
+	forUser8, err := EnabledDomainsForUser(ctx, dep, 8)
+	if err != nil || len(forUser8) != 1 || forUser8[0].ID != open.ID {
+		t.Fatalf("user 8 must only see the open domain: entries=%d err=%v", len(forUser8), err)
+	}
+	forUser0, err := EnabledDomainsForUser(ctx, dep, 0)
+	if err != nil || len(forUser0) != 1 || forUser0[0].ID != open.ID {
+		t.Fatalf("anonymous must only see the open domain: entries=%d err=%v", len(forUser0), err)
+	}
+
+	// Clearing the list reopens the domain to everybody.
+	if _, err := SaveDomain(ctx, dep, DomainInput{ID: bespoke.ID, URL: "https://vip.example.com", Enabled: true}); err != nil {
+		t.Fatalf("reopen domain: %v", err)
+	}
+	forUser8, err = EnabledDomainsForUser(ctx, dep, 8)
+	if err != nil || len(forUser8) != 2 {
+		t.Fatalf("cleared list must reopen the domain: %d entries err=%v", len(forUser8), err)
+	}
+}
+
 func TestTruncateRunes(t *testing.T) {
 	if got := truncateRunes("你好世界", 2); got != "你好" {
 		t.Fatalf("expected the first two characters, got %q", got)

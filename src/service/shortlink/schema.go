@@ -59,6 +59,7 @@ func EnsureSchema(ctx context.Context, dep dependency.Dep, l logging.Logger) err
 				"`enabled` tinyint NOT NULL DEFAULT 1," +
 				"`weight` bigint NOT NULL DEFAULT 0," +
 				"`fallback_url` varchar(512) NOT NULL DEFAULT ''," +
+				"`allowed_users` varchar(512) NOT NULL DEFAULT ''," +
 				"`created_at` datetime NOT NULL," +
 				"`updated_at` datetime NOT NULL," +
 				"PRIMARY KEY (`id`)," +
@@ -151,6 +152,7 @@ func EnsureSchema(ctx context.Context, dep dependency.Dep, l logging.Logger) err
   "enabled" smallint NOT NULL DEFAULT 1,
   "weight" bigint NOT NULL DEFAULT 0,
   "fallback_url" varchar(512) NOT NULL DEFAULT '',
+  "allowed_users" varchar(512) NOT NULL DEFAULT '',
   "created_at" timestamp NOT NULL,
   "updated_at" timestamp NOT NULL
 )`,
@@ -232,6 +234,7 @@ func EnsureSchema(ctx context.Context, dep dependency.Dep, l logging.Logger) err
   "enabled" integer NOT NULL DEFAULT 1,
   "weight" bigint NOT NULL DEFAULT 0,
   "fallback_url" varchar(512) NOT NULL DEFAULT '',
+  "allowed_users" varchar(512) NOT NULL DEFAULT '',
   "created_at" datetime NOT NULL,
   "updated_at" datetime NOT NULL
 )`,
@@ -252,16 +255,19 @@ func EnsureSchema(ctx context.Context, dep dependency.Dep, l logging.Logger) err
 		stmts = append(stmts,
 			"ALTER TABLE `short_links` ADD COLUMN `remark` varchar(64) NOT NULL DEFAULT ''",
 			"ALTER TABLE `short_links` ADD COLUMN `domain_id` bigint NOT NULL DEFAULT 0",
+			"ALTER TABLE `short_link_domains` ADD COLUMN `allowed_users` varchar(512) NOT NULL DEFAULT ''",
 		)
 	case dialect.Postgres:
 		stmts = append(stmts,
 			`ALTER TABLE "short_links" ADD COLUMN IF NOT EXISTS "remark" varchar(64) NOT NULL DEFAULT ''`,
 			`ALTER TABLE "short_links" ADD COLUMN IF NOT EXISTS "domain_id" bigint NOT NULL DEFAULT 0`,
+			`ALTER TABLE "short_link_domains" ADD COLUMN IF NOT EXISTS "allowed_users" varchar(512) NOT NULL DEFAULT ''`,
 		)
 	default:
 		stmts = append(stmts,
 			`ALTER TABLE short_links ADD COLUMN remark varchar(64) NOT NULL DEFAULT ''`,
 			`ALTER TABLE short_links ADD COLUMN domain_id bigint NOT NULL DEFAULT 0`,
+			`ALTER TABLE short_link_domains ADD COLUMN allowed_users varchar(512) NOT NULL DEFAULT ''`,
 		)
 	}
 

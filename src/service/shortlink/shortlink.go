@@ -30,7 +30,15 @@ const (
 	// custom slug (for example "ceshi.akk"). Letters and digits are always
 	// allowed; this only controls the extra characters.
 	SettingSymbols = "shortlink_symbols"
+	// SettingDomainHint is the admin-editable HTML note shown wherever users
+	// pick a short link domain (the default pitch for a bespoke domain).
+	SettingDomainHint = "shortlink_domain_hint"
 )
+
+// defaultDomainHint is returned when the admin has never saved a hint or saved
+// an empty one: the selector then always carries a sensible pitch instead of a
+// blank spot.
+const defaultDomainHint = "如需定制专属短链域名，请加入 QQ 群联系群主添加。<br/>For a custom domain, join our QQ group and contact the owner."
 
 const (
 	defaultPrefix        = "l"
@@ -85,6 +93,9 @@ type Settings struct {
 	ReservedWords []string
 	// Symbols are the punctuation characters accepted in a custom slug.
 	Symbols []string
+	// DomainHint is the admin-editable HTML shown near the user-facing domain
+	// selectors; never empty, so the UI always has a text to render.
+	DomainHint string
 }
 
 // SymbolSet returns the configured punctuation as one string, for messages.
@@ -207,6 +218,9 @@ func readSettings(ctx context.Context, dep dependency.Dep) Settings {
 		CollectVisits: get(SettingCollectVisits, "1") == "1",
 		ReservedWords: splitWords(get(SettingReservedWords, "")),
 		Symbols:       symbols,
+		// An empty save is read back as the built-in pitch: the selector always
+		// carries a text instead of a blank spot.
+		DomainHint: get(SettingDomainHint, defaultDomainHint),
 	}
 	s.Length = atoi(SettingLength, defaultLength, minLength, maxLength)
 	s.RetentionDays = atoi(SettingVisitRetentionDays, defaultRetentionDays, 31, 365)

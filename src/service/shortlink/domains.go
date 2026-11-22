@@ -24,8 +24,12 @@ type Domain struct {
 	Enabled     bool       `json:"enabled"`
 	Weight      int64      `json:"weight"`
 	FallbackURL string     `json:"fallback_url,omitempty"`
-	CreatedAt   time.Time  `json:"created_at"`
-	UpdatedAt   time.Time  `json:"updated_at"`
+	// AllowedUsers limits who may pick this domain when creating a link. An
+	// empty list means every user; a user who lost access keeps the redirects
+	// of their existing links working.
+	AllowedUsers []int64   `json:"allowed_users,omitempty"`
+	CreatedAt    time.Time `json:"created_at"`
+	UpdatedAt    time.Time `json:"updated_at"`
 }
 
 const (
@@ -44,7 +48,7 @@ var (
 )
 
 // domainColumns is the projection shared by the domain queries.
-const domainColumns = `id, url, note, enabled, weight, fallback_url, created_at, updated_at`
+const domainColumns = `id, url, note, enabled, weight, fallback_url, allowed_users, created_at, updated_at`
 
 // ListDomains returns every managed domain, highest weight first. This is the
 // admin view: disabled entries are included so they can be toggled back on.
@@ -94,14 +98,45 @@ func EnabledDomains(ctx context.Context, dep dependency.Dep) ([]*Domain, error) 
 	return out, nil
 }
 
+// EnabledDomainsForUser is EnabledDomains restricted to the caller: a domain
+// with an allowed-user list only shows up for those users. Restricted domains
+// already bound to other users keep serving their redirects regardless.
+func EnabledDomainsForUser(ctx context.Context, dep dependency.Dep, userID int64) ([]*Domain, error) {
+	all, err := ListDomains(ctx, dep)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]*Domain, 0, len(all))
+	for _, d := range all {
+		if !d.Enabled {
+			continue
+		}
+		if len(d.AllowedUsers) > 0 && !containsUserID(d.AllowedUsers, userID) {
+			continue
+		}
+		out = append(out, d)
+	}
+	return out, nil
+}
+
+func containsUserID(ids []int64, userID int64) bool {
+	for _, id := range ids {
+		if id == userID {
+			return true
+		}
+	}
+	return false
+}
+
 // DomainInput carries one managed domain from the admin page.
 type DomainInput struct {
-	ID          int
-	URL         string
-	Note        string
-	Enabled     bool
-	Weight      int64
-	FallbackURL string
+	ID           int
+	URL          string
+	Note         string
+	Enabled      bool
+	Weight       int64
+	FallbackURL  string
+	AllowedUsers []int64
 }
 
 // SaveDomain creates or updates one domain (ID 0 = create). The URL is stored
@@ -136,6 +171,11 @@ func SaveDomain(ctx context.Context, dep dependency.Dep, in DomainInput) (*Domai
 		weight = maxDomainWeight
 	}
 
+	allowedUsers, err := serializeAllowedUsers(in.AllowedUsers)
+	if err != nil {
+		return nil, err
+	}
+
 	enabled := 0
 	if in.Enabled {
 		enabled = 1
@@ -151,9 +191,9 @@ func SaveDomain(ctx context.Context, dep dependency.Dep, in DomainInput) (*Domai
 
 		var res sql.Result
 		insert := rebind(drv.Dialect(), `INSERT INTO short_link_domains
-(url, note, enabled, weight, fallback_url, created_at, updated_at)
-VALUES (?, ?, ?, ?, ?, ?, ?)`)
-		if err := drv.Exec(ctx, insert, []any{normalized, note, enabled, weight, fallback, now, now}, &res); err != nil {
+(url, note, enabled, weight, fallback_url, allowed_users, created_at, updated_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
+		if err := drv.Exec(ctx, insert, []any{normalized, note, enabled, weight, fallback, allowedUsers, now, now}, &res); err != nil {
 			if strings.Contains(strings.ToLower(err.Error()), "unique") {
 				return nil, fmt.Errorf("this domain is already managed")
 			}
@@ -164,9 +204,9 @@ VALUES (?, ?, ?, ?, ?, ?, ?)`)
 		// The unique key doubles as the duplicate guard on update: rewriting a
 		// row to an origin another row already uses is rejected by the index.
 		update := rebind(drv.Dialect(), `UPDATE short_link_domains
-SET url = ?, note = ?, enabled = ?, weight = ?, fallback_url = ?, updated_at = ?
+SET url = ?, note = ?, enabled = ?, weight = ?, fallback_url = ?, allowed_users = ?, updated_at = ?
 WHERE id = ?`)
-		if err := drv.Exec(ctx, update, []any{normalized, note, enabled, weight, fallback, now, in.ID}, &res); err != nil {
+		if err := drv.Exec(ctx, update, []any{normalized, note, enabled, weight, fallback, allowedUsers, now, in.ID}, &res); err != nil {
 			if strings.Contains(strings.ToLower(err.Error()), "unique") {
 				return nil, fmt.Errorf("this domain is already managed")
 			}
@@ -449,11 +489,68 @@ func DomainBase(ctx context.Context, dep dependency.Dep, settings Settings, site
 func scanDomain(rows entsql.Rows) (*Domain, error) {
 	d := &Domain{}
 	var enabled int
-	if err := rows.Scan(&d.ID, &d.URL, &d.Note, &enabled, &d.Weight, &d.FallbackURL, &d.CreatedAt, &d.UpdatedAt); err != nil {
+	var allowedUsers string
+	if err := rows.Scan(&d.ID, &d.URL, &d.Note, &enabled, &d.Weight, &d.FallbackURL, &allowedUsers, &d.CreatedAt, &d.UpdatedAt); err != nil {
 		return nil, fmt.Errorf("failed to scan short link domain: %w", err)
 	}
 	d.Enabled = enabled == 1
+	d.AllowedUsers = parseAllowedUsers(allowedUsers)
 	return d, nil
+}
+
+// parseAllowedUsers reads the stored "1,5,23" list into a sorted, de-duplicated
+// id slice. Malformed fragments are dropped instead of failing the whole read.
+func parseAllowedUsers(raw string) []int64 {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return nil
+	}
+	seen := map[int64]struct{}{}
+	var out []int64
+	for _, part := range strings.Split(raw, ",") {
+		part = strings.TrimSpace(part)
+		if part == "" {
+			continue
+		}
+		id, err := strconv.ParseInt(part, 10, 64)
+		if err != nil || id <= 0 {
+			continue
+		}
+		if _, dup := seen[id]; dup {
+			continue
+		}
+		seen[id] = struct{}{}
+		out = append(out, id)
+	}
+	return out
+}
+
+// serializeAllowedUsers writes the id list back into the stored form, keeping
+// the column width in check.
+func serializeAllowedUsers(ids []int64) (string, error) {
+	if len(ids) == 0 {
+		return "", nil
+	}
+	seen := map[int64]struct{}{}
+	parts := make([]string, 0, len(ids))
+	for _, id := range ids {
+		if id <= 0 {
+			continue
+		}
+		if _, dup := seen[id]; dup {
+			continue
+		}
+		seen[id] = struct{}{}
+		parts = append(parts, strconv.FormatInt(id, 10))
+		if len(parts) >= 100 {
+			break
+		}
+	}
+	out := strings.Join(parts, ",")
+	if len(out) > 512 {
+		return "", fmt.Errorf("too many users in the allowed list")
+	}
+	return out, nil
 }
 
 func countDomains(ctx context.Context, dep dependency.Dep) (int, error) {

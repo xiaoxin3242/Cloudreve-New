@@ -64,7 +64,12 @@ func resolveUserDomain(c *gin.Context, dep dependency.Dep, domainID int) (int, e
 func UserShortLinkPolicy(c *gin.Context) {
 	dep := dependency.FromContext(c)
 	s := shortlink.LoadSettings(c, dep)
-	domains, err := shortlink.EnabledDomains(c, dep)
+	user := inventory.UserFromContext(c)
+	var userID int64
+	if user != nil {
+		userID = int64(user.ID)
+	}
+	domains, err := shortlink.EnabledDomainsForUser(c, dep, userID)
 	if err != nil {
 		// The dialogs still work with the default domain; an unreadable domain
 		// table must not take the whole policy down.
@@ -83,7 +88,8 @@ func UserShortLinkPolicy(c *gin.Context) {
 		RemarkMax     int             `json:"remark_max"`
 		ForceDownload bool            `json:"force_download"`
 		Domains       []domainPayload `json:"domains"`
-	}{s.Enabled && shortlink.Ready(), s.AllowCustom, s.SymbolSet(), shortlink.SlugMinLen, shortlink.SlugMaxLen, shortlink.RemarkMaxLen, s.ForceDownload, payload}})
+		DomainHint    string          `json:"domain_hint"`
+	}{s.Enabled && shortlink.Ready(), s.AllowCustom, s.SymbolSet(), shortlink.SlugMinLen, shortlink.SlugMaxLen, shortlink.RemarkMaxLen, s.ForceDownload, payload, s.DomainHint}})
 }
 
 // UserCreateShortLink creates a short link for one of the current user's files.
@@ -723,12 +729,13 @@ func AdminShortLinkDomainSave(c *gin.Context) {
 	dep := dependency.FromContext(c)
 
 	var s struct {
-		ID          int    `json:"id"`
-		URL         string `json:"url"`
-		Note        string `json:"note"`
-		Enabled     *bool  `json:"enabled"`
-		Weight      *int64 `json:"weight"`
-		FallbackURL string `json:"fallback_url"`
+		ID           int     `json:"id"`
+		URL          string  `json:"url"`
+		Note         string  `json:"note"`
+		Enabled      *bool   `json:"enabled"`
+		Weight       *int64  `json:"weight"`
+		FallbackURL  string  `json:"fallback_url"`
+		AllowedUsers []int64 `json:"allowed_users"`
 	}
 	if err := c.ShouldBindJSON(&s); err != nil {
 		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeParamErr, "invalid request", err)))
@@ -745,12 +752,13 @@ func AdminShortLinkDomainSave(c *gin.Context) {
 	}
 
 	domain, err := shortlink.SaveDomain(c, dep, shortlink.DomainInput{
-		ID:          s.ID,
-		URL:         s.URL,
-		Note:        s.Note,
-		Enabled:     enabled,
-		Weight:      weight,
-		FallbackURL: s.FallbackURL,
+		ID:           s.ID,
+		URL:          s.URL,
+		Note:         s.Note,
+		Enabled:      enabled,
+		Weight:       weight,
+		FallbackURL:  s.FallbackURL,
+		AllowedUsers: s.AllowedUsers,
 	})
 	if err != nil {
 		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeParamErr, err.Error(), err)))
@@ -1231,6 +1239,7 @@ type shortLinkSettingsView struct {
 	IPRateLimit   int    `json:"ip_rate_limit"`
 	ReservedWords string `json:"reserved_words"`
 	Symbols       string `json:"symbols"`
+	DomainHint    string `json:"domain_hint"`
 	Ready         bool   `json:"ready"`
 }
 
@@ -1256,6 +1265,7 @@ func AdminShortLinkSettings(c *gin.Context) {
 		IPRateLimit:   s.IPRateLimit,
 		ReservedWords: strings.Join(s.ReservedWords, ","),
 		Symbols:       s.SymbolSet(),
+		DomainHint:    s.DomainHint,
 		Ready:         shortlink.Ready(),
 	}})
 }
@@ -1277,6 +1287,7 @@ func AdminShortLinkSaveSettings(c *gin.Context) {
 		IPRateLimit   *int    `json:"ip_rate_limit"`
 		ReservedWords *string `json:"reserved_words"`
 		Symbols       *string `json:"symbols"`
+		DomainHint    *string `json:"domain_hint"`
 	}
 	if err := c.ShouldBindJSON(&s); err != nil {
 		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeParamErr, "invalid request", err)))
@@ -1339,6 +1350,11 @@ func AdminShortLinkSaveSettings(c *gin.Context) {
 	}
 	if s.Symbols != nil {
 		updates[shortlink.SettingSymbols] = shortlink.NormalizeSymbolsString(*s.Symbols)
+	}
+	if s.DomainHint != nil {
+		// Stored verbatim (it is admin-authored HTML); an empty value is read
+		// back as the built-in default pitch.
+		updates[shortlink.SettingDomainHint] = strings.TrimSpace(*s.DomainHint)
 	}
 
 	if len(updates) == 0 {

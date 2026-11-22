@@ -713,8 +713,27 @@ const ShortLinkDetailDialog = ({
                       {isAdmin && !d.enabled ? t("shortlink.domainDisabledSuffix") : ""}
                     </MenuItem>
                   ))}
+                  {/* A link may stay bound to a domain its owner can no longer
+                  pick (a bespoke domain taken away): show the binding instead
+                  of a raw number, and let them switch away if they want. */}
+                  {link.domain_id > 0 && !domains.some((d) => d.id === link.domain_id) && (
+                    <MenuItem value={link.domain_id}>
+                      {t("shortlink.currentDomainBinding", { id: link.domain_id })}
+                    </MenuItem>
+                  )}
                 </Select>
               </FormControl>
+              {/* Admin-authored pitch for bespoke domains; user side only, and
+              the content is restricted to admins like the site notice. */}
+              {!isAdmin && policy?.domain_hint && (
+                <Typography
+                  variant="caption"
+                  color="text.secondary"
+                  component="div"
+                  sx={{ mt: 0.5, "& a": { color: "primary.main" } }}
+                  dangerouslySetInnerHTML={{ __html: policy.domain_hint }}
+                />
+              )}
             </Box>
 
             <Box>

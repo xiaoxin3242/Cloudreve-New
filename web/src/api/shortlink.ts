@@ -100,6 +100,8 @@ export interface ShortLinkSettings {
   reserved_words: string;
   /** Punctuation characters allowed in a custom slug, e.g. "-_.". */
   symbols: string;
+  /** Admin-editable HTML note shown near the user domain selectors. */
+  domain_hint: string;
   ready: boolean;
 }
 
@@ -112,8 +114,10 @@ export interface ShortLinkPolicy {
   max_length: number;
   remark_max: number;
   force_download: boolean;
-  /** Enabled managed domains, ordered by the admin-configured weight. */
+  /** Enabled domains the current user may pick, ordered by weight. */
   domains: ShortLinkDomainOption[];
+  /** Admin-editable HTML shown near every user-facing domain selector. */
+  domain_hint: string;
 }
 
 /** A domain a user may pick when creating or editing a short link. */
@@ -131,6 +135,8 @@ export interface ShortLinkDomain {
   enabled: boolean;
   weight: number;
   fallback_url?: string;
+  /** Empty = available to every user; otherwise only these user ids may pick it. */
+  allowed_users?: number[];
   created_at: string;
   updated_at: string;
 }
@@ -275,6 +281,7 @@ export function saveShortLinkDomain(data: {
   enabled?: boolean;
   weight?: number;
   fallback_url?: string;
+  allowed_users?: number[];
 }): ThunkResponse<ShortLinkDomain> {
   return async (dispatch) =>
     await dispatch(send("/admin/shortlink/domains", { method: "POST", data }, { ...defaultOpts }));

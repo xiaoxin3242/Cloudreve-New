@@ -22,8 +22,10 @@ import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   deleteShortLinkDomains,
+  getShortLinkSettings,
   listShortLinkDomains,
   saveShortLinkDomain,
+  saveShortLinkSettings,
   ShortLinkDomain,
 } from "../../../api/shortlink.ts";
 import { useAppDispatch } from "../../../redux/hooks.ts";
@@ -41,9 +43,28 @@ interface DraftDomain {
   enabled: boolean;
   weight: number;
   fallback_url: string;
+  /** Comma-separated user ids; empty means the domain is open to everyone. */
+  allowedUsers: string;
 }
 
-const emptyDraft: DraftDomain = { id: 0, url: "", note: "", enabled: true, weight: 0, fallback_url: "" };
+const emptyDraft: DraftDomain = {
+  id: 0,
+  url: "",
+  note: "",
+  enabled: true,
+  weight: 0,
+  fallback_url: "",
+  allowedUsers: "",
+};
+
+/** "1,5,23" -> [1,5,23]; invalid fragments are dropped silently. */
+const parseUserIds = (raw: string): number[] => {
+  const ids = raw
+    .split(/[,,]/)
+    .map((part) => Number(part.trim()))
+    .filter((id) => Number.isInteger(id) && id > 0);
+  return Array.from(new Set(ids));
+};
 
 /**
  * Admin management for the short link domains. Every entry is a bare origin;
@@ -61,6 +82,9 @@ const ShortLinkDomainDialog = ({ open, onClose }: ShortLinkDomainDialogProps) =>
   const [draft, setDraft] = useState<DraftDomain>(emptyDraft);
   const [editing, setEditing] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<ShortLinkDomain | null>(null);
+  // The admin-editable HTML shown near every user-facing domain selector.
+  const [domainHint, setDomainHint] = useState("");
+  const [hintSaving, setHintSaving] = useState(false);
 
   const load = useCallback(() => {
     setLoading(true);
@@ -68,6 +92,9 @@ const ShortLinkDomainDialog = ({ open, onClose }: ShortLinkDomainDialogProps) =>
       .then((res) => setDomains(res ?? []))
       .catch((e) => setError(e instanceof Error ? e.message : t("shortlink.loadFailed")))
       .finally(() => setLoading(false));
+    dispatch(getShortLinkSettings())
+      .then((res) => setDomainHint(res?.domain_hint ?? ""))
+      .catch(() => undefined);
   }, [dispatch, t]);
 
   useEffect(() => {
@@ -75,6 +102,17 @@ const ShortLinkDomainDialog = ({ open, onClose }: ShortLinkDomainDialogProps) =>
       load();
     }
   }, [open, load]);
+
+  const saveHint = () => {
+    setHintSaving(true);
+    setError("");
+    // An empty value is read back as the built-in default pitch.
+    dispatch(saveShortLinkSettings({ domain_hint: domainHint }))
+      .then((res) => setDomainHint(res?.domain_hint ?? domainHint))
+      .then(() => setNotice(t("shortlink.saved")))
+      .catch((e) => setError(e instanceof Error ? e.message : t("shortlink.actionFailed")))
+      .finally(() => setHintSaving(false));
+  };
 
   const save = () => {
     if (!draft.url.trim()) return;
@@ -87,6 +125,7 @@ const ShortLinkDomainDialog = ({ open, onClose }: ShortLinkDomainDialogProps) =>
         enabled: draft.enabled,
         weight: draft.weight,
         fallback_url: draft.fallback_url.trim() || undefined,
+        allowed_users: parseUserIds(draft.allowedUsers),
       }),
     )
       .then(() => {
@@ -108,6 +147,9 @@ const ShortLinkDomainDialog = ({ open, onClose }: ShortLinkDomainDialogProps) =>
         enabled,
         weight: domain.weight,
         fallback_url: domain.fallback_url,
+        // The switch only flips the flag: without this the saved allowed-user
+        // list would be wiped by the request.
+        allowed_users: domain.allowed_users ?? [],
       }),
     )
       .then(() => load())
@@ -148,10 +190,39 @@ const ShortLinkDomainDialog = ({ open, onClose }: ShortLinkDomainDialogProps) =>
           </Alert>
         )}
 
-        <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1 }}>
+        <Stack spacing={1} sx={{ mb: 2 }}>
           <Typography variant="caption" color="text.secondary">
             {t("shortlink.domainsHint")}
           </Typography>
+          <Stack
+            direction={{ xs: "column", sm: "row" }}
+            spacing={1}
+            alignItems={{ sm: "flex-start" }}
+            sx={{ p: 1.5, borderRadius: 1, border: "1px solid", borderColor: "divider" }}
+          >
+            <TextField
+              size="small"
+              multiline
+              minRows={2}
+              label={t("shortlink.domainHintTitle")}
+              value={domainHint}
+              onChange={(e) => setDomainHint(e.target.value)}
+              helperText={t("shortlink.domainHintHint")}
+              fullWidth
+            />
+            <Button
+              variant="outlined"
+              size="small"
+              sx={{ height: 40, flexShrink: 0, width: { xs: "100%", sm: "auto" } }}
+              disabled={hintSaving}
+              onClick={saveHint}
+            >
+              {t("shortlink.save")}
+            </Button>
+          </Stack>
+        </Stack>
+
+        <Stack direction="row" justifyContent="flex-end" sx={{ mb: 1 }}>
           <Button
             startIcon={<Add />}
             size="small"
@@ -172,7 +243,8 @@ const ShortLinkDomainDialog = ({ open, onClose }: ShortLinkDomainDialogProps) =>
                 <TableCell>{t("shortlink.domainUrl")}</TableCell>
                 <TableCell width={110}>{t("shortlink.domainNote")}</TableCell>
                 <TableCell width={90}>{t("shortlink.domainWeight")}</TableCell>
-                <TableCell width={200}>{t("shortlink.domainFallback")}</TableCell>
+                <TableCell width={180}>{t("shortlink.domainFallback")}</TableCell>
+                <TableCell width={110}>{t("shortlink.domainAllowedUsers")}</TableCell>
                 <TableCell width={90}>{t("shortlink.colStatus")}</TableCell>
                 <TableCell align="right" width={130}>
                   {t("shortlink.colActions")}
@@ -195,6 +267,13 @@ const ShortLinkDomainDialog = ({ open, onClose }: ShortLinkDomainDialogProps) =>
                     </Typography>
                   </TableCell>
                   <TableCell>
+                    <Typography variant="body2" noWrap>
+                      {(domain.allowed_users?.length ?? 0) > 0
+                        ? domain.allowed_users!.join(", ")
+                        : t("shortlink.domainAllowedUsersAll")}
+                    </Typography>
+                  </TableCell>
+                  <TableCell>
                     <Switch
                       size="small"
                       checked={domain.enabled}
@@ -212,6 +291,7 @@ const ShortLinkDomainDialog = ({ open, onClose }: ShortLinkDomainDialogProps) =>
                           enabled: domain.enabled,
                           weight: domain.weight,
                           fallback_url: domain.fallback_url ?? "",
+                          allowedUsers: (domain.allowed_users ?? []).join(", "),
                         });
                         setEditing(true);
                       }}
@@ -226,7 +306,7 @@ const ShortLinkDomainDialog = ({ open, onClose }: ShortLinkDomainDialogProps) =>
               ))}
               {domains.length === 0 && !loading && (
                 <TableRow>
-                  <TableCell colSpan={6} align="center" sx={{ py: 3 }}>
+                  <TableCell colSpan={7} align="center" sx={{ py: 3 }}>
                     <Typography variant="body2" color="text.secondary">
                       {t("shortlink.domainsEmpty")}
                     </Typography>
@@ -277,6 +357,14 @@ const ShortLinkDomainDialog = ({ open, onClose }: ShortLinkDomainDialogProps) =>
               value={draft.fallback_url}
               onChange={(e) => setDraft({ ...draft, fallback_url: e.target.value })}
               helperText={t("shortlink.domainFallbackHint")}
+            />
+            <TextField
+              size="small"
+              label={t("shortlink.domainAllowedUsers")}
+              placeholder="1,5,23"
+              value={draft.allowedUsers}
+              onChange={(e) => setDraft({ ...draft, allowedUsers: e.target.value })}
+              helperText={t("shortlink.domainAllowedUsersHint")}
             />
             <Stack direction="row" alignItems="center" justifyContent="space-between">
               <Typography variant="body2">{t("shortlink.domainEnabled")}</Typography>
