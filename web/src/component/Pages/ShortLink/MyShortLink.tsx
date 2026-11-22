@@ -2,7 +2,6 @@ import {
   Alert,
   Box,
   Button,
-  ButtonBase,
   Container,
   Dialog,
   DialogActions,
@@ -13,7 +12,6 @@ import {
   IconButton,
   InputLabel,
   MenuItem,
-  Paper,
   Select,
   Stack,
   Switch,
@@ -39,9 +37,8 @@ import {
   ShortLinkPolicy,
   updateFileShortLink,
 } from "../../../api/shortlink.ts";
-import { QRCodeSVG } from "qrcode.react";
 import { useAppDispatch } from "../../../redux/hooks.ts";
-import { copyToClipboard, sizeToString } from "../../../util";
+import { copyToClipboard } from "../../../util";
 import { FileType } from "../../../api/explorer.ts";
 import FileIcon from "../../FileManager/Explorer/FileIcon";
 import { selectPath } from "../../../redux/thunks/dialog.ts";
@@ -51,6 +48,7 @@ import { StyledTableContainerPaper } from "../../Common/StyledComponents";
 import PageContainer from "../PageContainer";
 import ShortLinkStatsPanel from "../../ShortLink/ShortLinkStatsPanel";
 import { ShortLinkUrlField } from "../../ShortLink/ShortLinkUrlField";
+import ShortLinkDetailDialog from "../../Admin/ShortLink/ShortLinkDetailDialog";
 import TimeBadge from "../../Common/TimeBadge";
 import { PathSelectorForm } from "../../Common/Form/PathSelectorForm.tsx";
 import CopyOutlined from "../../Icons/CopyOutlined";
@@ -91,7 +89,7 @@ const MyShortLink = () => {
   const [policy, setPolicy] = useState<ShortLinkPolicy | null>(null);
   const [visitRange, setVisitRange] = useState("7d");
   const [statsTarget, setStatsTarget] = useState<ShortLink | null>(null);
-  const [replaceTarget, setReplaceTarget] = useState<ShortLink | null>(null);
+  const [statsTab, setStatsTab] = useState(0);
   const [collectVisits, setCollectVisits] = useState(true);
   const loadSeq = useRef(0);
 
@@ -150,23 +148,6 @@ const MyShortLink = () => {
     });
     setError("");
     setNotice("");
-  };
-
-  const startReplace = () => {
-    const link = replaceTarget;
-    if (!link) {
-      return;
-    }
-    setReplaceTarget(null);
-    setStatsTarget(null);
-    openEdit(link);
-    // Continue straight into the picker: the user already confirmed the intent,
-    // and cancelling it simply leaves the edit dialog open.
-    dispatch(selectPath("shortlinkTarget", "", true))
-      .then((path) => {
-        setEditing((prev) => (prev ? { ...prev, targetPath: path, targetPicked: true } : prev));
-      })
-      .catch(() => undefined);
   };
 
   const saveEdit = () => {
@@ -381,7 +362,8 @@ const MyShortLink = () => {
                             sx={{ display: "block", cursor: "pointer" }}
                             onClick={(e) => {
                               e.stopPropagation();
-                              setReplaceTarget(link);
+                              setStatsTarget(link);
+                        setStatsTab(2);
                             }}
                           >
                             {link.file_name_live || link.file_name || "-"}
@@ -400,7 +382,8 @@ const MyShortLink = () => {
                     <TableCell
                       onClick={(e) => {
                         e.stopPropagation();
-                        setReplaceTarget(link);
+                        setStatsTarget(link);
+                        setStatsTab(2);
                       }}
                       sx={{ cursor: "pointer" }}
                     >
@@ -448,12 +431,26 @@ const MyShortLink = () => {
                   )}
                   <TableCell align="right">
                     <Tooltip title={t("shortlink.viewStats")}>
-                      <IconButton size="small" sx={{ p: 1 }} onClick={() => setStatsTarget(link)}>
+                      <IconButton
+                        size="small"
+                        sx={{ p: 1 }}
+                        onClick={() => {
+                          setStatsTarget(link);
+                          setStatsTab(3);
+                        }}
+                      >
                         <DataHistogram fontSize="small" />
                       </IconButton>
                     </Tooltip>
                     <Tooltip title={t("shortlink.edit")}>
-                      <IconButton size="small" sx={{ p: 1 }} onClick={() => openEdit(link)}>
+                      <IconButton
+                        size="small"
+                        sx={{ p: 1 }}
+                        onClick={() => {
+                          setStatsTarget(link);
+                          setStatsTab(2);
+                        }}
+                      >
                         <Edit fontSize="small" />
                       </IconButton>
                     </Tooltip>
@@ -580,90 +577,17 @@ const MyShortLink = () => {
           </DialogActions>
         </Dialog>
 
-        <Dialog open={Boolean(statsTarget)} onClose={() => setStatsTarget(null)} maxWidth="md" fullWidth>
-          <DialogTitle>
-            {t("shortlink.statistics")} · /{statsTarget?.slug ?? ""}
-          </DialogTitle>
-          <DialogContent>
-            {statsTarget && (
-              <Stack spacing={2}>
-                <Stack direction="row" alignItems="center" spacing={1}>
-                  <Typography
-                    variant="body2"
-                    sx={{ fontFamily: "monospace", wordBreak: "break-all", minWidth: 0, flex: 1 }}
-                  >
-                    {statsTarget.url}
-                  </Typography>
-                  <Button
-                    size="small"
-                    startIcon={<CopyOutlined fontSize="small" />}
-                    onClick={() => copyToClipboard(statsTarget.url)}
-                    sx={{ flexShrink: 0 }}
-                  >
-                    {t("shortlink.copy")}
-                  </Button>
-                </Stack>
-                <Paper variant="outlined">
-                  <ButtonBase
-                    sx={{ width: "100%", textAlign: "left", p: 1.5, borderRadius: 1 }}
-                    onClick={() => setReplaceTarget(statsTarget)}
-                  >
-                    <Stack direction="row" alignItems="center" spacing={1.5} sx={{ width: "100%" }}>
-                      <FileIcon
-                        file={{
-                          type: FileType.file,
-                          name: statsTarget.file_name_live || statsTarget.file_name || "",
-                        }}
-                        iconProps={{ fontSize: "medium" }}
-                        sx={{ flexShrink: 0 }}
-                      />
-                      <Box sx={{ minWidth: 0, flex: 1 }}>
-                        <Typography variant="body2" noWrap>
-                          {statsTarget.file_name_live || statsTarget.file_name || "-"}
-                        </Typography>
-                        <Typography variant="caption" color="text.secondary" noWrap sx={{ display: "block" }}>
-                          {t("shortlink.boundFile")}
-                          {statsTarget.file_size ? ` · ${sizeToString(statsTarget.file_size)}` : ""}
-                        </Typography>
-                      </Box>
-                      <Edit fontSize="small" sx={{ flexShrink: 0, color: "text.secondary" }} />
-                    </Stack>
-                  </ButtonBase>
-                </Paper>
-                <Box sx={{ display: "flex", justifyContent: "center", py: 1 }}>
-                  <Box
-                    sx={{
-                      p: 1,
-                      bgcolor: "background.paper",
-                      border: "1px solid",
-                      borderColor: "divider",
-                      borderRadius: 1,
-                    }}
-                  >
-                    <QRCodeSVG value={statsTarget.url} size={120} />
-                  </Box>
-                </Box>
-                <ShortLinkStatsPanel linkId={statsTarget.id} ns="application" initialRange={visitRange} />
-              </Stack>
-            )}
-          </DialogContent>
-          <DialogActions>
-            <Button onClick={() => setStatsTarget(null)}>{t("shortlink.cancel")}</Button>
-          </DialogActions>
-        </Dialog>
-
-        <Dialog open={Boolean(replaceTarget)} onClose={() => setReplaceTarget(null)} maxWidth="xs" fullWidth>
-          <DialogTitle>{t("shortlink.replaceFileTitle")}</DialogTitle>
-          <DialogContent>
-            <Typography variant="body2">{t("shortlink.replaceFileConfirm")}</Typography>
-          </DialogContent>
-          <DialogActions>
-            <Button onClick={() => setReplaceTarget(null)}>{t("shortlink.cancel")}</Button>
-            <Button variant="contained" onClick={startReplace}>
-              {t("shortlink.replaceFile")}
-            </Button>
-          </DialogActions>
-        </Dialog>
+        {statsTarget && (
+          <ShortLinkDetailDialog
+            link={statsTarget}
+            open={Boolean(statsTarget)}
+            admin={false}
+            initialTab={statsTab}
+            visitRange={visitRange}
+            onClose={() => setStatsTarget(null)}
+            onChanged={load}
+          />
+        )}
 
         <Dialog open={Boolean(deleteTarget)} onClose={() => setDeleteTarget(null)} maxWidth="xs" fullWidth>
           <DialogTitle>{t("shortlink.deleteTitle")}</DialogTitle>

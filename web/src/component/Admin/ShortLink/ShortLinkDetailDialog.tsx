@@ -112,7 +112,8 @@ const ShortLinkDetailDialog = ({
     setVisitPage(1);
     setVisitSince("");
     setVisitUntil("");
-  }, [link.id]);
+    setTab(initialTab ?? 0);
+  }, [link.id, initialTab]);
 
   useEffect(() => {
     if (!open) return;
@@ -407,12 +408,16 @@ const ShortLinkDetailDialog = ({
                 }}
                 slotProps={{ inputLabel: { shrink: true } }}
               />
-              <Button size="small" variant="outlined" onClick={exportVisits}>
-                {t("shortlink.exportJson")}
-              </Button>
-              <Button size="small" color="error" onClick={() => setClearOpen(true)}>
-                {t("shortlink.clearVisits")}
-              </Button>
+              {isAdmin && (
+                <>
+                  <Button size="small" variant="outlined" onClick={exportVisits}>
+                    {t("shortlink.exportJson")}
+                  </Button>
+                  <Button size="small" color="error" onClick={() => setClearOpen(true)}>
+                    {t("shortlink.clearVisits")}
+                  </Button>
+                </>
+              )}
             </Stack>
 
             <TableContainer>
@@ -499,6 +504,7 @@ const ShortLinkDetailDialog = ({
                     setEditing(true);
                   }}
                   label={t("shortlink.editUrl")}
+                  disabled={!isAdmin && policy?.allow_custom === false}
                   error={editing && !slugRegex.test(slug.trim())}
                   helperText={editing && !slugRegex.test(slug.trim()) ? t("shortlink.slugInvalid") : slugHint}
                 />
@@ -507,7 +513,7 @@ const ShortLinkDetailDialog = ({
                 size="small"
                 variant="contained"
                 sx={{ height: 40 }}
-                disabled={!editing || busy || (slug.trim() !== link.slug && !slugRegex.test(slug.trim()))}
+                disabled={!editing || busy || (!isAdmin && policy?.allow_custom === false) || (slug.trim() !== link.slug && !slugRegex.test(slug.trim()))}
                 onClick={saveSlug}
               >
                 {t("shortlink.save")}
@@ -556,9 +562,11 @@ const ShortLinkDetailDialog = ({
                 }
                 label={t("shortlink.enabledLabel")}
               />
-              <Button size="small" color="warning" variant="outlined" disabled={busy} onClick={blacklist}>
-                {t("shortlink.blacklist")}
-              </Button>
+              {isAdmin && (
+                <Button size="small" color="warning" variant="outlined" disabled={busy} onClick={blacklist}>
+                  {t("shortlink.blacklist")}
+                </Button>
+              )}
             </Stack>
 
             {link.invalidated && <Alert severity="warning">{t("shortlink.invalidHint")}</Alert>}
@@ -595,7 +603,8 @@ const ShortLinkDetailDialog = ({
         )}
       </DialogContent>
 
-      <Dialog open={clearOpen} onClose={() => setClearOpen(false)} maxWidth="xs" fullWidth>
+      {isAdmin && (
+        <Dialog open={clearOpen} onClose={() => setClearOpen(false)} maxWidth="xs" fullWidth>
         <DialogTitle>{t("shortlink.clearVisitsTitle")}</DialogTitle>
         <DialogContent>
           <Typography variant="body2">{t("shortlink.clearVisitsConfirm")}</Typography>
@@ -606,7 +615,8 @@ const ShortLinkDetailDialog = ({
             {t("shortlink.clearVisits")}
           </Button>
         </DialogActions>
-      </Dialog>
+        </Dialog>
+      )}
     </DraggableDialog>
   );
 };
