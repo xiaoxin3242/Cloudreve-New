@@ -92,6 +92,7 @@ func TryServe(c *gin.Context, dep dependency.Dep) bool {
 	if !rec.Enabled && !rec.Invalidated {
 		// Disabled on purpose by its owner or an admin: never switch it back on
 		// behind their back, even when the target still exists.
+		dep.Logger().Debug("Short link %q was disabled on purpose", slug)
 		notFound(c, dep)
 		return true
 	}
@@ -112,6 +113,7 @@ func TryServe(c *gin.Context, dep dependency.Dep) bool {
 		// switch off a perfectly valid link.
 		if ent.IsNotFound(err) {
 			if !rec.Invalidated {
+				dep.Logger().Debug("Short link %q target %d disappeared, marking it invalid", slug, rec.DirectLinkID)
 				markInvalid(dep, rec.ID)
 			}
 			notFound(c, dep)
@@ -125,6 +127,7 @@ func TryServe(c *gin.Context, dep dependency.Dep) bool {
 		// deleted on the storage side). Answering 500 forever would hide the
 		// failure: mark the link invalid so the management page offers a repair.
 		if !rec.Invalidated {
+			dep.Logger().Debug("Short link %q target %d lost its file, marking it invalid", slug, rec.DirectLinkID)
 			markInvalid(dep, rec.ID)
 		}
 		notFound(c, dep)
@@ -323,6 +326,7 @@ func hintPage(site, title, message string) string {
 	message = html.EscapeString(message)
 	return `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">` +
 		`<meta name="viewport" content="width=device-width, initial-scale=1">` +
+		`<meta name="robots" content="noindex">` +
 		`<title>` + title + ` - ` + site + `</title>` +
 		`<style>body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;` +
 		`font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:#f5f6f8;color:#1f2328}` +
