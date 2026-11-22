@@ -41,6 +41,7 @@ import { copyToClipboard } from "../../../util";
 import { buildSlugRegex, clampRemark, formatSymbols } from "../../../util/shortlink.ts";
 import TimeBadge from "../../Common/TimeBadge";
 import ShortLinkStatsPanel from "../../ShortLink/ShortLinkStatsPanel";
+import { ShortLinkUrlField } from "../../ShortLink/ShortLinkUrlField";
 import DraggableDialog from "../../Dialogs/DraggableDialog";
 
 interface ShortLinkDetailDialogProps {
@@ -253,8 +254,7 @@ const ShortLinkDetailDialog = ({ link, open, onClose, onChanged, visitRange }: S
         <Tabs
           value={tab}
           onChange={(_e, value) => setTab(value)}
-          variant="scrollable"
-          scrollButtons="auto"
+          variant="fullWidth"
           sx={{ mb: 2 }}
         >
           <Tab label={t("shortlink.tabOverview")} />
@@ -449,21 +449,24 @@ const ShortLinkDetailDialog = ({ link, open, onClose, onChanged, visitRange }: S
 
         {tab === 2 && (
           <Stack spacing={2}>
-            <Stack direction={{ xs: "column", sm: "row" }} spacing={1.5} alignItems={{ sm: "center" }}>
-              <TextField
-                size="small"
-                label={t("shortlink.slug")}
-                value={slug}
-                onChange={(e) => {
-                  setSlug(e.target.value);
-                  setEditing(true);
-                }}
-                error={editing && !slugRegex.test(slug.trim())}
-                helperText={editing && !slugRegex.test(slug.trim()) ? t("shortlink.slugInvalid") : slugHint}
-              />
+            <Stack direction={{ xs: "column", sm: "row" }} spacing={1.5} alignItems={{ sm: "flex-start" }}>
+              <Box sx={{ flex: 1, minWidth: 0 }}>
+                <ShortLinkUrlField
+                  url={link.url}
+                  slug={slug}
+                  onChange={(value) => {
+                    setSlug(value);
+                    setEditing(true);
+                  }}
+                  label={t("shortlink.editUrl")}
+                  error={editing && !slugRegex.test(slug.trim())}
+                  helperText={editing && !slugRegex.test(slug.trim()) ? t("shortlink.slugInvalid") : slugHint}
+                />
+              </Box>
               <Button
                 size="small"
                 variant="contained"
+                sx={{ height: 40 }}
                 disabled={!editing || busy || (slug.trim() !== link.slug && !slugRegex.test(slug.trim()))}
                 onClick={saveSlug}
               >
@@ -490,35 +493,35 @@ const ShortLinkDetailDialog = ({ link, open, onClose, onChanged, visitRange }: S
               </Button>
             </Stack>
 
-            <FormControlLabel
-              control={
-                <Checkbox
-                  checked={forceDownloadValue}
-                  onChange={(e) => toggleForceDownload(e.target.checked)}
-                  disabled={busy}
-                />
-              }
-              label={t("shortlink.forceDownload")}
-            />
-
-            <FormControlLabel
-              control={
-                <Switch
-                  checked={enabledValue}
-                  onChange={(e) => toggleEnabled(e.target.checked)}
-                  disabled={busy || link.invalidated}
-                />
-              }
-              label={t("shortlink.enabledLabel")}
-            />
-
-            {link.invalidated && <Alert severity="warning">{t("shortlink.invalidHint")}</Alert>}
-
-            <Stack direction="row" spacing={1}>
+            <Stack direction="row" spacing={2} flexWrap="wrap" useFlexGap alignItems="center">
+              <FormControlLabel
+                sx={{ mr: 0 }}
+                control={
+                  <Checkbox
+                    checked={forceDownloadValue}
+                    onChange={(e) => toggleForceDownload(e.target.checked)}
+                    disabled={busy}
+                  />
+                }
+                label={t("shortlink.forceDownload")}
+              />
+              <FormControlLabel
+                sx={{ mr: 0 }}
+                control={
+                  <Switch
+                    checked={enabledValue}
+                    onChange={(e) => toggleEnabled(e.target.checked)}
+                    disabled={busy || link.invalidated}
+                  />
+                }
+                label={t("shortlink.enabledLabel")}
+              />
               <Button size="small" color="warning" variant="outlined" disabled={busy} onClick={blacklist}>
                 {t("shortlink.blacklist")}
               </Button>
             </Stack>
+
+            {link.invalidated && <Alert severity="warning">{t("shortlink.invalidHint")}</Alert>}
           </Stack>
         )}
 

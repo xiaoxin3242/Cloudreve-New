@@ -69,17 +69,23 @@ const DirectLinkItem = memo(
           </Typography>
         </Box>
         {onShortLink && (
-          // A labelled button instead of a bare icon: the entry point was too
-          // easy to miss, especially on a phone.
-          <Button
-            size="small"
-            variant="text"
-            startIcon={<BranchForkLink fontSize="small" />}
-            onClick={() => onShortLink(target)}
-            sx={{ flexShrink: 0, whiteSpace: "nowrap", px: { xs: 0.5, sm: 1 } }}
-          >
-            {t("application:fileManager.shortLinkCreate")}
-          </Button>
+          <>
+            <Tooltip title={t("application:fileManager.shortLink")}>
+              <IconButton size="small" onClick={() => onShortLink(target)} sx={{ flexShrink: 0 }}>
+                <BranchForkLink fontSize="small" />
+              </IconButton>
+            </Tooltip>
+            {/* Adds an explicit label next to the icon: the icon alone was too
+                easy to miss, especially on a phone. */}
+            <Button
+              size="small"
+              variant="text"
+              onClick={() => onShortLink(target)}
+              sx={{ flexShrink: 0, whiteSpace: "nowrap", px: { xs: 0.5, sm: 1 } }}
+            >
+              {t("application:fileManager.shortLinkCreate")}
+            </Button>
+          </>
         )}
         <Tooltip title={t("application:fileManager.copy")}>
           <IconButton size="small" onClick={handleCopy} sx={{ flexShrink: 0 }}>

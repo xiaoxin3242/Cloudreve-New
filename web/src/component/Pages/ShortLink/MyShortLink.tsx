@@ -39,6 +39,7 @@ import {
   ShortLinkPolicy,
   updateFileShortLink,
 } from "../../../api/shortlink.ts";
+import { QRCodeSVG } from "qrcode.react";
 import { useAppDispatch } from "../../../redux/hooks.ts";
 import { copyToClipboard, sizeToString } from "../../../util";
 import { FileType } from "../../../api/explorer.ts";
@@ -49,6 +50,7 @@ import TablePagination from "../../Admin/Common/TablePagination";
 import { StyledTableContainerPaper } from "../../Common/StyledComponents";
 import PageContainer from "../PageContainer";
 import ShortLinkStatsPanel from "../../ShortLink/ShortLinkStatsPanel";
+import { ShortLinkUrlField } from "../../ShortLink/ShortLinkUrlField";
 import TimeBadge from "../../Common/TimeBadge";
 import { PathSelectorForm } from "../../Common/Form/PathSelectorForm.tsx";
 import CopyOutlined from "../../Icons/CopyOutlined";
@@ -359,7 +361,12 @@ const MyShortLink = () => {
             </TableHead>
             <TableBody>
               {items.map((link) => (
-                <TableRow key={link.id} hover>
+                <TableRow
+                  key={link.id}
+                  hover
+                  onClick={() => setStatsTarget(link)}
+                  sx={{ cursor: "pointer" }}
+                >
                   <TableCell>
                     <Stack direction="row" alignItems="center" spacing={0.5}>
                       <Box sx={{ minWidth: 0 }}>
@@ -367,7 +374,16 @@ const MyShortLink = () => {
                           /{link.slug}
                         </Typography>
                         {isNarrow && (
-                          <Typography variant="caption" color="text.secondary" noWrap sx={{ display: "block" }}>
+                          <Typography
+                            variant="caption"
+                            color="primary.main"
+                            noWrap
+                            sx={{ display: "block", cursor: "pointer" }}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setReplaceTarget(link);
+                            }}
+                          >
                             {link.file_name_live || link.file_name || "-"}
                             {link.remark ? ` · ${link.remark}` : ""}
                           </Typography>
@@ -381,8 +397,14 @@ const MyShortLink = () => {
                     </Stack>
                   </TableCell>
                   {!isNarrow && (
-                    <TableCell>
-                      <Typography variant="body2" noWrap sx={{ maxWidth: 260 }}>
+                    <TableCell
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setReplaceTarget(link);
+                      }}
+                      sx={{ cursor: "pointer" }}
+                    >
+                      <Typography variant="body2" color="primary.main" noWrap sx={{ maxWidth: 260 }}>
                         {link.file_name_live || link.file_name || "-"}
                       </Typography>
                       {link.remark && (
@@ -411,9 +433,11 @@ const MyShortLink = () => {
                   </TableCell>
                   <TableCell>
                     <Stack direction="row" spacing={0.75} alignItems="baseline">
-                      <Typography variant="body2">{link.visits_window ?? 0}</Typography>
+                      <Typography variant="body2">
+                        {t("shortlink.visitsUnit", { count: link.visits_window ?? 0 })}
+                      </Typography>
                       <Typography variant="caption" color="text.secondary">
-                        {t("shortlink.totalHits")} {link.hits}
+                        {t("shortlink.visitsUnit", { count: link.hits })}
                       </Typography>
                     </Stack>
                   </TableCell>
@@ -479,11 +503,11 @@ const MyShortLink = () => {
           <DialogContent>
             <Stack spacing={2} sx={{ pt: 1 }}>
               {editing?.link.invalidated && <Alert severity="warning">{t("shortlink.invalidHint")}</Alert>}
-              <TextField
-                size="small"
+              <ShortLinkUrlField
+                url={editing?.link.url ?? ""}
+                slug={editing?.slug ?? ""}
+                onChange={(value) => editing && setEditing({ ...editing, slug: value })}
                 label={t("shortlink.slug")}
-                value={editing?.slug ?? ""}
-                onChange={(e) => editing && setEditing({ ...editing, slug: e.target.value })}
                 disabled={policy?.allow_custom === false}
                 error={slugEditable && !slugValid}
                 helperText={
@@ -606,6 +630,19 @@ const MyShortLink = () => {
                     </Stack>
                   </ButtonBase>
                 </Paper>
+                <Box sx={{ display: "flex", justifyContent: "center", py: 1 }}>
+                  <Box
+                    sx={{
+                      p: 1,
+                      bgcolor: "background.paper",
+                      border: "1px solid",
+                      borderColor: "divider",
+                      borderRadius: 1,
+                    }}
+                  >
+                    <QRCodeSVG value={statsTarget.url} size={120} />
+                  </Box>
+                </Box>
                 <ShortLinkStatsPanel linkId={statsTarget.id} ns="application" initialRange={visitRange} />
               </Stack>
             )}
