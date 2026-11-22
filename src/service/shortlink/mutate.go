@@ -278,6 +278,9 @@ func Delete(ctx context.Context, dep dependency.Dep, ids []int) (int64, error) {
 
 		deleteQuery := rebind(drv.Dialect(), `DELETE FROM short_links WHERE id IN (`+placeholders(len(chunk))+`)`)
 		if err := drv.Exec(ctx, deleteQuery, args, &res); err != nil {
+			// Earlier chunks may already be gone: drop the cached lookups so a
+			// partially applied delete is not served from memory for one TTL.
+			InvalidateSlugCache()
 			return affected, fmt.Errorf("failed to delete short links: %w", err)
 		}
 		if n, err := res.RowsAffected(); err == nil {
