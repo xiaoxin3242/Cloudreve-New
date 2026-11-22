@@ -22,7 +22,17 @@ const RANGE_LABEL: Record<StatsRange, string> = {
   "31d": "shortlink.range31d",
 };
 
-const PALETTE = ["#1f6feb", "#2da44e", "#d29922", "#8250df", "#cf222e", "#0969da", "#6e7781"];
+const PALETTE = [
+  "#1f6feb",
+  "#2da44e",
+  "#d29922",
+  "#8250df",
+  "#cf222e",
+  "#0969da",
+  "#6e7781",
+  "#bf3989",
+  "#1b7c83",
+];
 
 export interface ShortLinkStatsPanelProps {
   linkId: number;
@@ -52,9 +62,8 @@ const ShortLinkStatsPanel = ({ linkId, admin, ns = "dashboard", initialRange }: 
     const seq = ++requestRef.current;
     setLoading(true);
     setError("");
-    // Drop the previous window immediately: showing last window's numbers next
-    // to the new selector would be read as if they belonged to it.
-    setData(null);
+    // The previous numbers stay on screen (dimmed) until the new window lands:
+    // clearing them collapses the dialog for a moment on every switch.
     const request = admin ? getShortLinkLinkStats : getFileShortLinkStats;
     dispatch(request(linkId, range))
       .then((res) => {
@@ -83,6 +92,9 @@ const ShortLinkStatsPanel = ({ linkId, admin, ns = "dashboard", initialRange }: 
   const browsers = useMemo(() => (data ? slices(data.browsers ?? [], "browser") : []), [data, labelFor]);
 
   const retentionWarning = data ? RANGE_DAYS[range] > data.retention_days : false;
+  // True while the shown numbers still belong to the window that was selected
+  // before: they are dimmed so they are not read as the new window's result.
+  const stale = !!data && data.range !== range;
 
   return (
     <Stack spacing={2}>
@@ -114,7 +126,11 @@ const ShortLinkStatsPanel = ({ linkId, admin, ns = "dashboard", initialRange }: 
       {data && !data.collect_visits && <Alert severity="warning">{t("shortlink.statsUnavailable")}</Alert>}
 
       {data && (
-        <>
+        <Stack
+          spacing={2}
+          aria-busy={stale || loading}
+          sx={{ opacity: stale ? 0.55 : 1, transition: "opacity 120ms linear" }}
+        >
           <Box
             sx={{
               display: "grid",
@@ -126,7 +142,7 @@ const ShortLinkStatsPanel = ({ linkId, admin, ns = "dashboard", initialRange }: 
               <Typography variant="caption" color="text.secondary">
                 {t("shortlink.visitsWindow", { range: t(RANGE_LABEL[range]) })}
               </Typography>
-              <Typography variant="h6">{loading ? "…" : data.visits}</Typography>
+              <Typography variant="h6">{data.visits}</Typography>
             </Paper>
             <Paper variant="outlined" sx={{ p: 2 }}>
               <Typography variant="caption" color="text.secondary">
@@ -198,7 +214,7 @@ const ShortLinkStatsPanel = ({ linkId, admin, ns = "dashboard", initialRange }: 
               </Paper>
             ))}
           </Stack>
-        </>
+        </Stack>
       )}
     </Stack>
   );

@@ -11,6 +11,7 @@ import {
   FormControlLabel,
   IconButton,
   InputLabel,
+  LinearProgress,
   MenuItem,
   Select,
   Stack,
@@ -119,7 +120,12 @@ const MyShortLink = () => {
       .then(() => {
         setItems((prev) => prev.map((item) => (item.id === link.id ? { ...item, enabled: !link.enabled } : item)));
       })
-      .catch((e) => setError(e instanceof Error ? e.message : t("shortlink.actionFailed")))
+      .catch((e) => {
+        setError(e instanceof Error ? e.message : t("shortlink.actionFailed"));
+        // The switch already shows the new state; reload the row so a rejected
+        // change does not stay visible as if it had succeeded.
+        load();
+      })
       .finally(() => setBusy(false));
   };
 
@@ -235,6 +241,8 @@ const MyShortLink = () => {
           </Alert>
         )}
 
+        {loading && <LinearProgress sx={{ mb: 1 }} />}
+
         <TableContainer component={StyledTableContainerPaper} sx={{ mt: 2 }}>
           <Table size="small" stickyHeader sx={{ width: "100%", minWidth: isNarrow ? 400 : 900 }}>
             <TableHead>
@@ -256,7 +264,10 @@ const MyShortLink = () => {
                 <TableRow
                   key={link.id}
                   hover
-                  onClick={() => setStatsTarget(link)}
+                  onClick={() => {
+                    setStatsTarget(link);
+                    setStatsTab(0);
+                  }}
                   sx={{ cursor: "pointer" }}
                 >
                   <TableCell>
@@ -337,14 +348,18 @@ const MyShortLink = () => {
                     </Stack>
                   </TableCell>
                   <TableCell>
-                    <Stack direction="row" spacing={0.75} alignItems="baseline">
-                      <Typography variant="body2">
-                        {t("shortlink.visitsUnit", { count: link.visits_window ?? 0 })}
-                      </Typography>
-                      <Typography variant="caption" color="text.secondary">
-                        {t("shortlink.totalVisitsShort", { count: link.hits })}
-                      </Typography>
-                    </Stack>
+                    {isNarrow ? (
+                      <Typography variant="body2">{t("shortlink.visitsUnit", { count: link.hits })}</Typography>
+                    ) : (
+                      <Stack direction="row" spacing={0.75} alignItems="baseline">
+                        <Typography variant="body2">
+                          {t("shortlink.visitsUnit", { count: link.visits_window ?? 0 })}
+                        </Typography>
+                        <Typography variant="caption" color="text.secondary">
+                          {t("shortlink.totalVisitsShort", { count: link.hits })}
+                        </Typography>
+                      </Stack>
+                    )}
                   </TableCell>
                   {!isNarrow && (
                     <TableCell>

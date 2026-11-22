@@ -4,6 +4,12 @@ export interface ShortLinkUrlFieldProps {
   /** Full URL of the link; the immutable prefix is derived from it. */
   url: string;
   slug: string;
+  /**
+   * Slug that is currently stored on the server. The visible prefix is derived
+   * from it, so clearing or retyping the field never turns the old slug into
+   * part of the prefix.
+   */
+  originalSlug?: string;
   onChange: (slug: string) => void;
   label: string;
   disabled?: boolean;
@@ -14,8 +20,8 @@ export interface ShortLinkUrlFieldProps {
 // The site (or dedicated short domain) and the route prefix never change for an
 // existing link, so they are shown as a fixed adornment instead of asking the
 // user to type the whole URL again.
-const prefixOf = (url: string, slug: string) =>
-  slug && url.endsWith(`/${slug}`) ? url.slice(0, url.length - slug.length) : url;
+const prefixOf = (url: string, anchorSlug: string) =>
+  anchorSlug && url.endsWith(`/${anchorSlug}`) ? url.slice(0, url.length - anchorSlug.length) : url;
 
 /**
  * Edits the custom part of a short link while showing the fixed prefix in
@@ -24,13 +30,14 @@ const prefixOf = (url: string, slug: string) =>
 export const ShortLinkUrlField = ({
   url,
   slug,
+  originalSlug,
   onChange,
   label,
   disabled,
   error,
   helperText,
 }: ShortLinkUrlFieldProps) => {
-  const prefix = prefixOf(url, slug);
+  const prefix = prefixOf(url, originalSlug || slug);
   return (
     <TextField
       size="small"

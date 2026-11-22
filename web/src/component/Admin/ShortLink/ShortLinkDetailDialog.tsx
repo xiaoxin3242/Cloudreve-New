@@ -9,6 +9,7 @@ import {
   DialogContent,
   DialogTitle,
   FormControlLabel,
+  LinearProgress,
   Paper,
   Stack,
   Switch,
@@ -25,7 +26,7 @@ import {
   useMediaQuery,
 } from "@mui/material";
 import { QRCodeSVG } from "qrcode.react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   batchShortLinks,
@@ -101,6 +102,9 @@ const ShortLinkDetailDialog = ({
   const [visitUntil, setVisitUntil] = useState("");
   const [visitLoading, setVisitLoading] = useState(false);
   const [clearOpen, setClearOpen] = useState(false);
+  // Changing the dates quickly fires overlapping requests; only the newest one
+  // may replace the rows, otherwise an older answer wins.
+  const visitSeq = useRef(0);
 
   useEffect(() => {
     setSlug(link.slug);
@@ -148,6 +152,7 @@ const ShortLinkDetailDialog = ({
   const loadVisits = useCallback(() => {
     if (!link.id) return;
 
+    const seq = ++visitSeq.current;
     setVisitLoading(true);
     dispatch(
       (isAdmin ? listShortLinkVisits : listFileShortLinkVisits)(link.id, {
@@ -158,11 +163,17 @@ const ShortLinkDetailDialog = ({
       }),
     )
       .then((res) => {
+        if (seq !== visitSeq.current) return;
         setVisits(res?.items ?? []);
         setVisitTotal(res?.total ?? 0);
       })
-      .catch((e) => setError(e instanceof Error ? e.message : t("shortlink.loadFailed")))
-      .finally(() => setVisitLoading(false));
+      .catch((e) => {
+        if (seq !== visitSeq.current) return;
+        setError(e instanceof Error ? e.message : t("shortlink.loadFailed"));
+      })
+      .finally(() => {
+        if (seq === visitSeq.current) setVisitLoading(false);
+      });
   }, [dispatch, link.id, visitPage, visitPageSize, visitSince, visitUntil, t]);
 
   useEffect(() => {
@@ -448,8 +459,9 @@ const ShortLinkDetailDialog = ({
               )}
             </Stack>
 
-            <TableContainer>
-              <Table size="small" sx={{ minWidth: 560 }}>
+            {visitLoading && <LinearProgress sx={{ mb: 1 }} />}
+            <TableContainer sx={{ maxHeight: 360 }}>
+              <Table size="small" stickyHeader sx={{ minWidth: 560 }}>
                 <TableHead>
                 <TableRow>
                   <TableCell>{t("shortlink.visitTime")}</TableCell>
@@ -527,6 +539,7 @@ const ShortLinkDetailDialog = ({
                 <ShortLinkUrlField
                   url={link.url}
                   slug={slug}
+                  originalSlug={link.slug}
                   onChange={(value) => {
                     setSlug(value);
                     setEditing(true);
@@ -631,11 +644,11 @@ const ShortLinkDetailDialog = ({
         {tab === 3 && (
           <Box>
             <ShortLinkStatsPanel
-            linkId={link.id}
-            admin={isAdmin}
-            ns={isAdmin ? "dashboard" : "application"}
-            initialRange={visitRange || "7d"}
-          />
+              linkId={link.id}
+              admin={isAdmin}
+              ns={isAdmin ? "dashboard" : "application"}
+              initialRange={visitRange || "7d"}
+            />
           </Box>
         )}
       </DialogContent>

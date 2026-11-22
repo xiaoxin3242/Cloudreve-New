@@ -12,6 +12,7 @@ import {
   FormControl,
   IconButton,
   InputLabel,
+  LinearProgress,
   MenuItem,
   Paper,
   Select,
@@ -132,6 +133,9 @@ const ShortLinkList = () => {
         setItems(list);
         setTotal(count);
         setCollectVisits(resp?.collect_visits ?? true);
+        // Keep the open dialog in sync: it was opened from a row that may have
+        // just been renamed, re-targeted or toggled.
+        setDetail((prev) => (prev ? (list.find((item) => item.id === prev.id) ?? prev) : prev));
         setSelected((prev) => prev.filter((id) => list.some((item) => item.id === id)));
         if (list.length === 0 && count > 0 && page > 1) {
           setPage(1);
@@ -220,7 +224,12 @@ const ShortLinkList = () => {
         // A row can drop out of a status-filtered list, so refresh both halves.
         refresh();
       })
-      .catch((e) => setError(e instanceof Error ? e.message : t("shortlink.actionFailed")))
+      .catch((e) => {
+        setError(e instanceof Error ? e.message : t("shortlink.actionFailed"));
+        // The switch already shows the new state; reload so a rejected change
+        // does not stay visible as if it had succeeded.
+        load();
+      })
       .finally(() => setBusy(false));
   };
 
@@ -524,6 +533,8 @@ const ShortLinkList = () => {
           </Alert>
         )}
 
+        {loading && <LinearProgress sx={{ mb: 1 }} />}
+
         <TableContainer component={StyledTableContainerPaper} sx={{ mt: 2 }}>
           <Table size="small" stickyHeader sx={{ width: "100%", minWidth: isNarrow ? 520 : 900 }}>
             <TableHead>
@@ -647,7 +658,10 @@ const ShortLinkList = () => {
                   <TableCell>
                     <Typography variant="body2">
                       {t("shortlink.visitsUnit", {
-                        count: applied.visitRange ? (link.visits_window ?? 0) : link.hits,
+                        // The narrow layout shows the lifetime counter under the
+                        // "total visits" header; the window value would disagree
+                        // with the header.
+                        count: applied.visitRange && !isNarrow ? (link.visits_window ?? 0) : link.hits,
                       })}
                     </Typography>
                   </TableCell>
@@ -722,13 +736,9 @@ const ShortLinkList = () => {
             visitRange={applied.visitRange}
             onClose={() => setDetail(null)}
             onChanged={() => {
+              // load() refreshes the table and mirrors the refreshed row back
+              // into the open dialog; a second list request here would race it.
               refresh();
-              dispatch(listShortLinks({ ...buildParams(), page, page_size: pageSize }))
-                .then((resp) => {
-                  const next = resp?.items?.find((item) => item.id === detail.id);
-                  if (next) setDetail(next);
-                })
-                .catch(() => undefined);
             }}
           />
         )}
