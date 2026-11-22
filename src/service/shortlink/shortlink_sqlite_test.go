@@ -1064,3 +1064,42 @@ func TestEnsureSchemaIsIdempotent(t *testing.T) {
 		t.Fatal("schema must be marked ready")
 	}
 }
+
+func TestPurgeVisitsRemovesBacklogInRounds(t *testing.T) {
+	ctx := context.Background()
+	dep := newShortLinkTestDep(t)
+	InvalidateSettings()
+	InvalidateSlugCache()
+	defer InvalidateSettings()
+	defer InvalidateSlugCache()
+
+	if err := EnsureSchema(ctx, dep, dep.Logger()); err != nil {
+		t.Fatalf("ensure schema: %v", err)
+	}
+
+	// More expired rows than one purge round holds: the loop must continue until
+	// the backlog is gone instead of stopping after the first batch.
+	old := time.Now().AddDate(0, 0, -40)
+	expired := make([]hit, 0, purgeBatch+300)
+	for i := 0; i < purgeBatch+300; i++ {
+		expired = append(expired, hit{ID: 1, Slug: "aaaaaaaa", At: old})
+	}
+	insertVisits(dep, expired)
+	insertVisits(dep, []hit{{ID: 1, Slug: "aaaaaaaa", At: time.Now()}})
+
+	removed, err := PurgeVisits(ctx, dep)
+	if err != nil {
+		t.Fatalf("purge visits: %v", err)
+	}
+	if removed < int64(purgeBatch+300) {
+		t.Fatalf("expected every expired row to be removed, got %d", removed)
+	}
+
+	res, err := ListVisits(ctx, dep, VisitFilter{LinkID: 1, Page: 1, PageSize: 10})
+	if err != nil {
+		t.Fatalf("list visits: %v", err)
+	}
+	if res.Total != 1 {
+		t.Fatalf("only the fresh visit must survive, got %d", res.Total)
+	}
+}

@@ -95,7 +95,12 @@ func insertVisits(dep dependency.Dep, batch []hit) {
 	}
 }
 
-// PurgeVisits deletes rows older than the retention window.
+// purgeBatch bounds one purge round. Lowering the retention window on a busy
+// site used to run one DELETE over every expired row, which can hold the table
+// (and the writers feeding it) for a long time.
+const purgeBatch = 2000
+
+// PurgeVisits deletes rows older than the retention window in batches.
 func PurgeVisits(ctx context.Context, dep dependency.Dep) (int64, error) {
 	drv := dep.DBClient().Driver()
 	if drv == nil {
@@ -107,13 +112,54 @@ func PurgeVisits(ctx context.Context, dep dependency.Dep) (int64, error) {
 	settings := LoadSettings(ctx, dep)
 	cutoff := time.Now().Add(-time.Duration(settings.RetentionDays) * 24 * time.Hour)
 
-	var res sql.Result
-	query := rebind(drv.Dialect(), `DELETE FROM short_link_visits WHERE created_at < ?`)
-	if err := drv.Exec(ctx, query, []any{cutoff}, &res); err != nil {
-		return 0, fmt.Errorf("failed to purge short link visits: %w", err)
+	var total int64
+	// Each round removes at most purgeBatch rows; a huge backlog is finished by
+	// the next hourly run instead of one very long statement.
+	for round := 0; round < 500; round++ {
+		var rows entsql.Rows
+		query := rebind(drv.Dialect(), `SELECT id FROM short_link_visits WHERE created_at < ? ORDER BY id ASC LIMIT ?`)
+		if err := drv.Query(ctx, query, []any{cutoff, purgeBatch}, &rows); err != nil {
+			return total, fmt.Errorf("failed to list expired visits: %w", err)
+		}
+		ids := make([]int, 0, 256)
+		for rows.Next() {
+			var id int
+			if err := rows.Scan(&id); err != nil {
+				rows.Close()
+				return total, fmt.Errorf("failed to scan expired visit: %w", err)
+			}
+			ids = append(ids, id)
+		}
+		if err := rows.Err(); err != nil {
+			rows.Close()
+			return total, fmt.Errorf("failed to read expired visits: %w", err)
+		}
+		rows.Close()
+		if len(ids) == 0 {
+			return total, nil
+		}
+
+		for start := 0; start < len(ids); start += maxDeleteChunk {
+			end := start + maxDeleteChunk
+			if end > len(ids) {
+				end = len(ids)
+			}
+			chunk := ids[start:end]
+			args := make([]any, 0, len(chunk))
+			for _, id := range chunk {
+				args = append(args, id)
+			}
+			var res sql.Result
+			del := rebind(drv.Dialect(), `DELETE FROM short_link_visits WHERE id IN (`+placeholders(len(chunk))+`)`)
+			if err := drv.Exec(ctx, del, args, &res); err != nil {
+				return total, fmt.Errorf("failed to purge short link visits: %w", err)
+			}
+			if n, err := res.RowsAffected(); err == nil {
+				total += n
+			}
+		}
 	}
-	affected, _ := res.RowsAffected()
-	return affected, nil
+	return total, nil
 }
 
 // ListVisits returns the visits of one short link.
