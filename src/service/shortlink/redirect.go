@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"html"
 	"net"
 	"net/url"
 	"strings"
@@ -67,7 +68,7 @@ func TryServe(c *gin.Context, dep dependency.Dep) bool {
 	}
 
 	if !settings.Enabled {
-		notFound(c)
+		notFound(c, dep)
 		return true
 	}
 	if settings.IPRateLimit > 0 && !allowIP(clientIP(c), settings.IPRateLimit) {
@@ -81,15 +82,15 @@ func TryServe(c *gin.Context, dep dependency.Dep) bool {
 	if err != nil {
 		// A database outage must not look like a missing link: the operator has to
 		// see the failure in the logs instead of every short link silently 404ing.
-		serverError(c)
+		serverError(c, dep)
 		return true
 	}
 	if rec == nil {
-		notFound(c)
+		notFound(c, dep)
 		return true
 	}
 	if !rec.Enabled || rec.Invalidated {
-		notFound(c)
+		notFound(c, dep)
 		return true
 	}
 
@@ -109,16 +110,16 @@ func TryServe(c *gin.Context, dep dependency.Dep) bool {
 		// switch off a perfectly valid link.
 		if ent.IsNotFound(err) {
 			markInvalid(dep, rec.ID)
-			notFound(c)
+			notFound(c, dep)
 		} else {
-			serverError(c)
+			serverError(c, dep)
 		}
 		return true
 	}
 	if dl.Edges.File == nil || dl.Edges.File.Edges.Owner == nil {
 		// The eager loading above should always fill this in; treat a missing
 		// edge as a server-side inconsistency rather than disabling the link.
-		serverError(c)
+		serverError(c, dep)
 		return true
 	}
 
@@ -170,7 +171,7 @@ func TryServe(c *gin.Context, dep dependency.Dep) bool {
 		fs.WithIsDownload(rec.ForceDownload),
 	)
 	if err != nil {
-		notFound(c)
+		notFound(c, dep)
 		return true
 	}
 
@@ -249,16 +250,63 @@ func markInvalid(dep dependency.Dep, id int) {
 	InvalidateSlugCache()
 }
 
-func notFound(c *gin.Context) {
+// notFound answers with a small self-contained page. A bare "short link not
+// found" line gave the visitor of a disabled link no way back to the site.
+func notFound(c *gin.Context, dep dependency.Dep) {
+	writeHintPage(c, 404, dep,
+		"链接不可用 / Link unavailable",
+		"这个短链接不存在或已被停用。 / This short link does not exist or has been disabled.")
+}
+
+func serverError(c *gin.Context, dep dependency.Dep) {
+	writeHintPage(c, 500, dep,
+		"短链接暂时不可用 / Short link unavailable",
+		"服务器暂时无法解析这个链接，请稍后重试。 / The server cannot resolve this link right now, please retry later.")
+}
+
+func writeHintPage(c *gin.Context, status int, dep dependency.Dep, title, message string) {
 	c.Header("Cache-Control", "no-store")
-	c.String(404, "short link not found")
+	c.Data(status, "text/html; charset=utf-8", []byte(hintPage(siteName(c, dep), title, message)))
 	c.Abort()
 }
 
-func serverError(c *gin.Context) {
-	c.Header("Cache-Control", "no-store")
-	c.String(500, "short link temporarily unavailable")
-	c.Abort()
+// hintPage is deliberately inline: it has to render even when the embedded
+// frontend assets are missing or were built for another version.
+func hintPage(site, title, message string) string {
+	title = html.EscapeString(title)
+	site = html.EscapeString(site)
+	message = html.EscapeString(message)
+	return `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">` +
+		`<meta name="viewport" content="width=device-width, initial-scale=1">` +
+		`<title>` + title + ` - ` + site + `</title>` +
+		`<style>body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;` +
+		`font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:#f5f6f8;color:#1f2328}` +
+		`main{max-width:420px;margin:24px;padding:32px 28px;background:#fff;border:1px solid #d0d7de;` +
+		`border-radius:12px;text-align:center}h1{font-size:20px;margin:0 0 12px}p{font-size:14px;` +
+		`line-height:1.7;color:#57606a;margin:0 0 24px}a{display:inline-block;padding:10px 20px;` +
+		`border-radius:8px;background:#1f6feb;color:#fff;text-decoration:none;font-size:14px}` +
+		`a:hover{background:#1a5fd0}@media (prefers-color-scheme:dark){body{background:#16181d;` +
+		`color:#e6edf3}main{background:#21262d;border-color:#30363d}p{color:#8b949e}}</style></head>` +
+		`<body><main><h1>` + title + `</h1><p>` + message + `</p><a href="/">` + site +
+		`</a></main></body></html>`
+}
+
+func siteName(c *gin.Context, dep dependency.Dep) string {
+	if dep == nil {
+		return "Cloudreve"
+	}
+	provider := dep.SettingProvider()
+	if provider == nil {
+		return "Cloudreve"
+	}
+	basic := provider.SiteBasic(c)
+	if basic == nil {
+		return "Cloudreve"
+	}
+	if name := strings.TrimSpace(basic.Name); name != "" {
+		return name
+	}
+	return "Cloudreve"
 }
 
 func recordHit(dep dependency.Dep, h hit) {

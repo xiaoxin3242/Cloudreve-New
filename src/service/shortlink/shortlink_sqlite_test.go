@@ -1243,6 +1243,19 @@ func TestLookupRecordIsCaseInsensitive(t *testing.T) {
 	}
 }
 
+func TestHintPageEscapesSiteName(t *testing.T) {
+	page := hintPage(`<script>alert(1)</script>`, "title", "message")
+	if strings.Contains(page, "<script>") {
+		t.Fatal("the site name must be escaped before it is embedded in the page")
+	}
+	if !strings.Contains(page, "&lt;script&gt;") {
+		t.Fatal("the escaped site name must still be rendered")
+	}
+	if !strings.Contains(page, `href="/"`) {
+		t.Fatal("the error page must link back to the site")
+	}
+}
+
 func TestMaskIPIPv6(t *testing.T) {
 	cases := map[string]string{
 		"2001:db8:1234:5678::1": "2001:db8:1234::*",
