@@ -63,6 +63,7 @@ export interface SiteConfig {
   shop_nav_enabled?: boolean;
   realname_enabled?: boolean;
   realname_entry_visible?: boolean;
+  shortlink_enabled?: boolean;
   point_enabled?: boolean;
   point_price?: number;
   share_point_gain_rate?: number;

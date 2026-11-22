@@ -4,6 +4,7 @@ import AggregatedErrorDetail from "../../Dialogs/AggregatedErrorDetail.tsx";
 import LockConflictDetails from "./LockConflictDetails.tsx";
 import Rename from "./Rename.tsx";
 import PathSelection from "./PathSelection.tsx";
+import ShortLinkTargetPicker from "./ShortLinkTargetPicker.tsx";
 import Tags from "./Tags.tsx";
 import ChangeIcon from "./ChangeIcon.tsx";
 import ShareDialog from "./Share/ShareDialog.tsx";
@@ -63,6 +64,7 @@ const Dialogs = () => {
       <LockConflictDetails />
       <Rename />
       <PathSelection />
+      <ShortLinkTargetPicker />
       <Tags />
       <ChangeIcon />
       <ShareDialog />

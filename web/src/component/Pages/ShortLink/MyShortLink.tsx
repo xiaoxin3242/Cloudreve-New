@@ -36,7 +36,7 @@ import {
   ShortLink,
   updateFileShortLink,
 } from "../../../api/shortlink.ts";
-import { useAppDispatch } from "../../../redux/hooks.ts";
+import { useAppDispatch, useAppSelector } from "../../../redux/hooks.ts";
 import { copyToClipboard } from "../../../util";
 import { selectPath } from "../../../redux/thunks/dialog.ts";
 import TablePagination from "../../Admin/Common/TablePagination";
@@ -55,6 +55,7 @@ const MyShortLink = () => {
   const { t } = useTranslation("application");
   const theme = useTheme();
   const isNarrow = useMediaQuery(theme.breakpoints.down("md"));
+  const shortlinkEnabled = useAppSelector((state) => state.siteConfig.basic.config.shortlink_enabled);
 
   const [items, setItems] = useState<ShortLink[]>([]);
   const [total, setTotal] = useState(0);
@@ -157,6 +158,12 @@ const MyShortLink = () => {
           {t("shortlink.description")}
         </Typography>
 
+        {/* Direct URL visits still land here; the module switch hides the page
+        content instead of leaving a working-looking but failing page. */}
+        {shortlinkEnabled === false ? (
+          <Alert severity="warning">{t("shortlink.moduleDisabled")}</Alert>
+        ) : (
+          <>
         {error && (
           <Alert severity="error" sx={{ mb: 2 }} onClose={() => setError("")}>
             {error}
@@ -459,6 +466,8 @@ const MyShortLink = () => {
             </Button>
           </DialogActions>
         </Dialog>
+          </>
+        )}
       </Container>
     </PageContainer>
   );

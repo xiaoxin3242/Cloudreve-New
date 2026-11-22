@@ -550,6 +550,7 @@
   "shortlink": {
     "title": "My short links",
     "description": "Manage the short links you created for file direct links: rename them, switch them on or off, delete them, or point one at another file.",
+    "moduleDisabled": "The short link module has been turned off by the administrator. Contact the site administrator if you need it.",
     "searchPlaceholder": "Search keyword, file name or note",
     "status": "Status",
     "statusAll": "All",
@@ -1054,6 +1055,7 @@
     "rootFolderIn": "Select <0></0>",
     "shortlinkTarget": "Select the file the short link points to",
     "shortlinkTargetIn": "Short link points to <0></0>",
+    "shortlinkTargetHint": "Click a file to select it, double-click folders to browse, then confirm.",
     "createWebDavAccount": "Create WebDAV account",
     "editWebDavAccount": "Edit {{name}}",
     "seeding": "Seeding",

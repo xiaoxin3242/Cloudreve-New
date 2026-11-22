@@ -38,6 +38,9 @@ const DirectLinks = () => {
 
   const open = useAppSelector((state) => state.globalState.directLinkDialogOpen);
   const targets = useAppSelector((state) => state.globalState.directLinkRes);
+  // The module switch lives in the site config: when it is off the "create
+  // short link" action disappears instead of failing on submit.
+  const shortlinkEnabled = useAppSelector((state) => state.siteConfig.basic.config.shortlink_enabled);
 
   const relativePathPlaceholder = t("application:modals.relativePathPlaceholder");
 
@@ -146,8 +149,11 @@ const DirectLinks = () => {
               getDisplayLink={getDisplayLink}
               getDisplayName={getDisplayName}
               relativePathPlaceholder={relativePathPlaceholder}
-              onShortLink={(target) =>
-                setShortLinkTarget({ uri: target.file_url, name: getDisplayName(target.file_url) })
+              onShortLink={
+                shortlinkEnabled
+                  ? (target) =>
+                      setShortLinkTarget({ uri: target.file_url, name: getDisplayName(target.file_url) })
+                  : undefined
               }
             />
           ) : (

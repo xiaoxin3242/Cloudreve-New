@@ -807,6 +807,12 @@ export const globalStateSlice = createSlice({
     },
     closePathSelectionDialog: (state) => {
       state.pathSelectDialogOpen = false;
+      // File selection is scoped to the short link target picker: never let a
+      // later copy/move picker inherit the flag.
+      state.pathSelectAllowFile = false;
+    },
+    setPathSelectionAllowFile: (state, action: PayloadAction<boolean>) => {
+      state.pathSelectAllowFile = action.payload;
     },
     setTagsDialog: (state, action: PayloadAction<{ open: boolean; file?: FileResponse[] }>) => {
       state.tagsDialogOpen = action.payload.open;
@@ -1016,6 +1022,7 @@ export const {
   closeTagsDialog,
   setPathSelectionDialog,
   closePathSelectionDialog,
+  setPathSelectionAllowFile,
   setDragging,
   setPinFileDialog,
   closePinFileDialog,

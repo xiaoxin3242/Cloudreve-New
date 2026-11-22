@@ -78,6 +78,10 @@ type SiteConfig struct {
 	RealnameEnabled      bool `json:"realname_enabled,omitempty"`
 	RealnameEntryVisible bool `json:"realname_entry_visible,omitempty"`
 
+	// Short link module entry, used by the sidebar navigation and the direct
+	// link dialog; when off, every user-facing short link entry is hidden.
+	ShortlinkEnabled bool `json:"shortlink_enabled,omitempty"`
+
 	// Value added service settings, matching Pro's /site/config/vas payload.
 	PointEnabled       bool                    `json:"point_enabled,omitempty"`
 	PointPrice         int64                   `json:"point_price,omitempty"`
@@ -169,6 +173,7 @@ func (s *GetSettingService) GetSiteConfig(c *gin.Context) (*SiteConfig, error) {
 			ShopNavEnabled:       settings.VAS(c).ShopNavEnabled,
 			RealnameEnabled:      realnameEnabled(c),
 			RealnameEntryVisible: realnameEntryVisible(c),
+			ShortlinkEnabled:     shortlinkEnabled(c),
 		}, nil
 	case "emojis":
 		emojis := settings.EmojiPresets(c)
@@ -275,6 +280,7 @@ func (s *GetSettingService) GetSiteConfig(c *gin.Context) (*SiteConfig, error) {
 		ShopNavEnabled:       settings.VAS(c).ShopNavEnabled,
 		RealnameEnabled:      realnameEnabled(c),
 		RealnameEntryVisible: realnameEntryVisible(c),
+		ShortlinkEnabled:     shortlinkEnabled(c),
 		CustomNavItems:       customNavItems,
 		CustomHTML:           customHTML,
 	}, nil
@@ -282,6 +288,16 @@ func (s *GetSettingService) GetSiteConfig(c *gin.Context) (*SiteConfig, error) {
 
 func realnameEnabled(c *gin.Context) bool {
 	value, err := dependency.FromContext(c).SettingClient().Get(c, "realname_enabled")
+	if err != nil {
+		return false
+	}
+	return value == "1" || strings.EqualFold(value, "true")
+}
+
+// shortlinkEnabled mirrors the admin switch of the short link module. A read
+// failure must not reveal the entry: hide it and let the module pages decide.
+func shortlinkEnabled(c *gin.Context) bool {
+	value, err := dependency.FromContext(c).SettingClient().Get(c, "shortlink_enabled")
 	if err != nil {
 		return false
 	}

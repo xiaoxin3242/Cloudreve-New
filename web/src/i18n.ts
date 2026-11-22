@@ -34,8 +34,8 @@ i18n
             backendOptions: [
               {
                 expirationTime: 7 * 24 * 60 * 60 * 1000, // 7 days
-                prefix: "i18next_res_v4191_20261114_",
-                defaultVersion: "4.19.1-20261114",
+                prefix: "i18next_res_v4191_20261122_",
+                defaultVersion: "4.19.1-20261122",
               },
               {
                 loadPath: "/locales/{{lng}}/{{ns}}.json",

@@ -168,6 +168,14 @@ const PathSelection = () => {
     return !selectedPath;
   }, [selectedPath, variantProps]);
 
+  // Short links use the dedicated ShortLinkTargetPicker, which allows picking
+  // a concrete file. Rendering both dialogs for the same request would stack
+  // two identical pickers over each other. The guard has to sit after every
+  // hook so the hook order stays stable across renders.
+  if (variant === "shortlinkTarget") {
+    return null;
+  }
+
   return (
     <DraggableDialog
       title={t(variantProps.title)}

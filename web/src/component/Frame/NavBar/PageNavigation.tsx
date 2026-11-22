@@ -66,12 +66,13 @@ NavigationItems = [
     icon: [ShareAndroid, ShareOutlined],
     path: "/shares",
   },
-  {
-    label: "navbar.myShortLinks",
-    icon: [BranchForkLink, BranchForkLink],
-    path: "/shortlink",
-  },
 ];
+
+const ShortLinkNavigationItem: NavigationItem = {
+  label: "navbar.myShortLinks",
+  icon: [BranchForkLink, BranchForkLink],
+  path: "/shortlink",
+};
 
 const ConnectNavigationItem: NavigationItem = {
   label: "navbar.connect",
@@ -269,6 +270,7 @@ const PageNavigation = () => {
   const shopNavEnabled = useAppSelector((state) => state.siteConfig.basic.config.shop_nav_enabled);
   const realnameEnabled = useAppSelector((state) => state.siteConfig.basic.config.realname_enabled);
   const realnameEntryVisible = useAppSelector((state) => state.siteConfig.basic.config.realname_entry_visible);
+  const shortlinkEnabled = useAppSelector((state) => state.siteConfig.basic.config.shortlink_enabled);
   const appPromotionEnabled = useAppSelector((state) => state.siteConfig.basic.config.app_promotion);
   const user = SessionManager.currentLoginOrNull();
   const isAdmin = useMemo(() => {
@@ -320,6 +322,7 @@ const PageNavigation = () => {
             {NavigationItems.map((item) => (
               <SideNavItemComponent key={item.label} item={item} />
             ))}
+            {shortlinkEnabled && <SideNavItemComponent item={ShortLinkNavigationItem} />}
             {connectEnabled && <SideNavItemComponent item={ConnectNavigationItem} />}
             <SideNavItemComponent item={TaskNavigationItem} />
             {remoteDownloadEnabled && <SideNavItemComponent item={RemoteDownloadNavigationItem} />}

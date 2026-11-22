@@ -550,6 +550,7 @@
   "shortlink": {
     "title": "我的短链接",
     "description": "管理你为文件直链生成的短链接：可以修改短链接、启用或停用、删除，也可以把短链改为指向另一个文件。",
+    "moduleDisabled": "短链接功能已被管理员关闭，如需使用请联系站点管理员。",
     "searchPlaceholder": "搜索关键词、文件名或备注",
     "status": "状态",
     "statusAll": "全部",
@@ -1054,6 +1055,7 @@
     "rootFolderIn": "选择 <0></0>",
     "shortlinkTarget": "选择短链指向的文件",
     "shortlinkTargetIn": "短链指向 <0></0>",
+    "shortlinkTargetHint": "单击选中具体文件，双击文件夹进入浏览；选中后点击“确定”完成更换",
     "createWebDavAccount": "创建 WebDAV 账号",
     "editWebDavAccount": "编辑 {{name}}",
     "seeding": "做种中",
