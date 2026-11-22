@@ -133,6 +133,8 @@ export interface GlobalStateSlice {
   pathSelectAllowedFs?: string[];
   pathSelectPromiseId?: string;
   pathSelectInitialPath?: string;
+  // When true the path picker also accepts files, not only folders.
+  pathSelectAllowFile?: boolean;
 
   // Tags dialog
   tagsDialogOpen?: boolean;
@@ -794,12 +796,14 @@ export const globalStateSlice = createSlice({
         variant: string;
         promiseId: string;
         initialPath?: string;
+        allowFile?: boolean;
       }>,
     ) => {
       state.pathSelectDialogOpen = action.payload.open;
       state.pathSelectDialogVariant = action.payload.variant;
       state.pathSelectPromiseId = action.payload.promiseId;
       state.pathSelectInitialPath = action.payload.initialPath;
+      state.pathSelectAllowFile = action.payload.allowFile;
     },
     closePathSelectionDialog: (state) => {
       state.pathSelectDialogOpen = false;

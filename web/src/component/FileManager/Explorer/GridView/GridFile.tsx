@@ -164,6 +164,9 @@ export const useFileBlockState = (props: FileBlockProps) => {
   const isSelected = useAppSelector((state) => state.fileManager[fmIndex].selected[file.path]);
   const thumbWidth = useAppSelector((state) => state.siteConfig.explorer.config.thumbnail_width);
   const thumbHeight = useAppSelector((state) => state.siteConfig.explorer.config.thumbnail_height);
+  // The short link target picker also needs to select files, so the selector
+  // frame asks for it explicitly instead of always disabling them.
+  const allowFileSelection = useAppSelector((state) => state.globalState.pathSelectAllowFile === true);
   const isLoadingIndicator = file.placeholder;
   const noThumb =
     (file.type == FileType.folder || (file.metadata && file.metadata[Metadata.thumbDisabled] != undefined)) &&
@@ -237,7 +240,8 @@ export const useFileBlockState = (props: FileBlockProps) => {
     [dragRef, isLoadingIndicator, ref],
   );
 
-  const fileDisabled = fmIndex == FileManagerIndex.selector && file.type == FileType.file;
+  const fileDisabled =
+    fmIndex == FileManagerIndex.selector && file.type == FileType.file && !allowFileSelection;
   const disabled = isLoadingIndicator || fileDisabled;
 
   return {

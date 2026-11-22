@@ -64,6 +64,10 @@ const ShortLinkDetailDialog = ({ link, open, onClose, onChanged, visitRange }: S
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
+  // Optimistic mirrors of the two toggles: flipping them must be instant, the
+  // round trip only confirms the change on the server.
+  const [forceDownloadValue, setForceDownloadValue] = useState(link.force_download);
+  const [enabledValue, setEnabledValue] = useState(link.enabled && !link.invalidated);
 
   const [visits, setVisits] = useState<ShortLinkVisit[]>([]);
   const [visitTotal, setVisitTotal] = useState(0);
@@ -77,9 +81,11 @@ const ShortLinkDetailDialog = ({ link, open, onClose, onChanged, visitRange }: S
   useEffect(() => {
     setSlug(link.slug);
     setRemark(link.remark ?? "");
+    setForceDownloadValue(link.force_download);
+    setEnabledValue(link.enabled && !link.invalidated);
     setError("");
     setNotice("");
-  }, [link.id, link.slug, link.remark]);
+  }, [link.id, link.slug, link.remark, link.force_download, link.enabled, link.invalidated]);
 
   // Switching to another link also switches its visit history: keep the paging
   // and the filters of the previous link from leaking into the new one.
@@ -169,18 +175,26 @@ const ShortLinkDetailDialog = ({ link, open, onClose, onChanged, visitRange }: S
   };
 
   const toggleForceDownload = (value: boolean) => {
+    setForceDownloadValue(value);
     setBusy(true);
     dispatch(updateShortLink(link.id, { force_download: value }))
       .then(() => onChanged())
-      .catch((e) => setError(e instanceof Error ? e.message : t("shortlink.actionFailed")))
+      .catch((e) => {
+        setForceDownloadValue(!value);
+        setError(e instanceof Error ? e.message : t("shortlink.actionFailed"));
+      })
       .finally(() => setBusy(false));
   };
 
   const toggleEnabled = (value: boolean) => {
+    setEnabledValue(value);
     setBusy(true);
     dispatch(setShortLinkEnabled(link.id, value))
       .then(() => onChanged())
-      .catch((e) => setError(e instanceof Error ? e.message : t("shortlink.actionFailed")))
+      .catch((e) => {
+        setEnabledValue(!value);
+        setError(e instanceof Error ? e.message : t("shortlink.actionFailed"));
+      })
       .finally(() => setBusy(false));
   };
 
@@ -479,7 +493,7 @@ const ShortLinkDetailDialog = ({ link, open, onClose, onChanged, visitRange }: S
             <FormControlLabel
               control={
                 <Checkbox
-                  checked={link.force_download}
+                  checked={forceDownloadValue}
                   onChange={(e) => toggleForceDownload(e.target.checked)}
                   disabled={busy}
                 />
@@ -490,7 +504,7 @@ const ShortLinkDetailDialog = ({ link, open, onClose, onChanged, visitRange }: S
             <FormControlLabel
               control={
                 <Switch
-                  checked={link.enabled && !link.invalidated}
+                  checked={enabledValue}
                   onChange={(e) => toggleEnabled(e.target.checked)}
                   disabled={busy || link.invalidated}
                 />
