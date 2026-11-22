@@ -172,7 +172,10 @@ const MyShortLink = () => {
         setEditing(null);
         load();
       })
-      .catch((e) => setError(e instanceof Error ? e.message : t("shortlink.actionFailed")))
+      .catch((e) => {
+        const message = e instanceof Error ? e.message : "";
+        setError(message.includes("already in use") ? t("shortlink.slugTaken") : message || t("shortlink.actionFailed"));
+      })
       .finally(() => setSaving(false));
   };
 

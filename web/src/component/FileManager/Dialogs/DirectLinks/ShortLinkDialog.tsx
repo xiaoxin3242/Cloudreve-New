@@ -101,13 +101,20 @@ const ShortLinkDialog = ({ open, uri, fileName, onClose }: ShortLinkDialogProps)
 
   const create = () => {
     if (!uri) return;
+    const typed = policy?.allow_custom === false ? "" : slug.trim();
+    // Catch the obvious duplicate before the request: a code already used by
+    // this file would only come back as a server error.
+    if (typed && items.some((item) => item.slug.toLowerCase() === typed.toLowerCase())) {
+      setError(t("application:modals.shortLinkSlugTaken"));
+      return;
+    }
     setCreating(true);
     setError("");
     setNotice("");
     dispatch(
       createFileShortLink({
         uri,
-        slug: policy?.allow_custom === false ? undefined : slug.trim() || undefined,
+        slug: typed || undefined,
         remark: remark.trim() || undefined,
         force_download: forceDownload,
       }),
@@ -117,10 +124,20 @@ const ShortLinkDialog = ({ open, uri, fileName, onClose }: ShortLinkDialogProps)
           setCreated(link);
           copyToClipboard(link.url);
           setNotice(t("application:modals.shortLinkCopied"));
+          // Never keep the typed value: the next click would submit the code
+          // that now belongs to the link just created.
+          setSlug("");
           load();
         }
       })
-      .catch((e) => setError(e instanceof Error ? e.message : t("application:modals.shortLinkFailed")))
+      .catch((e) => {
+        const message = e instanceof Error ? e.message : "";
+        setError(
+          message.includes("already in use")
+            ? t("application:modals.shortLinkSlugTaken")
+            : message || t("application:modals.shortLinkFailed"),
+        );
+      })
       .finally(() => setCreating(false));
   };
 

@@ -113,6 +113,7 @@
     "slugHintDynamic": "{{min}}-{{max}} characters: letters, digits and {{symbols}}",
     "slugHintPlain": "{{min}}-{{max}} characters: letters and digits only",
     "slugInvalid": "Invalid keyword: use the allowed letters, digits and symbols, and start/end with a letter or digit",
+    "slugTaken": "This keyword is already in use, please pick another one.",
     "remark": "Note",
     "remarkHint": "Up to {{max}} characters; leave empty for no note",
     "symbols": "Allowed symbols",
