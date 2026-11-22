@@ -243,7 +243,7 @@ const MyShortLink = () => {
                 {!isNarrow && <TableCell sx={{ whiteSpace: "nowrap" }}>{t("shortlink.colFile")}</TableCell>}
                 <TableCell sx={{ whiteSpace: "nowrap" }}>{t("shortlink.colStatus")}</TableCell>
                 <TableCell sx={{ whiteSpace: "nowrap" }}>
-                  {t("shortlink.visitsWindow", { range: rangeLabel })}
+                  {isNarrow ? t("shortlink.colHits") : t("shortlink.visitsWindow", { range: rangeLabel })}
                 </TableCell>
                 {!isNarrow && <TableCell sx={{ whiteSpace: "nowrap" }}>{t("shortlink.colCreated")}</TableCell>}
                 <TableCell align="right" sx={{ whiteSpace: "nowrap" }}>
