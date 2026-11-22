@@ -269,6 +269,12 @@ const ShortLinkDetailDialog = ({
   };
 
   const exportVisits = () => {
+    // Same 10000 row cap as the server export: stop before downloading a file
+    // that would only contain the first page of visits.
+    if (visitTotal > 10000) {
+      setError(t("shortlink.exportTooMany", { total: visitTotal, max: 10000 }));
+      return;
+    }
     setBusy(true);
     setError("");
     setNotice("");
@@ -339,11 +345,11 @@ const ShortLinkDetailDialog = ({
                 <Chip
                   size="small"
                   sx={{ flexShrink: 0 }}
-                  color={link.invalidated ? "error" : link.enabled ? "success" : "default"}
+                  color={link.invalidated ? "error" : enabledValue ? "success" : "default"}
                   label={
                     link.invalidated
                       ? t("shortlink.statusInvalid")
-                      : link.enabled
+                      : enabledValue
                         ? t("shortlink.statusEnabled")
                         : t("shortlink.statusDisabled")
                   }

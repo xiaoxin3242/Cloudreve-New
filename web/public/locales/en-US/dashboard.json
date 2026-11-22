@@ -144,6 +144,7 @@
     "prevPage": "Previous",
     "nextPage": "Next",
     "exportJson": "Export JSON",
+      "exportTooMany": "The current filter matches {{total}} rows, above the {{max}} rows one export can hold. Narrow the filter and retry.",
     "clearVisits": "Clear visits",
     "clearVisitsTitle": "Clear visit history",
     "clearVisitsConfirm": "Remove every visit record of this short link? This cannot be undone.",

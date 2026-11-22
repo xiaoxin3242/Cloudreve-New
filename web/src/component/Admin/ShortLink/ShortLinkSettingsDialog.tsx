@@ -169,7 +169,7 @@ const ShortLinkSettingsDialog = ({ open, onClose, onSaved }: ShortLinkSettingsDi
       loading={saving}
       disabled={!settings || loading}
       showCancel
-      cancelText={t("shortlink.cancel")}
+      cancelText={tab === 0 ? t("shortlink.cancel") : t("common:close")}
       secondaryAction={undefined}
     >
       <DialogContent>

@@ -247,6 +247,12 @@ const ShortLinkList = () => {
   };
 
   const exportList = (format: "json" | "csv") => {
+    // The server caps one export at 10000 rows: a larger filtered set used to
+    // produce a silently truncated file.
+    if (total > 10000) {
+      setError(t("shortlink.exportTooMany", { total, max: 10000 }));
+      return;
+    }
     setBusy(true);
     setError("");
     setNotice("");

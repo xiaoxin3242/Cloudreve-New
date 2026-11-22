@@ -144,6 +144,7 @@
     "prevPage": "上一页",
     "nextPage": "下一页",
     "exportJson": "导出 JSON",
+      "exportTooMany": "当前筛选共有 {{total}} 条，超过一次导出的上限 {{max}} 条，请缩小筛选范围后再导出。",
     "clearVisits": "清空记录",
     "clearVisitsTitle": "清空访问记录",
     "clearVisitsConfirm": "确定清空该短链的全部访问记录？此操作不可恢复。",
