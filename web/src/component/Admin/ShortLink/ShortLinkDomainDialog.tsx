@@ -21,7 +21,7 @@ import {
   Typography,
 } from "@mui/material";
 import { Add, Delete } from "@mui/icons-material";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type ComponentProps } from "react";
 import { useTranslation } from "react-i18next";
 import {
   deleteShortLinkDomains,
@@ -433,7 +433,7 @@ const ShortLinkDomainDialog = ({ open, onClose }: ShortLinkDomainDialogProps) =>
                 setSelectedUsers(value.map((user) => ({ id: user.id, nick: user.nick ?? "", email: user.email ?? "" })))
               }
               renderOption={(props, user) => {
-                const { key, ...rest } = props as React.ComponentProps<"li"> & { key: string };
+                const { key, ...rest } = props as ComponentProps<"li"> & { key: string };
                 return (
                   <li key={key ?? user.id} {...rest}>
                     <Stack direction="row" spacing={1} alignItems="center">

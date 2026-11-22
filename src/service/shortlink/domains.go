@@ -18,16 +18,16 @@ import (
 // is a bare origin ("https://www.123.com"); the public prefix is a global
 // setting, so a link served on this domain reads {url}/{prefix}/{slug}.
 type Domain struct {
-	ID          int        `json:"id"`
-	URL         string     `json:"url"`
-	Note        string     `json:"note,omitempty"`
-	Enabled     bool       `json:"enabled"`
-	Weight      int64      `json:"weight"`
-	FallbackURL string     `json:"fallback_url,omitempty"`
+	ID          int    `json:"id"`
+	URL         string `json:"url"`
+	Note        string `json:"note,omitempty"`
+	Enabled     bool   `json:"enabled"`
+	Weight      int64  `json:"weight"`
+	FallbackURL string `json:"fallback_url,omitempty"`
 	// AllowedUsers limits who may pick this domain when creating a link. An
 	// empty list means every user; a user who lost access keeps the redirects
 	// of their existing links working.
-	AllowedUsers []int64   `json:"allowed_users,omitempty"`
+	AllowedUsers []int64 `json:"allowed_users,omitempty"`
 	// AllowedUserDetails carries nick/email for the ids above so the admin
 	// picker can render name chips instead of bare numbers. Filled by the
 	// admin list only; a user that no longer exists shows as an id.
@@ -44,18 +44,18 @@ type DomainUserRef struct {
 }
 
 const (
-	maxDomains       = 20
-	maxDomainNote    = 64
-	maxFallbackURL   = 512
-	maxDomainURL     = 255
-	maxDomainWeight  = 1000000
-	domainsCacheTTL  = 30 * time.Second
+	maxDomains      = 20
+	maxDomainNote   = 64
+	maxFallbackURL  = 512
+	maxDomainURL    = 255
+	maxDomainWeight = 1000000
+	domainsCacheTTL = 30 * time.Second
 )
 
 var (
-	domainsMu     sync.RWMutex
-	domainsCache  []*Domain
-	domainsAt     time.Time
+	domainsMu    sync.RWMutex
+	domainsCache []*Domain
+	domainsAt    time.Time
 )
 
 // domainColumns is the projection shared by the domain queries.
