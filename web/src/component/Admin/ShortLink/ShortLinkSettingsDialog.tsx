@@ -460,8 +460,10 @@ const ShortLinkSettingsDialog = ({ open, onClose, onSaved }: ShortLinkSettingsDi
                 <TableBody>
                   {keywords.map((item) => (
                     <TableRow key={item.keyword} hover>
-                      <TableCell sx={{ fontFamily: "monospace", wordBreak: "break-all" }}>
-                        {item.keyword}
+                      <TableCell sx={{ fontFamily: "monospace" }}>
+                        <Typography variant="inherit" noWrap title={item.keyword}>
+                          {item.keyword}
+                        </Typography>
                       </TableCell>
                       <TableCell sx={{ whiteSpace: "nowrap" }}>
                         {item.type === "white" ? t("shortlink.keywordWhite") : t("shortlink.keywordBlack")}

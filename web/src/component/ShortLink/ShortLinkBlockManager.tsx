@@ -271,13 +271,19 @@ const ShortLinkBlockManager = ({ admin, reloadKey = 0 }: { admin: boolean; reloa
                     <Chip size="small" label={logicLabel(rule.logic)} variant="outlined" />
                   </TableCell>
                   <TableCell sx={{ maxWidth: 320 }}>
-                    <Stack direction="row" spacing={0.5} flexWrap="wrap" useFlexGap>
+                    {/* Single line: a long condition list must never stretch the row;
+                    the full list is available in the row's detail dialog. */}
+                    <Stack
+                      direction="row"
+                      spacing={0.5}
+                      sx={{ flexWrap: "nowrap", overflow: "hidden" }}
+                    >
                       {rule.conditions.map((c, i) => (
                         <Chip
                           key={i}
                           size="small"
                           label={`${fieldLabel(c.field)} ${matchLabel(c.match)} ${c.value}`}
-                          sx={{ maxWidth: 300 }}
+                          sx={{ maxWidth: 300, flexShrink: 0 }}
                         />
                       ))}
                     </Stack>

@@ -300,7 +300,11 @@ const ShortLinkDomainDialog = ({ open, onClose }: ShortLinkDomainDialogProps) =>
             <TableBody>
               {domains.map((domain) => (
                 <TableRow key={domain.id} hover>
-                  <TableCell sx={{ fontFamily: "monospace", wordBreak: "break-all" }}>{domain.url}</TableCell>
+                  <TableCell sx={{ fontFamily: "monospace" }}>
+                    <Typography variant="inherit" noWrap title={domain.url}>
+                      {domain.url}
+                    </Typography>
+                  </TableCell>
                   <TableCell>
                     <Typography variant="body2" noWrap title={domain.note || ""}>
                       {domain.note || "-"}
@@ -313,23 +317,29 @@ const ShortLinkDomainDialog = ({ open, onClose }: ShortLinkDomainDialogProps) =>
                     </Typography>
                   </TableCell>
                   <TableCell>
-                    <Stack direction="row" spacing={0.5} alignItems="center" flexWrap="wrap" useFlexGap>
-                      {(domain.allowed_user_details?.length ?? 0) > 0 ? (
-                        domain.allowed_user_details!.map((user) => (
-                          <Typography key={user.id} variant="body2" noWrap sx={{ maxWidth: 140 }}>
-                            {userLabel(user)}
-                          </Typography>
-                        ))
-                      ) : (domain.allowed_users?.length ?? 0) > 0 ? (
-                        <Typography variant="body2" noWrap>
-                          {domain.allowed_users!.map((id) => `#${id}`).join(", ")}
-                        </Typography>
-                      ) : (
-                        <Typography variant="body2" noWrap>
-                          {t("shortlink.domainAllowedUsersAll")}
-                        </Typography>
-                      )}
-                    </Stack>
+                    {/* Single line: long user lists must never stretch the row. */}
+                    {(domain.allowed_user_details?.length ?? 0) > 0 ? (
+                      <Typography
+                        variant="body2"
+                        noWrap
+                        sx={{ maxWidth: 110 }}
+                        title={domain.allowed_user_details!.map(userLabel).join(", ")}
+                      >
+                        {domain.allowed_user_details!.map(userLabel).join(", ")}
+                      </Typography>
+                    ) : (domain.allowed_users?.length ?? 0) > 0 ? (
+                      <Typography
+                        variant="body2"
+                        noWrap
+                        title={domain.allowed_users!.map((id) => `#${id}`).join(", ")}
+                      >
+                        {domain.allowed_users!.map((id) => `#${id}`).join(", ")}
+                      </Typography>
+                    ) : (
+                      <Typography variant="body2" noWrap>
+                        {t("shortlink.domainAllowedUsersAll")}
+                      </Typography>
+                    )}
                   </TableCell>
                   <TableCell>
                     <Switch
