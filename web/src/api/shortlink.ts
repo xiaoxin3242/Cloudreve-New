@@ -510,7 +510,10 @@ export function exportShortLinks(
 }
 
 /** Downloads the visit history of one short link. */
-export function exportShortLinkVisits(id: number, params: { since?: string; until?: string }): ThunkResponse<void> {
+export function exportShortLinkVisits(
+  id: number,
+  params: { since?: string; until?: string; keyword?: string },
+): ThunkResponse<void> {
   return async (dispatch) =>
     await dispatch(
       downloadResponse(`/admin/shortlink/${id}/visits/export`, `shortlink-${id}-visits.json`, {

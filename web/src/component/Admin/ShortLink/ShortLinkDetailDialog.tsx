@@ -455,7 +455,14 @@ const ShortLinkDetailDialog = ({
     setBusy(true);
     setError("");
     setNotice("");
-    dispatch(exportShortLinkVisits(link.id, { since: toIso(visitSince, false), until: toIso(visitUntil, true) }))
+    dispatch(
+      exportShortLinkVisits(link.id, {
+        since: toIso(visitSince, false),
+        until: toIso(visitUntil, true),
+        // The export honours the same filters as the list above.
+        keyword: visitKeyword || undefined,
+      }),
+    )
       .catch((e) => setError(e instanceof Error ? e.message : t("shortlink.actionFailed")))
       .finally(() => setBusy(false));
   };

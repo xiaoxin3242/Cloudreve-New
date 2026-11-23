@@ -87,15 +87,17 @@ const ShortLinkBlockManager = ({ admin }: { admin: boolean }) => {
   // Scope-wide "only allow whitelisted visitors" switch of this page's scope.
   const [denyAll, setDenyAll] = useState(false);
 
-  const load = useCallback(() => {
+  const loadRules = useCallback(() => {
+    dispatch(admin ? listAdminBlockRules() : listFileBlockRules())
+      .then((res) => setRules(res ?? []))
+      .catch((e) => setError(e instanceof Error ? e.message : t("loadFailed")));
+  }, [admin, dispatch, t]);
+
+  // Hits and the mode follow the pagination; the rules only reload on change.
+  const loadHits = useCallback(() => {
     setLoading(true);
-    const rulesReq = admin ? listAdminBlockRules() : listFileBlockRules();
     const hitsReq = admin ? listAdminBlockHits(hitPage) : listFileBlockHits(hitPage);
     const modeReq = admin ? getAdminBlockMode() : getFileBlockMode();
-    dispatch(rulesReq)
-      .then((res) => setRules(res ?? []))
-      .catch((e) => setError(e instanceof Error ? e.message : t("loadFailed")))
-      .finally(() => undefined);
     dispatch(hitsReq)
       .then((res) => {
         setHits(res?.items ?? []);
@@ -107,11 +109,14 @@ const ShortLinkBlockManager = ({ admin }: { admin: boolean }) => {
       .then((res) => setDenyAll(res?.deny_all ?? false))
       .catch(() => undefined)
       .finally(() => setLoading(false));
-  }, [admin, dispatch, hitPage, t]);
+  }, [admin, dispatch, hitPage]);
 
   useEffect(() => {
-    load();
-  }, [load]);
+    loadRules();
+  }, [loadRules]);
+  useEffect(() => {
+    loadHits();
+  }, [loadHits]);
 
   const save = (input: ShortLinkBlockRuleInput) => {
     setBusy(true);
@@ -120,7 +125,7 @@ const ShortLinkBlockManager = ({ admin }: { admin: boolean }) => {
       .then(() => {
         setNotice(t("saved"));
         setEditing(false);
-        load();
+        loadRules();
       })
       .catch((e) => setError(e instanceof Error ? e.message : t("actionFailed")))
       .finally(() => setBusy(false));
@@ -134,7 +139,7 @@ const ShortLinkBlockManager = ({ admin }: { admin: boolean }) => {
       .then(() => {
         setDeleteTarget(null);
         setNotice(t("blockRuleDeleted"));
-        load();
+        loadRules();
       })
       .catch((e) => setError(e instanceof Error ? e.message : t("actionFailed")))
       .finally(() => setBusy(false));
@@ -148,7 +153,7 @@ const ShortLinkBlockManager = ({ admin }: { admin: boolean }) => {
       .then((res) => {
         setClearOpen(false);
         setNotice(t("blockHitsCleared", { count: res?.affected ?? 0 }));
-        load();
+        loadHits();
       })
       .catch((e) => setError(e instanceof Error ? e.message : t("actionFailed")))
       .finally(() => setBusy(false));
@@ -581,3 +586,4 @@ const BlockRuleEditor = ({
 };
 
 export default ShortLinkBlockManager;
+

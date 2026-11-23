@@ -1751,10 +1751,14 @@ func AdminShortLinkVisitsExport(c *gin.Context) {
 		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeParamErr, "invalid id", err)))
 		return
 	}
+	settings := shortlink.LoadSettings(c, dep)
 	f := shortlink.VisitFilter{
 		LinkID: id,
 		Since:  queryTime(c, "since"),
 		Until:  queryTime(c, "until"),
+		// The export honours the same filters as the list above, so a filtered
+		// view can be downloaded as-is.
+		Keyword: visitSearchKeyword(c, settings),
 	}
 	items, err := shortlink.ExportVisits(c, dep, f, 10000)
 	if err != nil {
