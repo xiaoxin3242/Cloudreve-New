@@ -1069,10 +1069,22 @@ func AdminShortLinkUpdate(c *gin.Context) {
 			return
 		}
 	}
+	// The rebind runs BEFORE the rename, mirroring the user update: the slug
+	// length rules follow the target domain, and renaming first could collide
+	// with the (slug, domain_id) unique index of the old scope.
+	targetDomainID := current.DomainID
+	if s.DomainID != nil {
+		// Admins may bind a link to any managed domain, even a disabled one:
+		// the binding survives until the domain is deleted.
+		targetDomainID = *s.DomainID
+		if _, err := shortlink.SetDomain(c, dep, []int{id}, targetDomainID); err != nil {
+			c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeDBError, err.Error(), err)))
+			return
+		}
+	}
 	if s.Slug != nil {
-		// The admin rename does not rebind domains in the same request, so the
-		// length rules follow the current binding.
-		if err := shortlink.UpdateSlug(c, dep, id, *s.Slug, settings, current.DomainID); err != nil {
+		// The rename lands on the target binding, so the length rules follow it.
+		if err := shortlink.UpdateSlug(c, dep, id, *s.Slug, settings, targetDomainID); err != nil {
 			c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeParamErr, err.Error(), err)))
 			return
 		}
