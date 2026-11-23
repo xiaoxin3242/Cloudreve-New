@@ -436,6 +436,11 @@ func cachedUserRules(ctx context.Context, dep dependency.Dep, userID int) []*Blo
 		return stale
 	}
 	blockRulesMu.Lock()
+	// Keep the per-user map from growing without bound on a site with many
+	// users: the entries are small but every link owner gets one eventually.
+	if len(blockUserCache) > 20000 {
+		blockUserCache = map[int][]*BlockRule{}
+	}
 	blockUserCache[userID] = out
 	blockRulesAt = time.Now()
 	blockRulesMu.Unlock()
