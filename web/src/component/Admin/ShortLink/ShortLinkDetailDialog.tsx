@@ -226,11 +226,14 @@ const ShortLinkDetailDialog = ({
   const allowedSymbols = policy?.symbols ?? "-_.";
   const slugRegex = useMemo(() => buildSlugRegex(allowedSymbols), [allowedSymbols]);
   const slugHint = useMemo(() => {
-    const min = policy?.min_length ?? 4;
-    const max = policy?.max_length ?? 32;
+    // The length rules follow the domain the link is bound to (a dedicated
+    // domain may allow slugs far shorter than the module default).
+    const bound = domains.find((d) => d.id === (link.domain_id ?? 0));
+    const min = bound && bound.min_length > 0 ? bound.min_length : policy?.min_length ?? 4;
+    const max = bound && bound.max_length > 0 ? bound.max_length : policy?.max_length ?? 32;
     const symbols = formatSymbols(allowedSymbols);
     return symbols ? t("shortlink.slugHintDynamic", { min, max, symbols }) : t("shortlink.slugHintPlain", { min, max });
-  }, [allowedSymbols, policy, t]);
+  }, [allowedSymbols, policy, t, domains, link.domain_id]);
 
   const toIso = (value: string, endOfMinute: boolean) => {
     if (!value) return undefined;

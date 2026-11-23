@@ -389,6 +389,11 @@ func SaveDomain(ctx context.Context, dep dependency.Dep, in DomainInput) (*Domai
 	}
 
 	now := time.Now()
+	// A reversed range is almost certainly a typo: reject it with a clear
+	// message instead of silently swapping the values.
+	if in.MinLength > 0 && in.MaxLength > 0 && in.MinLength > in.MaxLength {
+		return nil, fmt.Errorf("the minimum slug length cannot exceed the maximum")
+	}
 	minLen, maxLen, randomLen := resolveDomainSlugLimits(in)
 	if in.ID <= 0 {
 		if count, countErr := countDomains(ctx, dep); countErr != nil {

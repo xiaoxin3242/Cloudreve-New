@@ -519,6 +519,17 @@ func UserUpdateShortLink(c *gin.Context) {
 		}
 	}
 
+	// The rebind runs BEFORE the rename: renaming first would write the new
+	// slug under the OLD domain, where it may collide with another link's
+	// (slug, domain_id) unique index - a raw 500 instead of a friendly error.
+	// SetDomain rejects a colliding binding up front, and UpdateSlug afterwards
+	// validates the slug against the very domain it just landed on.
+	if s.DomainID != nil {
+		if _, err := shortlink.SetDomain(c, dep, []int{id}, targetDomainID); err != nil {
+			c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeDBError, err.Error(), err)))
+			return
+		}
+	}
 	if s.Slug != nil {
 		if err := shortlink.UpdateSlug(c, dep, id, strings.TrimSpace(*s.Slug), settings, targetDomainID); err != nil {
 			c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeParamErr, err.Error(), err)))
@@ -550,14 +561,6 @@ func UserUpdateShortLink(c *gin.Context) {
 	}
 	if s.Remark != nil {
 		if err := shortlink.SetRemark(c, dep, id, strings.TrimSpace(*s.Remark)); err != nil {
-			c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeDBError, err.Error(), err)))
-			return
-		}
-	}
-	if s.DomainID != nil {
-		// Applied after the rename: UpdateSlug already validated the slug
-		// against this very domain's rules.
-		if _, err := shortlink.SetDomain(c, dep, []int{id}, targetDomainID); err != nil {
 			c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeDBError, err.Error(), err)))
 			return
 		}
