@@ -407,6 +407,34 @@ func SetDomain(ctx context.Context, dep dependency.Dep, ids []int, domainID int)
 		}
 		chunk := ids[start:end]
 
+		// Case-insensitive guard: the MySQL unique index compares bytes, so
+		// moving "ABC" into a scope that already holds "abc" would sail through
+		// and leave two links whose redirect lookup is ambiguous. Every other
+		// write path checks LOWER(slug), so the rebind must not be the loophole.
+		conflictQuery := rebind(drv.Dialect(), `SELECT COUNT(*) FROM short_links s
+JOIN short_links t ON t.domain_id = ? AND LOWER(t.slug) = LOWER(s.slug) AND t.id <> s.id
+WHERE s.id IN (`+placeholders(len(chunk))+`)`)
+		var conflictRows entsql.Rows
+		conflictArgs := make([]any, 0, len(chunk)+1)
+		conflictArgs = append(conflictArgs, domainID)
+		for _, cid := range chunk {
+			conflictArgs = append(conflictArgs, cid)
+		}
+		if err := drv.Query(ctx, conflictQuery, conflictArgs, &conflictRows); err != nil {
+			return total, fmt.Errorf("failed to check the target domain: %w", err)
+		}
+		var conflicts int
+		if conflictRows.Next() {
+			if err := conflictRows.Scan(&conflicts); err != nil {
+				conflictRows.Close()
+				return total, fmt.Errorf("failed to check the target domain: %w", err)
+			}
+		}
+		conflictRows.Close()
+		if conflicts > 0 {
+			return total, fmt.Errorf("some links use a slug that already exists in the target domain")
+		}
+
 		args := make([]any, 0, len(chunk)+2)
 		args = append(args, domainID, time.Now())
 		for _, id := range chunk {

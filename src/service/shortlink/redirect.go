@@ -414,8 +414,10 @@ func lookupRecord(ctx context.Context, dep dependency.Dep, domainID int, slug st
 	// strings by bytes, so a link created as "ABC" would otherwise be unreachable
 	// as "abc" while SlugTaken already refused the second spelling. The scope is
 	// the domain the request arrived on; the default domain is scope 0.
+	// ORDER BY keeps the winner deterministic even for legacy rows that predate
+	// the case-insensitive rebind guard (two LOWER-equal slugs in one scope).
 	query := rebind(drv.Dialect(), `SELECT id, direct_link_id, enabled, invalidated, force_download, file_name, owner_id, hits, expires_at, max_visits, hotlink_mode, hotlink_domains, hotlink_allow_empty
-FROM short_links WHERE LOWER(slug) = LOWER(?) AND domain_id = ? LIMIT 1`)
+FROM short_links WHERE LOWER(slug) = LOWER(?) AND domain_id = ? ORDER BY id DESC LIMIT 1`)
 	var rows entsql.Rows
 	if err := drv.Query(ctx, query, []any{slug, domainID}, &rows); err != nil {
 		return nil, fmt.Errorf("failed to query short link: %w", err)
