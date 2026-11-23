@@ -38,6 +38,7 @@ import {
 } from "../../../api/shortlink.ts";
 import { useAppDispatch, useAppSelector } from "../../../redux/hooks.ts";
 import { copyToClipboard } from "../../../util";
+import { isShortLinkExpired, isShortLinkLimited } from "../../../util/shortlink.ts";
 import { selectPath } from "../../../redux/thunks/dialog.ts";
 import TablePagination from "../../Admin/Common/TablePagination";
 import { StyledTableContainerPaper } from "../../Common/StyledComponents";
@@ -281,8 +282,22 @@ const MyShortLink = () => {
                   <TableCell>
                     <Stack direction="row" alignItems="center" spacing={0.5}>
                       <Box sx={{ minWidth: 0 }}>
-                        <Typography variant="body2" sx={{ fontFamily: "monospace" }} noWrap>
+                        <Typography
+                          variant="body2"
+                          sx={{ fontFamily: "monospace", maxWidth: 300 }}
+                          noWrap
+                        >
                           /{link.slug}
+                        </Typography>
+                        {/* Same shape as the admin list: the full address under
+                        the short code, so copying the deep URL is obvious. */}
+                        <Typography
+                          variant="caption"
+                          color="text.secondary"
+                          noWrap
+                          sx={{ display: "block", maxWidth: 300 }}
+                        >
+                          {link.url}
                         </Typography>
                         {isNarrow && (
                           <Typography
@@ -344,14 +359,24 @@ const MyShortLink = () => {
                       />
                       <Typography
                         variant="caption"
-                        color={link.invalidated ? "error.main" : "text.secondary"}
+                        color={
+                          link.invalidated || isShortLinkExpired(link) || isShortLinkLimited(link)
+                            ? link.invalidated
+                              ? "error.main"
+                              : "warning.main"
+                            : "text.secondary"
+                        }
                         sx={{ whiteSpace: "nowrap", display: { xs: "none", sm: "block" } }}
                       >
                         {link.invalidated
                           ? t("shortlink.statusInvalid")
-                          : link.enabled
-                            ? t("shortlink.statusEnabled")
-                            : t("shortlink.statusDisabled")}
+                          : isShortLinkExpired(link)
+                            ? t("shortlink.statusExpired")
+                            : isShortLinkLimited(link)
+                              ? t("shortlink.statusLimitReached")
+                              : link.enabled
+                                ? t("shortlink.statusEnabled")
+                                : t("shortlink.statusDisabled")}
                       </Typography>
                     </Stack>
                   </TableCell>

@@ -30,6 +30,13 @@ type redirectRecord struct {
 	Invalidated   bool
 	ForceDownload bool
 	FileName      string
+	// Hits is the counter snapshot the lookup was built from: the real counter
+	// is folded in by the background writer every ten seconds, so a visit limit
+	// can be exceeded by the traffic of one flush interval. ExpiresAt nil means
+	// the link never expires, MaxVisits 0 means unlimited.
+	Hits      int64
+	ExpiresAt *time.Time
+	MaxVisits int64
 }
 
 // hit is one recorded visit waiting to be folded into the counters.
@@ -100,6 +107,20 @@ func TryServe(c *gin.Context, dep dependency.Dep) bool {
 		// behind their back, even when the target still exists.
 		dep.Logger().Debug("Short link %q was disabled on purpose", slug)
 		notFound(c, dep)
+		return true
+	}
+	// Expiry and the visit limit are evaluated from the cached record: the hits
+	// counter lags the real one by one flush interval, so a limit may be
+	// exceeded by a few downloads - acceptable for a share guard, and free on
+	// the hot path because both values travel with the cached lookup.
+	if rec.ExpiresAt != nil && time.Now().After(*rec.ExpiresAt) {
+		dep.Logger().Debug("Short link %q has expired", slug)
+		expiredPage(c, dep)
+		return true
+	}
+	if rec.MaxVisits > 0 && rec.Hits >= rec.MaxVisits {
+		dep.Logger().Debug("Short link %q reached its visit limit", slug)
+		limitReachedPage(c, dep)
 		return true
 	}
 
@@ -282,7 +303,7 @@ func lookupRecord(ctx context.Context, dep dependency.Dep, domainID int, slug st
 	// strings by bytes, so a link created as "ABC" would otherwise be unreachable
 	// as "abc" while SlugTaken already refused the second spelling. The scope is
 	// the domain the request arrived on; the default domain is scope 0.
-	query := rebind(drv.Dialect(), `SELECT id, direct_link_id, enabled, invalidated, force_download, file_name
+	query := rebind(drv.Dialect(), `SELECT id, direct_link_id, enabled, invalidated, force_download, file_name, hits, expires_at, max_visits
 FROM short_links WHERE LOWER(slug) = LOWER(?) AND domain_id = ? LIMIT 1`)
 	var rows entsql.Rows
 	if err := drv.Query(ctx, query, []any{slug, domainID}, &rows); err != nil {
@@ -301,12 +322,18 @@ FROM short_links WHERE LOWER(slug) = LOWER(?) AND domain_id = ? LIMIT 1`)
 	}
 	var rec redirectRecord
 	var enabled, invalidated, forceDownload int
-	if err := rows.Scan(&rec.ID, &rec.DirectLinkID, &enabled, &invalidated, &forceDownload, &rec.FileName); err != nil {
+	var expiresAt sql.NullTime
+	if err := rows.Scan(&rec.ID, &rec.DirectLinkID, &enabled, &invalidated, &forceDownload, &rec.FileName,
+		&rec.Hits, &expiresAt, &rec.MaxVisits); err != nil {
 		return nil, fmt.Errorf("failed to scan short link: %w", err)
 	}
 	rec.Enabled = enabled == 1
 	rec.Invalidated = invalidated == 1
 	rec.ForceDownload = forceDownload == 1
+	if expiresAt.Valid {
+		t := expiresAt.Time
+		rec.ExpiresAt = &t
+	}
 	storeRecord(domainID, slug, &rec)
 	return &rec, nil
 }
@@ -361,6 +388,21 @@ func serverError(c *gin.Context, dep dependency.Dep) {
 	writeHintPage(c, 500, dep,
 		"短链接暂时不可用 / Short link unavailable",
 		"服务器暂时无法解析这个链接，请稍后重试。 / The server cannot resolve this link right now, please retry later.")
+}
+
+// expiredPage and limitReachedPage distinguish a time/usage-bound link from a
+// deleted one: the visitor learns the link worked before instead of assuming
+// it was mistyped, and the owner is not blamed for a broken address.
+func expiredPage(c *gin.Context, dep dependency.Dep) {
+	writeHintPage(c, 410, dep,
+		"链接已过期 / Link expired",
+		"这个短链接的有效期已过。 / This short link has expired.")
+}
+
+func limitReachedPage(c *gin.Context, dep dependency.Dep) {
+	writeHintPage(c, 410, dep,
+		"访问次数已达上限 / Visit limit reached",
+		"这个短链接的访问次数已达上限。 / This short link has reached its visit limit.")
 }
 
 func writeHintPage(c *gin.Context, status int, dep dependency.Dep, title, message string) {

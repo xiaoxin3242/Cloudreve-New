@@ -33,6 +33,24 @@ type shortLinkCreateService struct {
 	// DomainID binds the new link to a managed short link domain; 0 keeps the
 	// default domain. Users may only pick enabled domains, admins any domain.
 	DomainID int `json:"domain_id"`
+	// Optional share guard: an RFC3339 expiry stamp (empty = never expires) and
+	// a visit cap (0/negative = unlimited). Both are owner/admin adjustable.
+	ExpiresAt string `json:"expires_at"`
+	MaxVisits *int64 `json:"max_visits"`
+}
+
+// parseExpiry turns an optional RFC3339 stamp into a pointer; an empty string
+// clears the expiry. A malformed stamp must not silently become "never".
+func parseExpiry(raw string) (*time.Time, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return nil, nil
+	}
+	t, err := time.Parse(time.RFC3339, raw)
+	if err != nil {
+		return nil, serializer.NewError(serializer.CodeParamErr, "invalid expiry time", err)
+	}
+	return &t, nil
 }
 
 // domainPayload is the user-facing shape of a managed domain: just what the
@@ -168,6 +186,16 @@ func UserCreateShortLink(c *gin.Context) {
 		return
 	}
 
+	expiresAt, pErr := parseExpiry(s.ExpiresAt)
+	if pErr != nil {
+		c.JSON(200, serializer.Err(c, pErr))
+		return
+	}
+	maxVisits := int64(0)
+	if s.MaxVisits != nil && *s.MaxVisits > 0 {
+		maxVisits = *s.MaxVisits
+	}
+
 	// Reuse only an automatic creation: an explicit slug is a deliberate request
 	// for that exact code, so returning an older link would silently ignore it.
 	if strings.TrimSpace(s.Slug) == "" {
@@ -192,6 +220,8 @@ func UserCreateShortLink(c *gin.Context) {
 		Remark:        remark,
 		ForceDownload: forceDownload,
 		DomainID:      domainID,
+		ExpiresAt:     expiresAt,
+		MaxVisits:     maxVisits,
 	}, settings, siteBase)
 	if err != nil {
 		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeParamErr, err.Error(), err)))
@@ -367,6 +397,10 @@ func UserUpdateShortLink(c *gin.Context) {
 		Uri           *string `json:"uri"`
 		Remark        *string `json:"remark"`
 		DomainID      *int    `json:"domain_id"`
+		// ExpiresAt nil = leave unchanged, "" = clear; MaxVisits nil = leave
+		// unchanged, 0/negative = unlimited.
+		ExpiresAt *string `json:"expires_at"`
+		MaxVisits *int64  `json:"max_visits"`
 	}
 	if err := c.ShouldBindJSON(&s); err != nil {
 		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeParamErr, "invalid request", err)))
@@ -471,6 +505,29 @@ func UserUpdateShortLink(c *gin.Context) {
 			return
 		}
 		if _, err := shortlink.SetDomain(c, dep, []int{id}, domainID); err != nil {
+			c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeDBError, err.Error(), err)))
+			return
+		}
+	}
+	if s.ExpiresAt != nil || s.MaxVisits != nil {
+		// Only the provided side changes; the other keeps its stored value.
+		expiresAt := link.ExpiresAt
+		if s.ExpiresAt != nil {
+			var pErr error
+			expiresAt, pErr = parseExpiry(*s.ExpiresAt)
+			if pErr != nil {
+				c.JSON(200, serializer.Err(c, pErr))
+				return
+			}
+		}
+		maxVisits := link.MaxVisits
+		if s.MaxVisits != nil && *s.MaxVisits > 0 {
+			maxVisits = *s.MaxVisits
+		}
+		if s.MaxVisits != nil && *s.MaxVisits <= 0 {
+			maxVisits = 0
+		}
+		if err := shortlink.SetLinkLimits(c, dep, id, expiresAt, maxVisits); err != nil {
 			c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeDBError, err.Error(), err)))
 			return
 		}
@@ -720,6 +777,16 @@ func AdminShortLinkCreate(c *gin.Context) {
 		}
 	}
 
+	expiresAt, pErr := parseExpiry(s.ExpiresAt)
+	if pErr != nil {
+		c.JSON(200, serializer.Err(c, pErr))
+		return
+	}
+	maxVisits := int64(0)
+	if s.MaxVisits != nil && *s.MaxVisits > 0 {
+		maxVisits = *s.MaxVisits
+	}
+
 	link, err := shortlink.Create(c, dep, shortlink.CreateInput{
 		Slug:          s.Slug,
 		DirectLinkID:  directLinkID,
@@ -730,6 +797,8 @@ func AdminShortLinkCreate(c *gin.Context) {
 		Remark:        remark,
 		ForceDownload: forceDownload,
 		DomainID:      domainID,
+		ExpiresAt:     expiresAt,
+		MaxVisits:     maxVisits,
 	}, settings, siteBase)
 	if err != nil {
 		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeParamErr, err.Error(), err)))
@@ -875,6 +944,9 @@ func AdminShortLinkUpdate(c *gin.Context) {
 		Remark        *string `json:"remark"`
 		Uri           *string `json:"uri"`
 		DomainID      *int    `json:"domain_id"`
+		// Same semantics as the user update: nil leaves the value untouched.
+		ExpiresAt *string `json:"expires_at"`
+		MaxVisits *int64  `json:"max_visits"`
 	}
 	if err := c.ShouldBindJSON(&s); err != nil {
 		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeParamErr, "invalid request", err)))
@@ -885,6 +957,17 @@ func AdminShortLinkUpdate(c *gin.Context) {
 	// Admins may always choose a custom keyword, even when the option is off for
 	// regular users.
 	settings.AllowCustom = true
+	// The stored row backs the "leave unchanged" semantics of the limit fields
+	// and the was-invalidated flag of a target replacement.
+	current, err := shortlink.Get(c, dep, id, "")
+	if err != nil {
+		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeDBError, "failed to read short link", err)))
+		return
+	}
+	if current == nil {
+		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeNotFound, "short link not found", nil)))
+		return
+	}
 	if s.Uri != nil {
 		uri := strings.TrimSpace(*s.Uri)
 		if uri == "" {
@@ -899,11 +982,7 @@ func AdminShortLinkUpdate(c *gin.Context) {
 		fileID, ownerID := directLinkMeta(c, dep, directLinkID)
 		// Only a link whose previous target disappeared is switched back on; a
 		// link the admin disabled on purpose must stay off after the change.
-		wasInvalidated := false
-		if existing, _ := shortlink.Get(c, dep, id, ""); existing != nil && existing.Invalidated {
-			wasInvalidated = true
-		}
-		if err := shortlink.ReplaceTarget(c, dep, id, directLinkID, fileID, ownerID, fileName, wasInvalidated); err != nil {
+		if err := shortlink.ReplaceTarget(c, dep, id, directLinkID, fileID, ownerID, fileName, current.Invalidated); err != nil {
 			c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeDBError, err.Error(), err)))
 			return
 		}
@@ -935,6 +1014,29 @@ func AdminShortLinkUpdate(c *gin.Context) {
 		// Admins may bind a link to any managed domain, even a disabled one:
 		// the binding survives until the domain is deleted.
 		if _, err := shortlink.SetDomain(c, dep, []int{id}, *s.DomainID); err != nil {
+			c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeDBError, err.Error(), err)))
+			return
+		}
+	}
+	if s.ExpiresAt != nil || s.MaxVisits != nil {
+		// Only the provided side changes; the other keeps its stored value.
+		expiresAt := current.ExpiresAt
+		if s.ExpiresAt != nil {
+			var pErr error
+			expiresAt, pErr = parseExpiry(*s.ExpiresAt)
+			if pErr != nil {
+				c.JSON(200, serializer.Err(c, pErr))
+				return
+			}
+		}
+		maxVisits := current.MaxVisits
+		if s.MaxVisits != nil && *s.MaxVisits > 0 {
+			maxVisits = *s.MaxVisits
+		}
+		if s.MaxVisits != nil && *s.MaxVisits <= 0 {
+			maxVisits = 0
+		}
+		if err := shortlink.SetLinkLimits(c, dep, id, expiresAt, maxVisits); err != nil {
 			c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeDBError, err.Error(), err)))
 			return
 		}

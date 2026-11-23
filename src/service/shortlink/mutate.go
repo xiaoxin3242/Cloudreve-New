@@ -24,6 +24,10 @@ type CreateInput struct {
 	// DomainID binds the link to a managed short link domain; 0 keeps the
 	// legacy default domain.
 	DomainID int
+	// Optional share guard: ExpiresAt nil = never expires, MaxVisits <= 0 =
+	// unlimited visits.
+	ExpiresAt *time.Time
+	MaxVisits int64
 }
 
 // Create inserts a short link, generating a unique slug when the caller did not
@@ -63,16 +67,20 @@ func Create(ctx context.Context, dep dependency.Dep, in CreateInput, settings Se
 	now := time.Now()
 	insert := rebind(drv.Dialect(), `INSERT INTO short_links
 (created_at, updated_at, slug, direct_link_id, file_id, file_name, owner_id, created_by, remark,
-force_download, enabled, invalidated, hits, domain_id)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 0, 0, ?)`)
+force_download, enabled, invalidated, hits, domain_id, expires_at, max_visits)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 0, 0, ?, ?, ?)`)
 
 	force := 0
 	if in.ForceDownload {
 		force = 1
 	}
+	maxVisits := in.MaxVisits
+	if maxVisits < 0 {
+		maxVisits = 0
+	}
 	var res sql.Result
 	if err := drv.Exec(ctx, insert, []any{now, now, slug, in.DirectLinkID, in.FileID, in.FileName,
-		in.OwnerID, in.CreatedBy, in.Remark, force, in.DomainID}, &res); err != nil {
+		in.OwnerID, in.CreatedBy, in.Remark, force, in.DomainID, in.ExpiresAt, maxVisits}, &res); err != nil {
 		if strings.Contains(strings.ToLower(err.Error()), "unique") ||
 			strings.Contains(strings.ToLower(err.Error()), "duplicate") {
 			// Two submissions racing through the SlugTaken pre-check hit the
@@ -216,6 +224,27 @@ func SetForceDownload(ctx context.Context, dep dependency.Dep, id int, forceDown
 	query := rebind(drv.Dialect(), `UPDATE short_links SET force_download = ?, updated_at = ? WHERE id = ?`)
 	if err := drv.Exec(ctx, query, []any{force, time.Now(), id}, &res); err != nil {
 		return fmt.Errorf("failed to update short link: %w", err)
+	}
+	InvalidateSlugCache()
+	return nil
+}
+
+// SetLinkLimits stores the optional share guard of one link: expiresAt nil
+// clears the expiry (the link becomes permanent again) and maxVisits <= 0
+// removes the visit cap. Both writes share one statement and drop the slug
+// cache, so the redirect path re-reads the new values right away.
+func SetLinkLimits(ctx context.Context, dep dependency.Dep, id int, expiresAt *time.Time, maxVisits int64) error {
+	drv := dep.DBClient().Driver()
+	if drv == nil {
+		return fmt.Errorf("database driver is unavailable")
+	}
+	if maxVisits < 0 {
+		maxVisits = 0
+	}
+	var res sql.Result
+	query := rebind(drv.Dialect(), `UPDATE short_links SET expires_at = ?, max_visits = ?, updated_at = ? WHERE id = ?`)
+	if err := drv.Exec(ctx, query, []any{expiresAt, maxVisits, time.Now(), id}, &res); err != nil {
+		return fmt.Errorf("failed to update the short link limits: %w", err)
 	}
 	InvalidateSlugCache()
 	return nil

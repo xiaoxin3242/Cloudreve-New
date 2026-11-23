@@ -670,7 +670,13 @@
     "visitReferer": "Referrer",
     "visitTime": "Time",
     "visitTotal": "{{count}} in total",
-    "visitUserAgent": "User-Agent"
+    "visitUserAgent": "User-Agent",
+    "expiry": "Expiry",
+    "expiryHint": "Leave empty for a permanent link; expired visitors see an expiry notice",
+    "maxVisits": "Visit limit",
+    "maxVisitsHint": "Leave empty or 0 for unlimited visits",
+    "statusExpired": "Expired",
+    "statusLimitReached": "Limit reached"
   },
   "modals": {
     "includePasswordInShareLink": "Include password in share link",
@@ -879,7 +885,11 @@
     "anonymous": "Anonymous visitors",
     "searchGroupUser": "Search for emails or groups...",
     "setPermission": "Set permission",
-    "usedBy": "Used by"
+    "usedBy": "Used by",
+    "shortLinkExpiry": "Expiry",
+    "shortLinkExpiryHint": "Leave empty for a permanent link",
+    "shortLinkMaxVisits": "Visit limit",
+    "shortLinkMaxVisitsHint": "Leave empty or 0 for unlimited"
   },
   "uploader": {
     "fileCopyName": "Copy of ",

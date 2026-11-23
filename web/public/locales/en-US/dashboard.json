@@ -253,7 +253,13 @@
     "browser_opera": "Opera",
     "browser_wechat": "WeChat",
     "browser_other": "Other browser",
-    "edit": "Edit"
+    "edit": "Edit",
+    "expiry": "Expiry",
+    "expiryHint": "Leave empty for a permanent link; expired visitors see an expiry notice",
+    "maxVisits": "Visit limit",
+    "maxVisitsHint": "Leave empty or 0 for unlimited visits",
+    "statusExpired": "Expired",
+    "statusLimitReached": "Limit reached"
   },
   "diagnostics": {
     "title": "Server error logs",

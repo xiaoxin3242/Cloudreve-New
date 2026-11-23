@@ -48,6 +48,10 @@ type Link struct {
 	LastReferer      string     `json:"last_referer,omitempty"`
 	CreatedAt        time.Time  `json:"created_at"`
 	UpdatedAt        time.Time  `json:"updated_at"`
+	// ExpiresAt stops the redirect when the time has passed; MaxVisits stops it
+	// after that many hits (0 = unlimited). Both are owner/admin adjustable.
+	ExpiresAt *time.Time `json:"expires_at,omitempty"`
+	MaxVisits int64      `json:"max_visits"`
 }
 
 // Filter narrows the short link list.
@@ -113,7 +117,8 @@ const (
 const linkColumns = `s.id, s.slug, s.direct_link_id, s.file_id, s.file_name, s.owner_id, s.created_by,
 s.force_download, s.enabled, s.invalidated, s.hits, s.last_access_at, s.last_ip,
 s.last_user_agent, s.last_referer, s.created_at, s.updated_at,
-COALESCE(d.name, ''), COALESCE(u.nick, ''), COALESCE(u.email, ''), s.remark, s.domain_id`
+COALESCE(d.name, ''), COALESCE(u.nick, ''), COALESCE(u.email, ''), s.remark, s.domain_id,
+s.expires_at, s.max_visits`
 
 const linkFrom = ` FROM short_links s
 LEFT JOIN direct_links d ON d.id = s.direct_link_id
@@ -323,12 +328,14 @@ FROM short_links`)
 func scanLink(rows entsql.Rows, settings Settings, siteBase string, dep dependency.Dep) (*Link, error) {
 	link := &Link{}
 	var forceDownload, enabled, invalidated int
-	var lastAccess sql.NullTime
+	var lastAccess, expiresAt sql.NullTime
+	var maxVisits int64
 
 	if err := rows.Scan(&link.ID, &link.Slug, &link.DirectLinkID, &link.FileID, &link.FileName,
 		&link.OwnerID, &link.CreatedBy, &forceDownload, &enabled, &invalidated, &link.Hits,
 		&lastAccess, &link.LastIP, &link.LastUserAgent, &link.LastReferer, &link.CreatedAt, &link.UpdatedAt,
-		&link.FileNameLive, &link.OwnerNick, &link.OwnerEmail, &link.Remark, &link.DomainID); err != nil {
+		&link.FileNameLive, &link.OwnerNick, &link.OwnerEmail, &link.Remark, &link.DomainID,
+		&expiresAt, &maxVisits); err != nil {
 		return nil, fmt.Errorf("failed to scan short link row: %w", err)
 	}
 
@@ -339,6 +346,11 @@ func scanLink(rows entsql.Rows, settings Settings, siteBase string, dep dependen
 		t := lastAccess.Time
 		link.LastAccessAt = &t
 	}
+	if expiresAt.Valid {
+		t := expiresAt.Time
+		link.ExpiresAt = &t
+	}
+	link.MaxVisits = maxVisits
 
 	// The public URL is resolved by resolveLinkURLs AFTER the result set has
 	// been released: it may need the domains table, and a nested query on the

@@ -670,7 +670,13 @@
     "visitReferer": "来源",
     "visitTime": "时间",
     "visitTotal": "共 {{count}} 条",
-    "visitUserAgent": "User-Agent"
+    "visitUserAgent": "User-Agent",
+    "expiry": "有效期",
+    "expiryHint": "留空表示永不过期；到期后访问者会看到已过期提示",
+    "maxVisits": "访问次数上限",
+    "maxVisitsHint": "留空或 0 表示不限制次数",
+    "statusExpired": "已过期",
+    "statusLimitReached": "已达上限"
   },
   "modals": {
     "includePasswordInShareLink": "在链接中包含密码",
@@ -879,7 +885,11 @@
     "anonymous": "匿名访客",
     "searchGroupUser": "搜索用户或用户组...",
     "setPermission": "设置权限",
-    "usedBy": "使用者"
+    "usedBy": "使用者",
+    "shortLinkExpiry": "有效期",
+    "shortLinkExpiryHint": "留空表示永久有效",
+    "shortLinkMaxVisits": "访问次数上限",
+    "shortLinkMaxVisitsHint": "留空或 0 表示不限制"
   },
   "uploader": {
     "fileCopyName": "副本_",

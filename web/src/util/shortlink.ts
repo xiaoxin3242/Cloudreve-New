@@ -31,3 +31,31 @@ export function formatSymbols(symbols: string): string {
 export function clampRemark(text: string, max: number): string {
   return Array.from(text).slice(0, max).join("");
 }
+
+export interface ShortLinkLimitsView {
+  expires_at?: string | null;
+  max_visits?: number;
+  hits: number;
+}
+
+/** True when the link's expiry stamp has passed; the redirect answers 410. */
+export function isShortLinkExpired(link: ShortLinkLimitsView): boolean {
+  return !!link.expires_at && new Date(link.expires_at).getTime() <= Date.now();
+}
+
+/**
+ * True when the visit cap is set and reached. The server folds the hit counter
+ * in every ten seconds, so this mirrors the redirect guard closely enough for
+ * display purposes.
+ */
+export function isShortLinkLimited(link: ShortLinkLimitsView): boolean {
+  return (link.max_visits ?? 0) > 0 && link.hits >= link.max_visits!;
+}
+
+/** RFC3339 stamp to a datetime-local input value (local wall clock). */
+export function toLocalInputValue(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}

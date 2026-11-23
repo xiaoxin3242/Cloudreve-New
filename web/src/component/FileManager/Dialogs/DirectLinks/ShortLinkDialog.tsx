@@ -49,6 +49,9 @@ const ShortLinkDialog = ({ open, uri, fileName, onClose }: ShortLinkDialogProps)
 
   const [slug, setSlug] = useState("");
   const [remark, setRemark] = useState("");
+  // Optional share guard; empty means "no expiry" / "unlimited visits".
+  const [expiresAt, setExpiresAt] = useState("");
+  const [maxVisits, setMaxVisits] = useState("");
   const [policy, setPolicy] = useState<ShortLinkPolicy | null>(null);
   const [forceDownload, setForceDownload] = useState(false);
   // 0 = the default domain; the other options come from the admin-managed
@@ -114,6 +117,8 @@ const ShortLinkDialog = ({ open, uri, fileName, onClose }: ShortLinkDialogProps)
       setCreated(null);
       setSlug("");
       setRemark("");
+      setExpiresAt("");
+      setMaxVisits("");
       setDomainId(0);
       load();
       dispatch(getShortLinkPolicy())
@@ -145,6 +150,8 @@ const ShortLinkDialog = ({ open, uri, fileName, onClose }: ShortLinkDialogProps)
     setCreating(true);
     setError("");
     setNotice("");
+    const expiryIso = expiresAt ? new Date(expiresAt).toISOString() : undefined;
+    const visitCap = maxVisits !== "" && Number(maxVisits) > 0 ? Math.floor(Number(maxVisits)) : undefined;
     dispatch(
       createFileShortLink({
         uri,
@@ -152,6 +159,8 @@ const ShortLinkDialog = ({ open, uri, fileName, onClose }: ShortLinkDialogProps)
         remark: remark.trim() || undefined,
         force_download: forceDownload,
         domain_id: domainId || undefined,
+        expires_at: expiryIso,
+        max_visits: visitCap,
       }),
     )
       .then((link) => {
@@ -292,6 +301,30 @@ const ShortLinkDialog = ({ open, uri, fileName, onClose }: ShortLinkDialogProps)
                 dangerouslySetInnerHTML={{ __html: policy.domain_hint }}
               />
             )}
+
+            {/* Optional share guard: leave empty for a permanent, unlimited link. */}
+            <Stack direction={{ xs: "column", sm: "row" }} spacing={1.5}>
+              <TextField
+                size="small"
+                type="datetime-local"
+                label={t("application:modals.shortLinkExpiry")}
+                value={expiresAt}
+                onChange={(e) => setExpiresAt(e.target.value)}
+                slotProps={{ inputLabel: { shrink: true } }}
+                helperText={t("application:modals.shortLinkExpiryHint")}
+                sx={{ flex: 1 }}
+              />
+              <TextField
+                size="small"
+                type="number"
+                label={t("application:modals.shortLinkMaxVisits")}
+                value={maxVisits}
+                onChange={(e) => setMaxVisits(e.target.value)}
+                slotProps={{ htmlInput: { min: 0 } }}
+                helperText={t("application:modals.shortLinkMaxVisitsHint")}
+                sx={{ flex: 1 }}
+              />
+            </Stack>
 
             <TextField
               size="small"

@@ -44,6 +44,8 @@ func EnsureSchema(ctx context.Context, dep dependency.Dep, l logging.Logger) err
 				"`last_user_agent` varchar(512) NOT NULL DEFAULT ''," +
 				"`last_referer` varchar(512) NOT NULL DEFAULT ''," +
 				"`domain_id` bigint NOT NULL DEFAULT 0," +
+				"`expires_at` datetime NULL," +
+				"`max_visits` bigint NOT NULL DEFAULT 0," +
 				"PRIMARY KEY (`id`)," +
 				"UNIQUE KEY `short_links_slug` (`slug`)," +
 				"KEY `short_links_direct_link` (`direct_link_id`)," +
@@ -94,6 +96,8 @@ func EnsureSchema(ctx context.Context, dep dependency.Dep, l logging.Logger) err
 			"ALTER TABLE `short_links` ADD COLUMN `remark` varchar(64) NOT NULL DEFAULT ''",
 			"ALTER TABLE `short_links` ADD COLUMN `domain_id` bigint NOT NULL DEFAULT 0",
 			"ALTER TABLE `short_link_domains` ADD COLUMN `allowed_users` varchar(512) NOT NULL DEFAULT ''",
+			"ALTER TABLE `short_links` ADD COLUMN `expires_at` datetime NULL",
+			"ALTER TABLE `short_links` ADD COLUMN `max_visits` bigint NOT NULL DEFAULT 0",
 
 			// MySQL has no CREATE INDEX IF NOT EXISTS: an installation created
 			// before an index was added keeps skipping the CREATE TABLE above, so
@@ -135,13 +139,17 @@ func EnsureSchema(ctx context.Context, dep dependency.Dep, l logging.Logger) err
   "last_ip" varchar(64) NOT NULL DEFAULT '',
   "last_user_agent" varchar(512) NOT NULL DEFAULT '',
   "last_referer" varchar(512) NOT NULL DEFAULT '',
-  "domain_id" bigint NOT NULL DEFAULT 0
+  "domain_id" bigint NOT NULL DEFAULT 0,
+  "expires_at" timestamp NULL,
+  "max_visits" bigint NOT NULL DEFAULT 0
 )`,
 			// Column patches before the index patches, same reason as MySQL
 			// above (Postgres tolerates any order thanks to IF NOT EXISTS).
 			`ALTER TABLE "short_links" ADD COLUMN IF NOT EXISTS "remark" varchar(64) NOT NULL DEFAULT ''`,
 			`ALTER TABLE "short_links" ADD COLUMN IF NOT EXISTS "domain_id" bigint NOT NULL DEFAULT 0`,
 			`ALTER TABLE "short_link_domains" ADD COLUMN IF NOT EXISTS "allowed_users" varchar(512) NOT NULL DEFAULT ''`,
+			`ALTER TABLE "short_links" ADD COLUMN IF NOT EXISTS "expires_at" timestamp NULL`,
+			`ALTER TABLE "short_links" ADD COLUMN IF NOT EXISTS "max_visits" bigint NOT NULL DEFAULT 0`,
 			// Slug uniqueness is per domain: the old unique slug index is dropped
 			// first (existing installations still carry it), a plain index serves
 			// the lookup and the case-insensitive composite unique keeps one slug
@@ -211,13 +219,17 @@ func EnsureSchema(ctx context.Context, dep dependency.Dep, l logging.Logger) err
   "last_ip" varchar(64) NOT NULL DEFAULT '',
   "last_user_agent" varchar(512) NOT NULL DEFAULT '',
   "last_referer" varchar(512) NOT NULL DEFAULT '',
-  "domain_id" bigint NOT NULL DEFAULT 0
+  "domain_id" bigint NOT NULL DEFAULT 0,
+  "expires_at" datetime NULL,
+  "max_visits" bigint NOT NULL DEFAULT 0
 )`,
 			// Column patches before the index patches, same reason as MySQL:
 			// lower(slug), domain_id) needs the domain_id column to exist.
 			`ALTER TABLE short_links ADD COLUMN remark varchar(64) NOT NULL DEFAULT ''`,
 			`ALTER TABLE short_links ADD COLUMN domain_id bigint NOT NULL DEFAULT 0`,
 			`ALTER TABLE short_link_domains ADD COLUMN allowed_users varchar(512) NOT NULL DEFAULT ''`,
+			`ALTER TABLE short_links ADD COLUMN expires_at datetime NULL`,
+			`ALTER TABLE short_links ADD COLUMN max_visits bigint NOT NULL DEFAULT 0`,
 			// Slug uniqueness is per domain, same as PostgreSQL above: drop the
 			// old unique slug index, add a plain lookup index and the composite
 			// case-insensitive unique.

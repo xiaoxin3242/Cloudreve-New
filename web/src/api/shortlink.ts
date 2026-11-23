@@ -35,6 +35,10 @@ export interface ShortLink {
   last_referer?: string;
   created_at: string;
   updated_at: string;
+  /** RFC3339 stamp after which the redirect stops; null/absent = never. */
+  expires_at?: string | null;
+  /** Visit cap of the redirect; 0/absent = unlimited. */
+  max_visits?: number;
 }
 
 export interface ShortLinkList {
@@ -243,13 +247,24 @@ export function createShortLink(data: {
   remark?: string;
   force_download?: boolean;
   domain_id?: number;
+  expires_at?: string;
+  max_visits?: number;
 }): ThunkResponse<ShortLink> {
   return async (dispatch) => await dispatch(send("/admin/shortlink", { method: "POST", data }, { ...defaultOpts }));
 }
 
 export function updateShortLink(
   id: number,
-  data: { slug?: string; force_download?: boolean; remark?: string; uri?: string; domain_id?: number },
+  data: {
+    slug?: string;
+    force_download?: boolean;
+    remark?: string;
+    uri?: string;
+    domain_id?: number;
+    /** RFC3339 stamp; empty string clears the expiry. */
+    expires_at?: string;
+    max_visits?: number;
+  },
 ): ThunkResponse<ShortLink> {
   return async (dispatch) =>
     await dispatch(send(`/admin/shortlink/${id}`, { method: "PATCH", data }, { ...defaultOpts }));
@@ -386,6 +401,8 @@ export function createFileShortLink(data: {
   remark?: string;
   force_download?: boolean;
   domain_id?: number;
+  expires_at?: string;
+  max_visits?: number;
 }): ThunkResponse<ShortLink> {
   return async (dispatch) => await dispatch(send("/file/shortlink", { method: "POST", data }, { ...defaultOpts }));
 }
@@ -418,7 +435,17 @@ export function listMyShortLinks(params: {
 /** Edits a short link of the current user, including pointing it at another file. */
 export function updateFileShortLink(
   id: number,
-  data: { slug?: string; enabled?: boolean; force_download?: boolean; uri?: string; remark?: string; domain_id?: number },
+  data: {
+    slug?: string;
+    enabled?: boolean;
+    force_download?: boolean;
+    uri?: string;
+    remark?: string;
+    domain_id?: number;
+    /** RFC3339 stamp; empty string clears the expiry. */
+    expires_at?: string;
+    max_visits?: number;
+  },
 ): ThunkResponse<ShortLink> {
   return async (dispatch) =>
     await dispatch(send(`/file/shortlink/${id}`, { method: "PATCH", data }, { ...defaultOpts }));

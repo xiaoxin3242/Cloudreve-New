@@ -52,7 +52,14 @@ import {
 import { useAppDispatch } from "../../../redux/hooks.ts";
 import { copyToClipboard, sizeToString } from "../../../util";
 import { selectPath } from "../../../redux/thunks/dialog.ts";
-import { buildSlugRegex, clampRemark, formatSymbols } from "../../../util/shortlink.ts";
+import {
+  buildSlugRegex,
+  clampRemark,
+  formatSymbols,
+  isShortLinkExpired,
+  isShortLinkLimited,
+  toLocalInputValue,
+} from "../../../util/shortlink.ts";
 import TimeBadge from "../../Common/TimeBadge";
 import ShortLinkStatsPanel from "../../ShortLink/ShortLinkStatsPanel";
 import { ShortLinkUrlField } from "../../ShortLink/ShortLinkUrlField";
@@ -109,6 +116,9 @@ const ShortLinkDetailDialog = ({
   const [visitUntil, setVisitUntil] = useState("");
   const [visitLoading, setVisitLoading] = useState(false);
   const [clearOpen, setClearOpen] = useState(false);
+  // Editable share guard of the settings tab; "" = no expiry / unlimited.
+  const [expiresAt, setExpiresAt] = useState("");
+  const [maxVisits, setMaxVisits] = useState("");
   // Changing the dates quickly fires overlapping requests; only the newest one
   // may replace the rows, otherwise an older answer wins.
   const visitSeq = useRef(0);
@@ -116,11 +126,13 @@ const ShortLinkDetailDialog = ({
   useEffect(() => {
     setSlug(link.slug);
     setRemark(link.remark ?? "");
+    setExpiresAt(link.expires_at ? toLocalInputValue(link.expires_at) : "");
+    setMaxVisits(link.max_visits && link.max_visits > 0 ? String(link.max_visits) : "");
     setForceDownloadValue(link.force_download);
     setEnabledValue(link.enabled && !link.invalidated);
     setError("");
     setNotice("");
-  }, [link.id, link.slug, link.remark, link.force_download, link.enabled, link.invalidated]);
+  }, [link.id, link.slug, link.remark, link.force_download, link.enabled, link.invalidated, link.expires_at, link.max_visits]);
 
   // Switching to another link also switches its visit history: keep the paging
   // and the filters of the previous link from leaking into the new one. The
@@ -256,6 +268,29 @@ const ShortLinkDetailDialog = ({
       .catch((e) => setError(e instanceof Error ? e.message : t("shortlink.actionFailed")))
       .finally(() => setBusy(false));
   };
+
+  const saveLimits = () => {
+    setBusy(true);
+    setError("");
+    // The server treats an empty stamp as "clear the expiry" and a non-positive
+    // cap as "unlimited", so the two fields always travel together.
+    dispatch(
+      updateLink(link.id, {
+        expires_at: expiresAt ? new Date(expiresAt).toISOString() : "",
+        max_visits: maxVisits !== "" && Number(maxVisits) > 0 ? Math.floor(Number(maxVisits)) : 0,
+      }),
+    )
+      .then(() => {
+        setNotice(t("shortlink.saved"));
+        onChanged();
+      })
+      .catch((e) => setError(e instanceof Error ? e.message : t("shortlink.actionFailed")))
+      .finally(() => setBusy(false));
+  };
+
+  const limitsDirty =
+    expiresAt !== (link.expires_at ? toLocalInputValue(link.expires_at) : "") ||
+    maxVisits !== (link.max_visits && link.max_visits > 0 ? String(link.max_visits) : "");
 
   const toggleForceDownload = (value: boolean) => {
     setForceDownloadValue(value);
@@ -403,13 +438,25 @@ const ShortLinkDetailDialog = ({
                 <Chip
                   size="small"
                   sx={{ flexShrink: 0 }}
-                  color={link.invalidated ? "error" : enabledValue ? "success" : "default"}
+                  color={
+                    link.invalidated || isShortLinkExpired(link) || isShortLinkLimited(link)
+                      ? link.invalidated
+                        ? "error"
+                        : "warning"
+                      : enabledValue
+                        ? "success"
+                        : "default"
+                  }
                   label={
                     link.invalidated
                       ? t("shortlink.statusInvalid")
-                      : enabledValue
-                        ? t("shortlink.statusEnabled")
-                        : t("shortlink.statusDisabled")
+                      : isShortLinkExpired(link)
+                        ? t("shortlink.statusExpired")
+                        : isShortLinkLimited(link)
+                          ? t("shortlink.statusLimitReached")
+                          : enabledValue
+                            ? t("shortlink.statusEnabled")
+                            : t("shortlink.statusDisabled")
                   }
                 />
               </Stack>
@@ -478,6 +525,17 @@ const ShortLinkDetailDialog = ({
                 {link.last_referer && (
                   <Typography variant="body2">
                     <strong>{t("shortlink.lastReferer")}:</strong> {link.last_referer}
+                  </Typography>
+                )}
+                {link.expires_at && (
+                  <Typography variant="body2">
+                    <strong>{t("shortlink.expiry")}:</strong>{" "}
+                    <TimeBadge datetime={link.expires_at} variant="inherit" timeAgoThreshold={0} />
+                  </Typography>
+                )}
+                {!!link.max_visits && link.max_visits > 0 && (
+                  <Typography variant="body2">
+                    <strong>{t("shortlink.maxVisits")}:</strong> {t("shortlink.visitsUnit", { count: link.max_visits })}
                   </Typography>
                 )}
               </Stack>
@@ -703,6 +761,39 @@ const ShortLinkDetailDialog = ({
                   {t("shortlink.blacklist")}
                 </Button>
               )}
+            </Stack>
+
+            {/* Optional share guard: empty expiry = permanent, empty cap = unlimited. */}
+            <Stack direction={{ xs: "column", sm: "row" }} spacing={1.5} alignItems={{ sm: "flex-start" }}>
+              <TextField
+                size="small"
+                type="datetime-local"
+                label={t("shortlink.expiry")}
+                value={expiresAt}
+                onChange={(e) => setExpiresAt(e.target.value)}
+                slotProps={{ inputLabel: { shrink: true } }}
+                helperText={t("shortlink.expiryHint")}
+                sx={{ flex: 1 }}
+              />
+              <TextField
+                size="small"
+                type="number"
+                label={t("shortlink.maxVisits")}
+                value={maxVisits}
+                onChange={(e) => setMaxVisits(e.target.value)}
+                slotProps={{ htmlInput: { min: 0 } }}
+                helperText={t("shortlink.maxVisitsHint")}
+                sx={{ flex: 1 }}
+              />
+              <Button
+                size="small"
+                variant="contained"
+                sx={{ height: 40 }}
+                disabled={busy || !limitsDirty}
+                onClick={saveLimits}
+              >
+                {t("shortlink.save")}
+              </Button>
             </Stack>
 
             {link.invalidated && <Alert severity="warning">{t("shortlink.invalidHint")}</Alert>}

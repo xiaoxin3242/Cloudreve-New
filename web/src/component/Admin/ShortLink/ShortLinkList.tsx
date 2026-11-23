@@ -48,6 +48,7 @@ import {
 } from "../../../api/shortlink.ts";
 import { useAppDispatch } from "../../../redux/hooks.ts";
 import { copyToClipboard } from "../../../util";
+import { isShortLinkExpired, isShortLinkLimited } from "../../../util/shortlink.ts";
 import TablePagination from "../Common/TablePagination";
 import { StyledTableContainerPaper } from "../../Common/StyledComponents";
 import PageContainer from "../../Pages/PageContainer";
@@ -642,10 +643,19 @@ const ShortLinkList = () => {
                   <TableCell onClick={(e) => e.stopPropagation()}>
                     <Stack direction="row" alignItems="center" spacing={0.5}>
                       <Box sx={{ minWidth: 0 }}>
-                        <Typography variant="body2" sx={{ fontFamily: "monospace" }} noWrap>
+                        <Typography
+                          variant="body2"
+                          sx={{ fontFamily: "monospace", maxWidth: 300 }}
+                          noWrap
+                        >
                           /{link.slug}
                         </Typography>
-                        <Typography variant="caption" color="text.secondary" noWrap sx={{ display: "block" }}>
+                        <Typography
+                          variant="caption"
+                          color="text.secondary"
+                          noWrap
+                          sx={{ display: "block", maxWidth: 300 }}
+                        >
                           {link.url}
                         </Typography>
                         {isNarrow && (
@@ -678,7 +688,7 @@ const ShortLinkList = () => {
                   )}
                   {!isNarrow && (
                     <TableCell>
-                      <Typography variant="body2" noWrap>
+                      <Typography variant="body2" noWrap sx={{ maxWidth: 160 }}>
                         {link.owner_nick || link.owner_email || `#${link.owner_id}`}
                       </Typography>
                     </TableCell>
@@ -693,14 +703,24 @@ const ShortLinkList = () => {
                       />
                       <Typography
                         variant="caption"
-                        color={link.invalidated ? "error.main" : "text.secondary"}
+                        color={
+                          link.invalidated || isShortLinkExpired(link) || isShortLinkLimited(link)
+                            ? link.invalidated
+                              ? "error.main"
+                              : "warning.main"
+                            : "text.secondary"
+                        }
                         sx={{ display: { xs: "none", sm: "block" }, whiteSpace: "nowrap" }}
                       >
                         {link.invalidated
                           ? t("shortlink.statusInvalid")
-                          : link.enabled
-                            ? t("shortlink.statusEnabled")
-                            : t("shortlink.statusDisabled")}
+                          : isShortLinkExpired(link)
+                            ? t("shortlink.statusExpired")
+                            : isShortLinkLimited(link)
+                              ? t("shortlink.statusLimitReached")
+                              : link.enabled
+                                ? t("shortlink.statusEnabled")
+                                : t("shortlink.statusDisabled")}
                       </Typography>
                     </Stack>
                   </TableCell>
