@@ -29,7 +29,7 @@ Cloudreve-New 是基于 [Cloudreve](https://github.com/cloudreve/Cloudreve) v4 �
 - **站点公告、默认分享快捷方式、邮件模板、默认置顶**等 Pro 设置项
 - 管理端页面布局、字段、图标与 Pro 对齐（**不含**授权/许可证销售相关页面）
 
-本分支（4.21.1）在此基础上新增：
+本分支（4.21.2）在此基础上新增：
 
 - **短链接**：为直链生成可自定义短码的短链，支持前缀/域名、黑白名单关键词、保留字、
   限流、失效检测，以及 24 小时 / 7 天 / 31 天窗口访问量、预估流量、设备与浏览器分布、
@@ -73,7 +73,7 @@ sha256sum -c checksums.txt --ignore-missing
 无需额外运行时依赖：
 
 ```bash
-tar -xzf cloudreve_4.21.1_linux_amd64.tar.gz
+tar -xzf cloudreve_4.21.2_linux_amd64.tar.gz
 chmod +x cloudreve
 ./cloudreve -c data/conf.ini server
 ```
