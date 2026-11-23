@@ -107,8 +107,26 @@ func TryServe(c *gin.Context, dep dependency.Dep) bool {
 		return true
 	}
 	if rec == nil {
-		notFound(c, dep)
-		return true
+		// Loose fallback: a link bound to the default domain stays reachable on
+		// managed domains too. This covers hosts whose name never reaches the
+		// backend intact (a CDN rewriting the Host header) and manual domain
+		// rebinds, where the strict per-domain scope would otherwise 404 a
+		// perfectly healthy link.
+		if domainID != 0 {
+			rec, err = lookupRecord(c.Request.Context(), dep, 0, slug)
+			if err != nil {
+				serverError(c, dep)
+				return true
+			}
+		}
+		if rec == nil {
+			// Nothing anywhere: log the scope the request was resolved to, so a
+			// mis-mapped Host (CDN rewrite) is visible in the backend logs.
+			dep.Logger().Debug("Short link %q not found (host=%q, resolved domain=%d)",
+				slug, c.Request.Host, domainID)
+			notFound(c, dep)
+			return true
+		}
 	}
 	if !rec.Enabled && !rec.Invalidated {
 		// Disabled on purpose by its owner or an admin: never switch it back on
