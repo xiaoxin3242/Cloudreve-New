@@ -78,11 +78,6 @@ const ShortLinkDialog = ({ open, uri, fileName, onClose }: ShortLinkDialogProps)
   // The punctuation allowed in a slug comes from the admin settings; the hint
   // and the client-side check mirror the server rules.
   const allowedSymbols = policy?.symbols ?? "-_.";
-  const slugRegex = useMemo(() => buildSlugRegex(allowedSymbols), [allowedSymbols]);
-  // Empty means "generate a random slug"; anything typed must pass the same
-  // rule the server applies, so the dialog does not send a request that can
-  // only come back as an error.
-  const slugInvalid = Boolean(slug.trim()) && !slugRegex.test(slug.trim());
   // Length rules follow the selected domain: a dedicated domain may allow as
   // little as 1 character, the default domain carries its own config.
   const domainOptions = useMemo(
@@ -97,6 +92,14 @@ const ShortLinkDialog = ({ open, uri, fileName, onClose }: ShortLinkDialogProps)
       random: selected?.random_length ?? 0,
     };
   }, [domainOptions, domainId]);
+  const slugRegex = useMemo(
+    () => buildSlugRegex(allowedSymbols, slugLimits.min, slugLimits.max),
+    [allowedSymbols, slugLimits],
+  );
+  // Empty means "generate a random slug"; anything typed must pass the same
+  // rule the server applies, so the dialog does not send a request that can
+  // only come back as an error.
+  const slugInvalid = Boolean(slug.trim()) && !slugRegex.test(slug.trim());
 
   const slugHint = useMemo(() => {
     const { min, max, random } = slugLimits;

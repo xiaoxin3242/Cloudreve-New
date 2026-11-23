@@ -6,17 +6,24 @@
  * enabled, with a letter or digit at both ends. `-` must be escaped: inside a
  * character class an unescaped dash creates a range (e.g. `9-_` also matches
  * `:` and `@`), which would accept characters the server rejects.
+ *
+ * minLen/maxLen follow the domain the slug belongs to: a dedicated domain may
+ * allow slugs as short as 1 character, so the bounds are parameters.
  */
-export function buildSlugRegex(symbols: string): RegExp {
+export function buildSlugRegex(symbols: string, minLen = 4, maxLen = 32): RegExp {
   const escaped = symbols.replace(/[.*+?^${}()|[\]\\-]/g, "\\$&");
   // The server rejects two dots in a row: such a slug looks like a separate
   // path segment and is easy to mistype in a chat. Keeping the rule here means
   // the field turns red before the request instead of after it.
   const noDoubleDot = "(?!.*\\.\\.)";
-  if (!escaped) {
-    return new RegExp(`^${noDoubleDot}[A-Za-z0-9]{4,32}$`);
-  }
-  return new RegExp(`^${noDoubleDot}[A-Za-z0-9][A-Za-z0-9${escaped}]{2,30}[A-Za-z0-9]$`);
+  const symClass = escaped ? `[${escaped}]` : "";
+  // Edge punctuation is excluded with look-aheads only (no look-behind, which
+  // older Safari versions do not support).
+  const noLeading = symClass ? `(?!${symClass})` : "";
+  const noTrailing = symClass ? `(?!.*${symClass}$)` : "";
+  const lo = Math.max(1, Math.min(minLen, maxLen, 32));
+  const hi = Math.max(lo, Math.min(maxLen, 32));
+  return new RegExp(`^${noDoubleDot}${noLeading}${noTrailing}[A-Za-z0-9${escaped}]{${lo},${hi}}$`);
 }
 
 /** Renders the allowed symbols with spaces so they are readable in a hint. */

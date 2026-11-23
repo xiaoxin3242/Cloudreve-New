@@ -214,8 +214,13 @@ func ValidateRemark(remark string) error {
 // global setting). A non-empty whitelist applies to generated slugs as well,
 // so one of its words is used as prefix.
 func UniqueSlug(ctx context.Context, dep dependency.Dep, settings Settings, domainID int, randomLen int) (string, error) {
+	// The generated slug must satisfy the rules of its OWN domain: a dedicated
+	// domain with a 1-3 character random length would be rejected forever by
+	// the historical module-wide bounds, so both the length and the validation
+	// follow domainSlugLimits here.
+	minLen, maxLen, domainRandom := domainSlugLimits(ctx, dep, settings, domainID)
 	if randomLen <= 0 {
-		randomLen = settings.Length
+		randomLen = domainRandom
 	}
 	keywords := LoadKeywords(ctx, dep)
 	// Only ASCII words can be used as a prefix: a Chinese keyword would generate
@@ -253,7 +258,7 @@ func UniqueSlug(ctx context.Context, dep dependency.Dep, settings Settings, doma
 			}
 			slug = word + suffix
 		}
-		if err := ValidateSlug(ctx, dep, slug, settings); err != nil {
+		if err := validateSlugLimits(ctx, dep, slug, settings, minLen, maxLen); err != nil {
 			continue
 		}
 		taken, err := SlugTaken(ctx, dep, slug, domainID)
