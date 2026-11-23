@@ -1900,3 +1900,166 @@ func TestDenyAllScopeSwitch(t *testing.T) {
 		t.Fatal("deny_all must be off after the save")
 	}
 }
+
+// TestPerDomainSlugRules exercises the per-domain slug configuration end to
+// end: dedicated-domain length bounds (down to 1 character), the random
+// generation length, the case-insensitive rebind guard and the picker
+// ordering for explicitly granted users.
+func TestPerDomainSlugRules(t *testing.T) {
+	ctx := context.Background()
+	dep := newShortLinkTestDep(t)
+	InvalidateKeywords()
+	InvalidateDomains()
+	InvalidateSlugCache()
+	defer func() {
+		InvalidateKeywords()
+		InvalidateDomains()
+		InvalidateSlugCache()
+	}()
+	if err := EnsureSchema(ctx, dep, dep.Logger()); err != nil {
+		t.Fatalf("ensure schema: %v", err)
+	}
+
+	settings := Settings{Length: 8, AllowCustom: true}
+
+	// A dedicated domain allowing 1-4 character slugs, 2-character randoms,
+	// granted to user 7 only.
+	domain, err := SaveDomain(ctx, dep, DomainInput{
+		URL:          "http://dedicated.test",
+		Enabled:      true,
+		Weight:       50,
+		FallbackURL:  "",
+		AllowedUsers: []int64{7},
+		MinLength:    1,
+		MaxLength:    4,
+		RandomLength: 2,
+	})
+	if err != nil {
+		t.Fatalf("save dedicated domain: %v", err)
+	}
+	if domain.MinLength != 1 || domain.MaxLength != 4 || domain.RandomLength != 2 {
+		t.Fatalf("domain length config not persisted: %d/%d/%d", domain.MinLength, domain.MaxLength, domain.RandomLength)
+	}
+
+	// A reversed range must be rejected instead of silently swapped.
+	if _, err := SaveDomain(ctx, dep, DomainInput{
+		URL: "http://reversed.test", Enabled: true, MinLength: 5, MaxLength: 2,
+	}); err == nil {
+		t.Fatal("min > max must be rejected")
+	}
+
+	// A 1-character custom slug is accepted on the dedicated domain.
+	link, err := Create(ctx, dep, CreateInput{
+		Slug: "a", DirectLinkID: 501, FileName: "f", OwnerID: 7, CreatedBy: 7, DomainID: domain.ID,
+	}, settings, "")
+	if err != nil {
+		t.Fatalf("create 1-char slug: %v", err)
+	}
+	// The same slug would be REJECTED on the default domain: it keeps its own
+	// 4-32 rule, which is exactly the independence being tested.
+	if _, err := Create(ctx, dep, CreateInput{
+		Slug: "a", DirectLinkID: 502, FileName: "f", OwnerID: 7, CreatedBy: 7, DomainID: 0,
+	}, settings, ""); err == nil {
+		t.Fatal("1-char slug must be rejected on the default domain")
+	}
+	// Cross-namespace coexistence still works with a slug valid for both.
+	_, err = Create(ctx, dep, CreateInput{
+		Slug: "aaaa", DirectLinkID: 502, FileName: "f", OwnerID: 7, CreatedBy: 7, DomainID: 0,
+	}, settings, "")
+	if err != nil {
+		t.Fatalf("4-char slug on the default domain must be allowed: %v", err)
+	}
+	dedicatedAAAA, err := Create(ctx, dep, CreateInput{
+		Slug: "aaaa", DirectLinkID: 503, FileName: "f", OwnerID: 7, CreatedBy: 7, DomainID: domain.ID,
+	}, settings, "")
+	if err != nil {
+		t.Fatalf("same slug on the dedicated domain must be allowed: %v", err)
+	}
+
+	// Over the dedicated maximum: rejected.
+	if _, err := Create(ctx, dep, CreateInput{
+		Slug: "abcde", DirectLinkID: 504, FileName: "f", OwnerID: 7, CreatedBy: 7, DomainID: domain.ID,
+	}, settings, ""); err == nil {
+		t.Fatal("5-char slug must be rejected by the dedicated max")
+	}
+
+	// Generated slugs follow the dedicated random length (2 characters).
+	generated, err := Create(ctx, dep, CreateInput{
+		DirectLinkID: 505, FileName: "f", OwnerID: 7, CreatedBy: 7, DomainID: domain.ID,
+	}, settings, "")
+	if err != nil {
+		t.Fatalf("create generated slug: %v", err)
+	}
+	if len(generated.Slug) != 2 {
+		t.Fatalf("generated slug length = %d, want 2", len(generated.Slug))
+	}
+
+	// The rename on the dedicated domain accepts 1 character as well.
+	if err := UpdateSlug(ctx, dep, link.ID, "z", settings, domain.ID); err != nil {
+		t.Fatalf("rename to 1-char slug: %v", err)
+	}
+
+	// Explicit case-insensitive collision: a 4-char slug is valid on BOTH
+	// domains, so rebinding it must be rejected by the LOWER guard.
+	_, err = Create(ctx, dep, CreateInput{
+		Slug: "zzzz", DirectLinkID: 506, FileName: "f", OwnerID: 7, CreatedBy: 7, DomainID: domain.ID,
+	}, settings, "")
+	if err != nil {
+		t.Fatalf("create zzzz on dedicated domain: %v", err)
+	}
+	zzDefault, err := Create(ctx, dep, CreateInput{
+		Slug: "ZZZZ", DirectLinkID: 507, FileName: "f", OwnerID: 7, CreatedBy: 7, DomainID: 0,
+	}, settings, "")
+	if err != nil {
+		t.Fatalf("create ZZZZ on default domain: %v", err)
+	}
+	if _, err := SetDomain(ctx, dep, []int{zzDefault.ID}, domain.ID); err == nil {
+		t.Fatal("case-insensitive rebind collision must be rejected")
+	}
+	// A non-conflicting rebind: the generated 2-char link has no counterpart
+	// on the default domain, so moving it there must succeed.
+	if _, err := SetDomain(ctx, dep, []int{generated.ID}, 0); err != nil {
+		t.Fatalf("non-conflicting rebind must succeed: %v", err)
+	}
+
+	// Explicitly granted users see their dedicated domains first; the picker
+	// also contains the default domain implicitly on the frontend, so here the
+	// service list is checked for the ordering and the filtering.
+	granted, err := EnabledDomainsForUser(ctx, dep, 7)
+	if err != nil {
+		t.Fatalf("enabled domains for granted user: %v", err)
+	}
+	if len(granted) == 0 || granted[0].ID != domain.ID {
+		t.Fatalf("dedicated domain must sort first for the granted user")
+	}
+	denied, err := EnabledDomainsForUser(ctx, dep, 999)
+	if err != nil {
+		t.Fatalf("enabled domains for other user: %v", err)
+	}
+	for _, d := range denied {
+		if d.ID == domain.ID {
+			t.Fatalf("dedicated domain must be hidden from users not on the list")
+		}
+	}
+
+	// Deleting the domain unbinds its links back to the default scope, with a
+	// case-insensitive rename for the colliding slug ("aaaa" already lives
+	// there as dedicatedAAAA; "z" from link is free and moves unchanged).
+	if _, err := DeleteDomains(ctx, dep, []int{domain.ID}); err != nil {
+		t.Fatalf("delete domain: %v", err)
+	}
+	moved, err := Get(ctx, dep, link.ID, "")
+	if err != nil {
+		t.Fatalf("read moved link: %v", err)
+	}
+	if moved == nil || moved.DomainID != 0 || moved.Slug != "z" {
+		t.Fatalf("non-colliding link must move unchanged, got %+v", moved)
+	}
+	renamed, err := Get(ctx, dep, dedicatedAAAA.ID, "")
+	if err != nil {
+		t.Fatalf("read renamed link: %v", err)
+	}
+	if renamed == nil || renamed.Slug != "aaaa-2" {
+		t.Fatalf("colliding slug must be renamed deterministically, got %+v", renamed)
+	}
+}
