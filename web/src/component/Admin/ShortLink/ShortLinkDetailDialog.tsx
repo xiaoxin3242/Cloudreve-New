@@ -350,6 +350,10 @@ const ShortLinkDetailDialog = ({
 
   // Per-link hotlink guard; visible behind the admin/user switches.
   const canHotlink = isAdmin ? policy?.hotlink_admin === true : policy?.hotlink_user === true;
+  // IP quick-block only works when the trail shows full IPs: with masking on,
+  // the user sees "1.2.3.*" and storing that as an exact rule would never
+  // match a real visitor. Admins always see full IPs.
+  const canBlockIP = canBlock && (isAdmin || policy?.mask_ip !== true);
   const hotlinkDirty =
     hotlinkMode !== ((link.hotlink_mode as string) ?? "") ||
     hotlinkDomains !== (link.hotlink_domains ?? []).join("\n") ||
@@ -1122,15 +1126,17 @@ const ShortLinkDetailDialog = ({
             </Typography>
             {canBlock && (
               <Stack direction="row" flexWrap="wrap" useFlexGap spacing={1} sx={{ pt: 1 }}>
-                <Button
-                  size="small"
-                  variant="outlined"
-                  color="warning"
-                  disabled={busy || !visitDetail?.ip}
-                  onClick={() => quickBlock("ip", visitDetail?.ip ?? "")}
-                >
-                  {t("shortlink.blockThisIp")}
-                </Button>
+                {canBlockIP && (
+                  <Button
+                    size="small"
+                    variant="outlined"
+                    color="warning"
+                    disabled={busy || !visitDetail?.ip}
+                    onClick={() => quickBlock("ip", visitDetail?.ip ?? "")}
+                  >
+                    {t("shortlink.blockThisIp")}
+                  </Button>
+                )}
                 <Button
                   size="small"
                   variant="outlined"
