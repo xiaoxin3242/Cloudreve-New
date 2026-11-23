@@ -2,10 +2,16 @@ package cache
 
 import (
 	"encoding/gob"
+	"time"
 )
 
 func init() {
 	gob.Register(map[string]itemWithTTL{})
+	// Values stored in the KV (e.g. quota grace timestamps) are kept as
+	// interface fields inside itemWithTTL: gob refuses to encode an
+	// unregistered concrete type, which made every Persist/Set of the cache
+	// fail with "type not registered for interface: time.Time".
+	gob.Register(time.Time{})
 }
 
 // Driver 键值缓存存储容器

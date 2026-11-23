@@ -2,9 +2,11 @@ package email
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	htmltemplate "html/template"
 	"net/url"
+	"strconv"
 	"strings"
 	"text/template"
 
@@ -12,6 +14,83 @@ import (
 	"github.com/cloudreve/Cloudreve/v4/inventory"
 	"github.com/cloudreve/Cloudreve/v4/pkg/setting"
 )
+
+// emailFuncMap exposes helper functions to all non-HTML email templates, so
+// site-configured templates (receipt for example) can format prices without
+// failing with "function formatPrice not defined".
+var emailFuncMap = template.FuncMap{
+	"formatPrice": formatPrice,
+}
+
+// formatPrice renders a price stored in minor units. Supported calls:
+//
+//	formatPrice 1234              -> "12.34"  (100 minor units per major)
+//	formatPrice 1234 100 "¥"      -> "¥12.34" (custom divisor and currency mark)
+func formatPrice(args ...any) (string, error) {
+	if len(args) == 0 {
+		return "", errors.New("formatPrice requires at least one argument")
+	}
+
+	amount, ok := toInt64(args[0])
+	if !ok {
+		return "", fmt.Errorf("formatPrice: unsupported amount %v", args[0])
+	}
+
+	divisor := int64(100)
+	if len(args) >= 2 {
+		if d, ok := toInt64(args[1]); ok && d > 0 {
+			divisor = d
+		}
+	}
+
+	mark := ""
+	if len(args) >= 3 {
+		mark, _ = args[2].(string)
+	}
+
+	neg := amount < 0
+	abs := amount
+	if neg {
+		abs = -abs
+	}
+
+	res := fmt.Sprintf("%s%s.%02d", mark, strconv.FormatInt(abs/divisor, 10), abs%divisor)
+	if neg {
+		res = "-" + res
+	}
+	return res, nil
+}
+
+func toInt64(v any) (int64, bool) {
+	switch value := v.(type) {
+	case int:
+		return int64(value), true
+	case int8:
+		return int64(value), true
+	case int16:
+		return int64(value), true
+	case int32:
+		return int64(value), true
+	case int64:
+		return value, true
+	case uint:
+		return int64(value), true
+	case uint8:
+		return int64(value), true
+	case uint16:
+		return int64(value), true
+	case uint32:
+		return int64(value), true
+	case uint64:
+		return int64(value), true
+	case float32:
+		return int64(value), true
+	case float64:
+		return int64(value), true
+	default:
+		return 0, false
+	}
+}
 
 type CommonContext struct {
 	SiteBasic *setting.SiteBasic
@@ -212,7 +291,7 @@ func NewQuotaExceedEmail(ctx context.Context, settings setting.Provider, user *e
 }
 
 func renderEmailTemplates(name string, selected setting.EmailTemplate, data map[string]any) (string, string, error) {
-	tmplTitle, err := template.New(name + "Title").Parse(selected.Title)
+	tmplTitle, err := template.New(name + "Title").Funcs(emailFuncMap).Parse(selected.Title)
 	if err != nil {
 		return "", "", fmt.Errorf("failed to parse email title: %w", err)
 	}
@@ -222,7 +301,7 @@ func renderEmailTemplates(name string, selected setting.EmailTemplate, data map[
 		return "", "", fmt.Errorf("failed to execute email title: %w", err)
 	}
 
-	tmplBody, err := template.New(name + "Body").Parse(selected.Body)
+	tmplBody, err := template.New(name + "Body").Funcs(emailFuncMap).Parse(selected.Body)
 	if err != nil {
 		return "", "", fmt.Errorf("failed to parse email template: %w", err)
 	}
