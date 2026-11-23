@@ -8,6 +8,11 @@ import LanguageDetector from "i18next-browser-languagedetector";
 import ChainedBackend from "i18next-chained-backend";
 import LocalStorageBackend from "i18next-localstorage-backend";
 
+// Injected by vite.config.ts: the assets version plus the build date. Every
+// rebuild changes it, which drops the localStorage translation cache and
+// forces a re-fetch - new keys can no longer show as raw IDs after a release.
+declare const __I18N_BUILD_VERSION__: string;
+
 // eslint-disable-next-line @typescript-eslint/ban-ts-ignore
 // @ts-ignore
 i18n
@@ -34,8 +39,10 @@ i18n
             backendOptions: [
               {
                 expirationTime: 7 * 24 * 60 * 60 * 1000, // 7 days
-                prefix: "i18next_res_v4191_20261122_",
-                defaultVersion: "4.19.1-20261122",
+                // The prefix stays stable so a version bump overwrites the old
+                // cache entries instead of leaking stale keys forever.
+                prefix: "i18next_res_",
+                defaultVersion: __I18N_BUILD_VERSION__,
               },
               {
                 loadPath: "/locales/{{lng}}/{{ns}}.json",

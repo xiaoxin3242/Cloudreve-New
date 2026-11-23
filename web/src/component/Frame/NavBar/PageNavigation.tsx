@@ -344,6 +344,15 @@ const PageNavigation = () => {
             const keys = await caches.keys();
             await Promise.all(keys.map((key) => caches.delete(key)));
           }
+          // The i18next localStorage cache carries the translated files: drop
+          // it too, otherwise new translation keys keep showing as raw IDs.
+          try {
+            Object.keys(localStorage)
+              .filter((key) => key.startsWith("i18next_res_"))
+              .forEach((key) => localStorage.removeItem(key));
+          } catch {
+            // ignore storage failures
+          }
         } catch {
           // Best effort: still reload, the network refreshes what it can.
         }

@@ -114,6 +114,9 @@ const ShortLinkList = () => {
   const [pageTab, setPageTab] = useState(0);
   // One policy fetch backs both the default-domain label and the block tab.
   const [blockEnabled, setBlockEnabled] = useState(false);
+  // Incremented while the block tab is active: the header refresh button then
+  // re-fetches the rules and the log instead of the (hidden) link list.
+  const [blockReloadKey, setBlockReloadKey] = useState(0);
   useEffect(() => {
     dispatch(getShortLinkPolicy())
       .then((res) => {
@@ -324,7 +327,11 @@ const ShortLinkList = () => {
           </Box>
           <Stack direction="row" spacing={1}>
             <Tooltip title={t("shortlink.refresh")}>
-              <Button size="small" onClick={refresh} startIcon={<ArrowClockwise fontSize="small" />}>
+              <Button
+                size="small"
+                onClick={() => (pageTab === 1 ? setBlockReloadKey((k) => k + 1) : refresh())}
+                startIcon={<ArrowClockwise fontSize="small" />}
+              >
                 {t("shortlink.refresh")}
               </Button>
             </Tooltip>
@@ -338,7 +345,9 @@ const ShortLinkList = () => {
           <Tab label={t("shortlink.pageTabLinks")} />
           {blockEnabled && <Tab label={t("shortlink.pageTabBlocks")} />}
         </Tabs>
-        {pageTab === 1 && blockEnabled && <ShortLinkBlockManager admin />}
+        {pageTab === 1 && blockEnabled && (
+          <ShortLinkBlockManager admin reloadKey={blockReloadKey} />
+        )}
         {/* The dialogs at the end of this container must stay mounted on the
         block tab as well (they render through a portal, the box itself is
         just hidden): unmounting them broke the header "settings" button. */}

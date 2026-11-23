@@ -85,6 +85,10 @@ export default defineConfig({
   ],
   define: {
     __ASSETS_VERSION__: JSON.stringify(assetsVersion),
+    // The i18next localStorage cache version: it embeds the build date so
+    // every rebuild invalidates the cached translation files - a new release
+    // with new keys can no longer show raw keys for a week.
+    __I18N_BUILD_VERSION__: JSON.stringify(`${assetsVersion}-${new Date().toISOString().slice(0, 10)}`),
   },
   build: {
     outDir: "build", // keep same as v3 with minimal changes

@@ -60,9 +60,10 @@ import TimeBadge from "../Common/TimeBadge";
  * Shared block-rule manager behind the "block management" tab of the short
  * link pages. admin=false shows the caller's own rules and the log entries of
  * their links; admin=true shows the global admin rules and every blocked
- * attempt plus the JSON export.
+ * attempt plus the JSON export. A changed reloadKey re-fetches everything,
+ * which the page header's refresh button uses while this tab is active.
  */
-const ShortLinkBlockManager = ({ admin }: { admin: boolean }) => {
+const ShortLinkBlockManager = ({ admin, reloadKey = 0 }: { admin: boolean; reloadKey?: number }) => {
   const dispatch = useAppDispatch();
   // The namespace depends on the caller scope; a thin wrapper keeps the
   // dynamic-namespace calls out of the typed useTranslation signature.
@@ -116,7 +117,7 @@ const ShortLinkBlockManager = ({ admin }: { admin: boolean }) => {
   }, [loadRules]);
   useEffect(() => {
     loadHits();
-  }, [loadHits]);
+  }, [loadHits, reloadKey]);
 
   const save = (input: ShortLinkBlockRuleInput) => {
     setBusy(true);
