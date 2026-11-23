@@ -438,7 +438,12 @@ export function createFileShortLink(data: {
   expires_at?: string;
   max_visits?: number;
 }): ThunkResponse<ShortLink> {
-  return async (dispatch) => await dispatch(send("/file/shortlink", { method: "POST", data }, { ...defaultOpts }));
+  // Errors are surfaced inside the short link dialog as a localized alert;
+  // the default global snackbar would duplicate them in raw English.
+  return async (dispatch) =>
+    await dispatch(
+      send("/file/shortlink", { method: "POST", data }, { ...defaultOpts, bypassSnackbar: () => true }),
+    );
 }
 
 export function listFileShortLinks(uri: string): ThunkResponse<ShortLink[]> {
@@ -449,7 +454,11 @@ export function listFileShortLinks(uri: string): ThunkResponse<ShortLink[]> {
 }
 
 export function deleteFileShortLink(id: number): ThunkResponse<void> {
-  return async (dispatch) => await dispatch(send(`/file/shortlink/${id}`, { method: "DELETE" }, { ...defaultOpts }));
+  // The dialog shows the failure itself; skip the global snackbar.
+  return async (dispatch) =>
+    await dispatch(
+      send(`/file/shortlink/${id}`, { method: "DELETE" }, { ...defaultOpts, bypassSnackbar: () => true }),
+    );
 }
 
 /** Lists every short link owned by the current user. */
@@ -592,13 +601,24 @@ export function listFileBlockRules(): ThunkResponse<ShortLinkBlockRule[]> {
 }
 
 export function saveFileBlockRule(rule: ShortLinkBlockRuleInput): ThunkResponse<ShortLinkBlockRule> {
+  // The block manager renders its own error alert; skip the global snackbar.
   return async (dispatch) =>
-    await dispatch(send("/file/shortlink/block", { method: "POST", data: blockPayload(rule) }, { ...defaultOpts }));
+    await dispatch(
+      send("/file/shortlink/block", { method: "POST", data: blockPayload(rule) }, {
+        ...defaultOpts,
+        bypassSnackbar: () => true,
+      }),
+    );
 }
 
 export function deleteFileBlockRules(ids: number[]): ThunkResponse<{ affected: number }> {
   return async (dispatch) =>
-    await dispatch(send("/file/shortlink/block/delete", { method: "POST", data: { ids } }, { ...defaultOpts }));
+    await dispatch(
+      send("/file/shortlink/block/delete", { method: "POST", data: { ids } }, {
+        ...defaultOpts,
+        bypassSnackbar: () => true,
+      }),
+    );
 }
 
 export function listFileBlockHits(page = 1, pageSize = 20): ThunkResponse<ShortLinkBlockHitList> {
@@ -613,8 +633,11 @@ export function listFileBlockHits(page = 1, pageSize = 20): ThunkResponse<ShortL
 }
 
 export function clearFileBlockHits(): ThunkResponse<{ affected: number }> {
+  // The block manager renders its own error alert; skip the global snackbar.
   return async (dispatch) =>
-    await dispatch(send("/file/shortlink/block/hits/clear", { method: "POST" }, { ...defaultOpts }));
+    await dispatch(
+      send("/file/shortlink/block/hits/clear", { method: "POST" }, { ...defaultOpts, bypassSnackbar: () => true }),
+    );
 }
 
 /* Admin scope: global rules and the whole log. */
@@ -624,13 +647,24 @@ export function listAdminBlockRules(): ThunkResponse<ShortLinkBlockRule[]> {
 }
 
 export function saveAdminBlockRule(rule: ShortLinkBlockRuleInput): ThunkResponse<ShortLinkBlockRule> {
+  // The block manager renders its own error alert; skip the global snackbar.
   return async (dispatch) =>
-    await dispatch(send("/admin/shortlink/block", { method: "POST", data: blockPayload(rule) }, { ...defaultOpts }));
+    await dispatch(
+      send("/admin/shortlink/block", { method: "POST", data: blockPayload(rule) }, {
+        ...defaultOpts,
+        bypassSnackbar: () => true,
+      }),
+    );
 }
 
 export function deleteAdminBlockRules(ids: number[]): ThunkResponse<{ affected: number }> {
   return async (dispatch) =>
-    await dispatch(send("/admin/shortlink/block/delete", { method: "POST", data: { ids } }, { ...defaultOpts }));
+    await dispatch(
+      send("/admin/shortlink/block/delete", { method: "POST", data: { ids } }, {
+        ...defaultOpts,
+        bypassSnackbar: () => true,
+      }),
+    );
 }
 
 export function listAdminBlockHits(page = 1, pageSize = 20): ThunkResponse<ShortLinkBlockHitList> {
@@ -645,8 +679,11 @@ export function listAdminBlockHits(page = 1, pageSize = 20): ThunkResponse<Short
 }
 
 export function clearAdminBlockHits(): ThunkResponse<{ affected: number }> {
+  // The block manager renders its own error alert; skip the global snackbar.
   return async (dispatch) =>
-    await dispatch(send("/admin/shortlink/block/hits/clear", { method: "POST" }, { ...defaultOpts }));
+    await dispatch(
+      send("/admin/shortlink/block/hits/clear", { method: "POST" }, { ...defaultOpts, bypassSnackbar: () => true }),
+    );
 }
 
 export function exportAdminBlockHits(): ThunkResponse<void> {
