@@ -184,7 +184,19 @@ const ShortLinkStatsPanel = ({ linkId, admin, ns = "dashboard", initialRange }: 
                 ["browser", t("shortlink.browserStats"), browsers],
               ] as const
             ).map(([kind, title, items]) => (
-              <Paper key={kind} variant="outlined" sx={{ flex: 1, p: 2 }}>
+              <Paper
+                key={kind}
+                variant="outlined"
+                sx={{
+                  flex: 1,
+                  p: 2,
+                  // Clicking a pie sector focuses the recharts wrapper, whose
+                  // browser-default focus ring paints a black box over the
+                  // chart; the chart has no keyboard interaction, so drop it.
+                  "& .recharts-wrapper:focus, & .recharts-wrapper:focus-visible, & .recharts-surface:focus":
+                    { outline: "none" },
+                }}
+              >
                 <Typography variant="subtitle2" sx={{ mb: 1 }}>
                   {title}
                 </Typography>

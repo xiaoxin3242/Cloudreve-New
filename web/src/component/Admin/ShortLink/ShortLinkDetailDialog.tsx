@@ -563,7 +563,8 @@ const ShortLinkDetailDialog = ({
                 <Paper variant="outlined">
                   <ButtonBase
                     sx={{ width: "100%", textAlign: "left", p: 1.5, borderRadius: 1 }}
-                    onClick={() => setTab(2)}
+                    disabled={busy}
+                    onClick={pickTarget}
                   >
                     <Stack direction="row" alignItems="center" spacing={1.5} sx={{ width: "100%" }}>
                       <FileIcon
@@ -819,6 +820,43 @@ const ShortLinkDetailDialog = ({
 
         {tab === 2 && (
           <Stack spacing={2}>
+            <Box>
+              <Typography variant="subtitle2" sx={{ mb: 0.5 }}>
+                {t("shortlink.replaceTarget")}
+              </Typography>
+              <Typography variant="caption" color="text.secondary" sx={{ display: "block", mb: 1 }}>
+                {t("shortlink.replaceTargetHint")}
+              </Typography>
+              {/* Same card shape as the bound file in the overview tab: tap to
+              open the target picker, the new file lands after it resolves.
+              Placed first: replacing the bound file is the most common edit. */}
+              <Paper variant="outlined">
+                <ButtonBase
+                  sx={{ width: "100%", textAlign: "left", p: 1.5, borderRadius: 1 }}
+                  disabled={busy}
+                  onClick={pickTarget}
+                >
+                  <Stack direction="row" alignItems="center" spacing={1.5} sx={{ width: "100%" }}>
+                    <FileIcon
+                      file={{ type: FileType.file, name: link.file_name_live || link.file_name || "" }}
+                      iconProps={{ fontSize: "medium" }}
+                      sx={{ flexShrink: 0 }}
+                    />
+                    <Box sx={{ minWidth: 0, flex: 1 }}>
+                      <Typography variant="body2" noWrap>
+                        {link.file_name_live || link.file_name || "-"}
+                      </Typography>
+                      <Typography variant="caption" color="text.secondary" noWrap sx={{ display: "block" }}>
+                        {t("shortlink.boundFile")}
+                        {link.file_size ? ` · ${sizeToString(link.file_size)}` : ""}
+                      </Typography>
+                    </Box>
+                    <Edit fontSize="small" sx={{ color: "text.secondary", flexShrink: 0 }} />
+                  </Stack>
+                </ButtonBase>
+              </Paper>
+            </Box>
+
             <Stack direction={{ xs: "column", sm: "row" }} spacing={1.5} alignItems={{ sm: "flex-start" }}>
               <Box sx={{ flex: 1, minWidth: 0 }}>
                 <ShortLinkUrlField
@@ -1048,41 +1086,6 @@ const ShortLinkDetailDialog = ({
               )}
             </Box>
 
-            <Box>
-              <Typography variant="subtitle2" sx={{ mb: 0.5 }}>
-                {t("shortlink.replaceTarget")}
-              </Typography>
-              <Typography variant="caption" color="text.secondary" sx={{ display: "block", mb: 1 }}>
-                {t("shortlink.replaceTargetHint")}
-              </Typography>
-              {/* Same card shape as the bound file in the overview tab: tap to
-              open the target picker, the new file lands after it resolves. */}
-              <Paper variant="outlined">
-                <ButtonBase
-                  sx={{ width: "100%", textAlign: "left", p: 1.5, borderRadius: 1 }}
-                  disabled={busy}
-                  onClick={pickTarget}
-                >
-                  <Stack direction="row" alignItems="center" spacing={1.5} sx={{ width: "100%" }}>
-                    <FileIcon
-                      file={{ type: FileType.file, name: link.file_name_live || link.file_name || "" }}
-                      iconProps={{ fontSize: "medium" }}
-                      sx={{ flexShrink: 0 }}
-                    />
-                    <Box sx={{ minWidth: 0, flex: 1 }}>
-                      <Typography variant="body2" noWrap>
-                        {link.file_name_live || link.file_name || "-"}
-                      </Typography>
-                      <Typography variant="caption" color="text.secondary" noWrap sx={{ display: "block" }}>
-                        {t("shortlink.boundFile")}
-                        {link.file_size ? ` · ${sizeToString(link.file_size)}` : ""}
-                      </Typography>
-                    </Box>
-                    <Edit fontSize="small" sx={{ color: "text.secondary", flexShrink: 0 }} />
-                  </Stack>
-                </ButtonBase>
-              </Paper>
-            </Box>
           </Stack>
         )}
 
