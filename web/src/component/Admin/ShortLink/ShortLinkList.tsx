@@ -35,6 +35,7 @@ import { useTranslation } from "react-i18next";
 import {
   batchShortLinks,
   exportShortLinks,
+  getShortLinkPolicy,
   getShortLinkStats,
   listShortLinkDomains,
   listShortLinks,
@@ -103,6 +104,8 @@ const ShortLinkList = () => {
   const [domainPickerOpen, setDomainPickerOpen] = useState(false);
   const [domainPickerValue, setDomainPickerValue] = useState(0);
   const [domains, setDomains] = useState<ShortLinkDomain[]>([]);
+  // The "default domain" option spells out the origin it resolves to.
+  const [baseDomain, setBaseDomain] = useState("");
 
   const buildParams = useCallback(() => {
     const toIso = (value: string, endOfMinute: boolean) => {
@@ -544,6 +547,9 @@ const ShortLinkList = () => {
                   dispatch(listShortLinkDomains())
                     .then((res) => setDomains(res ?? []))
                     .catch(() => undefined);
+                  dispatch(getShortLinkPolicy())
+                    .then((res) => setBaseDomain(res?.base_domain ?? ""))
+                    .catch(() => undefined);
                 }}
               >
                 {t("shortlink.batchSetDomain")}
@@ -874,7 +880,10 @@ const ShortLinkList = () => {
                 value={domainPickerValue}
                 onChange={(e) => setDomainPickerValue(Number(e.target.value))}
               >
-                <MenuItem value={0}>{t("shortlink.defaultDomain")}</MenuItem>
+                <MenuItem value={0}>
+                  {t("shortlink.defaultDomain")}
+                  {baseDomain ? `（${baseDomain}）` : ""}
+                </MenuItem>
                 {domains.map((d) => (
                   <MenuItem key={d.id} value={d.id}>
                     {d.note ? `${d.note}（${d.url}）` : d.url}

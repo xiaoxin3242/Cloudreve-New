@@ -111,7 +111,10 @@ func UserShortLinkPolicy(c *gin.Context) {
 		ForceDownload bool            `json:"force_download"`
 		Domains       []domainPayload `json:"domains"`
 		DomainHint    string          `json:"domain_hint"`
-	}{s.Enabled && shortlink.Ready(), s.AllowCustom, s.SymbolSet(), shortlink.SlugMinLen, shortlink.SlugMaxLen, shortlink.RemarkMaxLen, s.ForceDownload, payload, s.DomainHint}})
+		Prefix        string          `json:"prefix"`
+		BaseDomain    string          `json:"base_domain"`
+	}{s.Enabled && shortlink.Ready(), s.AllowCustom, s.SymbolSet(), shortlink.SlugMinLen, shortlink.SlugMaxLen, shortlink.RemarkMaxLen, s.ForceDownload, payload, s.DomainHint,
+		s.Prefix, shortlink.DomainBase(c, dep, s, dep.SettingProvider().SiteURL(c).String(), 0)}})
 }
 
 // UserCreateShortLink creates a short link for one of the current user's files.

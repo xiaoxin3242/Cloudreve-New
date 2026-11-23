@@ -113,7 +113,9 @@ const ShortLinkTargetPicker = () => {
             {t("application:setting.shortlinkTargetHint")}
           </Typography>
         </Stack>
-        <FolderPicker initialPath={initialPath} />
+        {/* The short link target is always a concrete file, so the file list
+        has to render on phones as well - the default skips it there. */}
+        <FolderPicker initialPath={initialPath} skipRender={false} />
       </DialogContent>
     </DraggableDialog>
   );

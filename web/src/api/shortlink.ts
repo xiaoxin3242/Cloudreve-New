@@ -118,6 +118,10 @@ export interface ShortLinkPolicy {
   domains: ShortLinkDomainOption[];
   /** Admin-editable HTML shown near every user-facing domain selector. */
   domain_hint: string;
+  /** Public route prefix ("/l"). */
+  prefix: string;
+  /** Origin of the default domain (custom short link domain or the site URL). */
+  base_domain: string;
 }
 
 /** A domain a user may pick when creating or editing a short link. */

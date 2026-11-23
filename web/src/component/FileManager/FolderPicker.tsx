@@ -27,9 +27,16 @@ export interface FolderPickerProps {
   disableSharedWithMe?: boolean;
   disableTrash?: boolean;
   initialPath?: string;
+  /**
+   * The file list is not rendered on phones by default: the classic pickers
+   * (copy/move destinations) only need the folder tree, and the list would be
+   * dead weight there. Pickers that must select a concrete file - the short
+   * link target for example - pass false to always render it.
+   */
+  skipRender?: boolean;
 }
 
-const FolderPicker = ({ disableSharedWithMe, disableTrash, initialPath }: FolderPickerProps) => {
+const FolderPicker = ({ disableSharedWithMe, disableTrash, initialPath, skipRender }: FolderPickerProps) => {
   const theme = useTheme();
   const isMobile = useMediaQuery(theme.breakpoints.down("sm"));
   const path = useAppSelector((state) => state.fileManager[FileManagerIndex.main].path);
@@ -60,7 +67,11 @@ const FolderPicker = ({ disableSharedWithMe, disableTrash, initialPath }: Folder
           }}
           sx={{ height: isMobile ? "initial" : "100%" }}
         >
-          <FileManager index={FileManagerIndex.selector} initialPath={initialPath ?? path} skipRender={isMobile} />
+          <FileManager
+            index={FileManagerIndex.selector}
+            initialPath={initialPath ?? path}
+            skipRender={skipRender ?? isMobile}
+          />
         </StyledGridItem>
         <ContextMenu fmIndex={FileManagerIndex.selector} />
       </Grid>

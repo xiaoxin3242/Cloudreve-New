@@ -8,6 +8,7 @@ import {
   DialogTitle,
   FormControl,
   FormControlLabel,
+  InputAdornment,
   InputLabel,
   MenuItem,
   Select,
@@ -83,6 +84,14 @@ const ShortLinkDialog = ({ open, uri, fileName, onClose }: ShortLinkDialogProps)
       ? t("application:modals.shortLinkSlugHintDynamic", { min, max, symbols })
       : t("application:modals.shortLinkSlugHintPlain", { min, max });
   }, [allowedSymbols, policy, t]);
+
+  // Live preview of the address the typed code will live under: it follows the
+  // domain selector, so the user always sees the full URL they are about to
+  // share instead of guessing what "default domain" resolves to.
+  const previewBase = useMemo(() => {
+    const domain = domainId > 0 ? policy?.domains?.find((d) => d.id === domainId)?.url : policy?.base_domain;
+    return (domain ?? "") + "/" + (policy?.prefix ?? "") + "/";
+  }, [policy, domainId]);
 
   const load = useCallback(() => {
     if (!uri) return;
@@ -225,6 +234,21 @@ const ShortLinkDialog = ({ open, uri, fileName, onClose }: ShortLinkDialogProps)
                 error={slugInvalid}
                 helperText={policy?.allow_custom === false ? t("application:modals.shortLinkCustomDisabled") : slugHint}
                 sx={{ flex: 1 }}
+                InputProps={{
+                  startAdornment: (
+                    <InputAdornment position="start" sx={{ maxWidth: "55%" }}>
+                      <Typography
+                        variant="body2"
+                        color="text.secondary"
+                        noWrap
+                        title={previewBase}
+                        sx={{ fontFamily: "monospace" }}
+                      >
+                        {previewBase}
+                      </Typography>
+                    </InputAdornment>
+                  ),
+                }}
               />
               <Button
                 variant="contained"
@@ -247,7 +271,10 @@ const ShortLinkDialog = ({ open, uri, fileName, onClose }: ShortLinkDialogProps)
                   value={domainId}
                   onChange={(e) => setDomainId(Number(e.target.value))}
                 >
-                  <MenuItem value={0}>{t("application:modals.shortLinkDefaultDomain")}</MenuItem>
+                  <MenuItem value={0}>
+                    {t("application:modals.shortLinkDefaultDomain")}
+                    {policy?.base_domain ? `（${policy.base_domain}）` : ""}
+                  </MenuItem>
                   {policy!.domains.map((d) => (
                     <MenuItem key={d.id} value={d.id}>
                       {d.note ? `${d.note}（${d.url}）` : d.url}

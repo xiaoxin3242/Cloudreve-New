@@ -51,13 +51,13 @@ import {
 } from "../../../api/shortlink.ts";
 import { useAppDispatch } from "../../../redux/hooks.ts";
 import { copyToClipboard, sizeToString } from "../../../util";
+import { selectPath } from "../../../redux/thunks/dialog.ts";
 import { buildSlugRegex, clampRemark, formatSymbols } from "../../../util/shortlink.ts";
 import TimeBadge from "../../Common/TimeBadge";
 import ShortLinkStatsPanel from "../../ShortLink/ShortLinkStatsPanel";
 import { ShortLinkUrlField } from "../../ShortLink/ShortLinkUrlField";
 import { FileType } from "../../../api/explorer.ts";
 import FileIcon from "../../FileManager/Explorer/FileIcon";
-import { PathSelectorForm } from "../../Common/Form/PathSelectorForm.tsx";
 import DraggableDialog from "../../Dialogs/DraggableDialog";
 import Edit from "../../Icons/Edit";
 
@@ -301,6 +301,18 @@ const ShortLinkDetailDialog = ({
       })
       .catch((e) => setError(e instanceof Error ? e.message : t("shortlink.actionFailed")))
       .finally(() => setBusy(false));
+  };
+
+  // The card in the settings tab opens the file picker; the picked file is
+  // applied immediately, mirroring the overview card's tap-to-edit behaviour.
+  const pickTarget = () => {
+    dispatch(selectPath("shortlinkTarget", "", true))
+      .then((path) => {
+        if (path) {
+          replaceTarget(path);
+        }
+      })
+      .catch(() => undefined);
   };
 
   const blacklist = () => {
@@ -710,7 +722,10 @@ const ShortLinkDetailDialog = ({
                   disabled={busy}
                   onChange={(e) => saveDomain(Number(e.target.value))}
                 >
-                  <MenuItem value={0}>{t("shortlink.defaultDomain")}</MenuItem>
+                  <MenuItem value={0}>
+                    {t("shortlink.defaultDomain")}
+                    {policy?.base_domain ? `（${policy.base_domain}）` : ""}
+                  </MenuItem>
                   {domains.map((d) => (
                     <MenuItem key={d.id} value={d.id}>
                       {d.note ? `${d.note}（${d.url}）` : d.url}
@@ -747,23 +762,33 @@ const ShortLinkDetailDialog = ({
               <Typography variant="caption" color="text.secondary" sx={{ display: "block", mb: 1 }}>
                 {t("shortlink.replaceTargetHint")}
               </Typography>
-              <PathSelectorForm
-                variant="shortlinkTarget"
-                allowFile
-                path=""
-                label={t("shortlink.pickFile")}
-                textFieldProps={{
-                  placeholder: link.file_name_live || link.file_name || t("shortlink.pickFile"),
-                }}
-                placeholderIcon={
-                  <FileIcon
-                    file={{ type: FileType.file, name: "" }}
-                    iconProps={{ fontSize: "small" }}
-                    sx={{ ml: 0.5, flexShrink: 0 }}
-                  />
-                }
-                onChange={replaceTarget}
-              />
+              {/* Same card shape as the bound file in the overview tab: tap to
+              open the target picker, the new file lands after it resolves. */}
+              <Paper variant="outlined">
+                <ButtonBase
+                  sx={{ width: "100%", textAlign: "left", p: 1.5, borderRadius: 1 }}
+                  disabled={busy}
+                  onClick={pickTarget}
+                >
+                  <Stack direction="row" alignItems="center" spacing={1.5} sx={{ width: "100%" }}>
+                    <FileIcon
+                      file={{ type: FileType.file, name: link.file_name_live || link.file_name || "" }}
+                      iconProps={{ fontSize: "medium" }}
+                      sx={{ flexShrink: 0 }}
+                    />
+                    <Box sx={{ minWidth: 0, flex: 1 }}>
+                      <Typography variant="body2" noWrap>
+                        {link.file_name_live || link.file_name || "-"}
+                      </Typography>
+                      <Typography variant="caption" color="text.secondary" noWrap sx={{ display: "block" }}>
+                        {t("shortlink.boundFile")}
+                        {link.file_size ? ` · ${sizeToString(link.file_size)}` : ""}
+                      </Typography>
+                    </Box>
+                    <Edit fontSize="small" sx={{ color: "text.secondary", flexShrink: 0 }} />
+                  </Stack>
+                </ButtonBase>
+              </Paper>
             </Box>
           </Stack>
         )}
