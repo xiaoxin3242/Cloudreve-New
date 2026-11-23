@@ -4,7 +4,6 @@ import { useTranslation } from "react-i18next";
 import { DirectLink, FileType } from "../../../../api/explorer.ts";
 import { copyToClipboard } from "../../../../util/index.ts";
 import CopyOutlined from "../../../Icons/CopyOutlined.tsx";
-import BranchForkLink from "../../../Icons/BranchForkLink.tsx";
 import FileIcon from "../../Explorer/FileIcon.tsx";
 
 interface DirectLinkItemProps {
@@ -69,27 +68,14 @@ const DirectLinkItem = memo(
           </Typography>
         </Box>
         {onShortLink && (
-          <>
-            <Tooltip title={t("application:fileManager.shortLink")}>
-              <IconButton
-                size="small"
-                onClick={() => onShortLink(target)}
-                sx={{ flexShrink: 0, display: { xs: "none", sm: "inline-flex" } }}
-              >
-                <BranchForkLink fontSize="small" />
-              </IconButton>
-            </Tooltip>
-            {/* Adds an explicit label next to the icon: the icon alone was too
-                easy to miss, especially on a phone. */}
-            <Button
-              size="small"
-              variant="text"
-              onClick={() => onShortLink(target)}
-              sx={{ flexShrink: 0, whiteSpace: "nowrap", px: { xs: 0.5, sm: 1 } }}
-            >
-              {t("application:fileManager.shortLinkCreate")}
-            </Button>
-          </>
+          <Button
+            size="small"
+            variant="text"
+            onClick={() => onShortLink(target)}
+            sx={{ flexShrink: 0, whiteSpace: "nowrap", px: { xs: 0.5, sm: 1 } }}
+          >
+            {t("application:fileManager.shortLinkCreate")}
+          </Button>
         )}
         <Tooltip title={t("application:fileManager.copy")}>
           <IconButton size="small" onClick={handleCopy} sx={{ flexShrink: 0 }}>
