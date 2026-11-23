@@ -474,6 +474,15 @@ func EnsureSchema(ctx context.Context, client *ent.Client, l logging.Logger) err
 	return nil
 }
 
+// sanitizeLogString makes a log payload safe to insert into any charset:
+// raw non-UTF-8 bytes (e.g. a request path echoed back by a mis-encoded
+// GBK client) would abort the INSERT with MySQL error 1366 "Incorrect
+// string value". Every invalid byte is replaced with U+FFFD instead, so
+// the error log collector itself never fails on malformed requests.
+func sanitizeLogString(s string) string {
+	return strings.ToValidUTF8(s, "\uFFFD")
+}
+
 func insertEntries(ctx context.Context, dep dependency.Dep, entries []Entry) error {
 	drv := dep.DBClient().Driver()
 	if drv == nil {
@@ -485,9 +494,10 @@ func insertEntries(ctx context.Context, dep dependency.Dep, entries []Entry) err
 (created_at, code, message, detail, path, method, user_id, correlation_id, ip, user_agent,
 source, level, stack, query)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`),
-			[]any{e.CreatedAt, e.Code, e.Message, nullIfEmpty(e.Detail), e.Path, e.Method,
-				e.UserID, e.CorrelationID, e.IP, e.UserAgent,
-				e.Source, e.Level, nullIfEmpty(e.Stack), e.Query}
+			[]any{e.CreatedAt, e.Code, sanitizeLogString(e.Message), nullIfEmpty(sanitizeLogString(e.Detail)),
+				sanitizeLogString(e.Path), e.Method,
+				e.UserID, sanitizeLogString(e.CorrelationID), sanitizeLogString(e.IP), sanitizeLogString(e.UserAgent),
+				e.Source, e.Level, nullIfEmpty(sanitizeLogString(e.Stack)), sanitizeLogString(e.Query)}
 
 		var res sql.Result
 		if err := drv.Exec(ctx, query, args, &res); err != nil {
