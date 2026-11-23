@@ -34,6 +34,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   deleteFileShortLink,
+  getShortLinkPolicy,
   listMyShortLinks,
   ShortLink,
   updateFileShortLink,
@@ -75,6 +76,13 @@ const MyShortLink = () => {
   const [busy, setBusy] = useState(false);
   // The page hosts two tabs: the link list and the block management.
   const [pageTab, setPageTab] = useState(0);
+  // The block tab only exists while the admin enables user blocking.
+  const [blockEnabled, setBlockEnabled] = useState(false);
+  useEffect(() => {
+    dispatch(getShortLinkPolicy())
+      .then((res) => setBlockEnabled(res?.block_user === true))
+      .catch(() => undefined);
+  }, [dispatch]);
   const [visitRange, setVisitRange] = useState("7d");
   const [statsTarget, setStatsTarget] = useState<ShortLink | null>(null);
   const [statsTab, setStatsTab] = useState(0);
@@ -172,9 +180,9 @@ const MyShortLink = () => {
           <>
             <Tabs value={pageTab} onChange={(_e, value) => setPageTab(value)} sx={{ mb: 2 }}>
               <Tab label={t("shortlink.pageTabLinks")} />
-              <Tab label={t("shortlink.pageTabBlocks")} />
+              {blockEnabled && <Tab label={t("shortlink.pageTabBlocks")} />}
             </Tabs>
-            {pageTab === 1 && <ShortLinkBlockManager admin={false} />}
+            {pageTab === 1 && blockEnabled && <ShortLinkBlockManager admin={false} />}
             {pageTab === 0 && (
               <>
         {error && (

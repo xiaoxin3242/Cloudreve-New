@@ -112,6 +112,13 @@ const ShortLinkList = () => {
   const [baseDomain, setBaseDomain] = useState("");
   // The page hosts two tabs: the link list and the block management.
   const [pageTab, setPageTab] = useState(0);
+  // The block tab only exists while the admin enables admin blocking.
+  const [blockEnabled, setBlockEnabled] = useState(false);
+  useEffect(() => {
+    dispatch(getShortLinkPolicy())
+      .then((res) => setBlockEnabled(res?.block_admin === true))
+      .catch(() => undefined);
+  }, [dispatch]);
 
   const buildParams = useCallback(() => {
     const toIso = (value: string, endOfMinute: boolean) => {
@@ -326,9 +333,9 @@ const ShortLinkList = () => {
 
         <Tabs value={pageTab} onChange={(_e, value) => setPageTab(value)} sx={{ mb: 3 }}>
           <Tab label={t("shortlink.pageTabLinks")} />
-          <Tab label={t("shortlink.pageTabBlocks")} />
+          {blockEnabled && <Tab label={t("shortlink.pageTabBlocks")} />}
         </Tabs>
-        {pageTab === 1 && <ShortLinkBlockManager admin />}
+        {pageTab === 1 && blockEnabled && <ShortLinkBlockManager admin />}
         {pageTab === 0 && (
         <Box>
         {error && (
