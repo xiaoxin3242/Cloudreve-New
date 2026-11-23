@@ -27,6 +27,11 @@ const ShortLinkTargetPicker = () => {
   const dispatch = useAppDispatch();
   const theme = useTheme();
   const isMobile = useMediaQuery(theme.breakpoints.down("sm"));
+  // The tree stacks above the file list below the md breakpoint, where the
+  // classic two-column picker layout collapses into one column - that stacked
+  // layout is exactly the duplicated-navigation experience to avoid. Hide the
+  // tree for phones AND tablets; desktops (>= md) keep both panes.
+  const isNarrow = useMediaQuery(theme.breakpoints.down("md"));
 
   const open = useAppSelector((state) => state.globalState.pathSelectDialogOpen);
   const variant = useAppSelector((state) => state.globalState.pathSelectDialogVariant);
@@ -118,7 +123,7 @@ const ShortLinkTargetPicker = () => {
         phones the folder tree is additionally hidden: the file list (with
         its breadcrumb) already covers browsing, so one navigation surface is
         enough. Desktop keeps both, mirroring the classic pickers. */}
-        <FolderPicker initialPath={initialPath} skipRender={false} hideTree={isMobile} />
+        <FolderPicker initialPath={initialPath} skipRender={false} hideTree={isNarrow} />
       </DialogContent>
     </DraggableDialog>
   );
