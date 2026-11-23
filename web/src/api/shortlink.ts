@@ -39,6 +39,12 @@ export interface ShortLink {
   expires_at?: string | null;
   /** Visit cap of the redirect; 0/absent = unlimited. */
   max_visits?: number;
+  /** Per-link hotlink guard: "" = off, "white"/"black". */
+  hotlink_mode?: string;
+  /** One referer host per line; a leading dot matches any subdomain. */
+  hotlink_domains?: string[];
+  /** Empty referers (direct visits) are allowed. */
+  hotlink_allow_empty?: boolean;
 }
 
 export interface ShortLinkList {
@@ -114,6 +120,10 @@ export interface ShortLinkSettings {
   block_admin: boolean;
   /** Per-user block rules over the user's own links are available. */
   block_user: boolean;
+  /** Users may configure hotlink protection on their own links. */
+  hotlink_user: boolean;
+  /** The admin may manage hotlink protection on any link. */
+  hotlink_admin: boolean;
   ready: boolean;
 }
 
@@ -142,6 +152,10 @@ export interface ShortLinkPolicy {
   block_admin: boolean;
   /** Per-user block rules are available. */
   block_user: boolean;
+  /** Users may configure hotlink protection on their own links. */
+  hotlink_user: boolean;
+  /** The admin may manage hotlink protection on any link. */
+  hotlink_admin: boolean;
 }
 
 /** A domain a user may pick when creating or editing a short link. */
@@ -280,6 +294,10 @@ export function updateShortLink(
     /** RFC3339 stamp; empty string clears the expiry. */
     expires_at?: string;
     max_visits?: number;
+    /** Hotlink guard: "" = off; domains are one host per line. */
+    hotlink_mode?: string;
+    hotlink_domains?: string;
+    hotlink_allow_empty?: boolean;
   },
 ): ThunkResponse<ShortLink> {
   return async (dispatch) =>
@@ -461,6 +479,10 @@ export function updateFileShortLink(
     /** RFC3339 stamp; empty string clears the expiry. */
     expires_at?: string;
     max_visits?: number;
+    /** Hotlink guard: "" = off; domains are one host per line. */
+    hotlink_mode?: string;
+    hotlink_domains?: string;
+    hotlink_allow_empty?: boolean;
   },
 ): ThunkResponse<ShortLink> {
   return async (dispatch) =>

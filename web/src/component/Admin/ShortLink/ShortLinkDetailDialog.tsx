@@ -16,6 +16,8 @@ import {
   LinearProgress,
   MenuItem,
   Paper,
+  Radio,
+  RadioGroup,
   Select,
   Stack,
   Switch,
@@ -129,6 +131,10 @@ const ShortLinkDetailDialog = ({
   // Editable share guard of the settings tab; "" = no expiry / unlimited.
   const [expiresAt, setExpiresAt] = useState("");
   const [maxVisits, setMaxVisits] = useState("");
+  // Per-link hotlink guard; "" = off, domains one host per line.
+  const [hotlinkMode, setHotlinkMode] = useState<"" | "white" | "black">("");
+  const [hotlinkDomains, setHotlinkDomains] = useState("");
+  const [hotlinkAllowEmpty, setHotlinkAllowEmpty] = useState(true);
   // Changing the dates quickly fires overlapping requests; only the newest one
   // may replace the rows, otherwise an older answer wins.
   const visitSeq = useRef(0);
@@ -138,11 +144,26 @@ const ShortLinkDetailDialog = ({
     setRemark(link.remark ?? "");
     setExpiresAt(link.expires_at ? toLocalInputValue(link.expires_at) : "");
     setMaxVisits(link.max_visits && link.max_visits > 0 ? String(link.max_visits) : "");
+    setHotlinkMode((link.hotlink_mode as "" | "white" | "black") ?? "");
+    setHotlinkDomains((link.hotlink_domains ?? []).join("\n"));
+    setHotlinkAllowEmpty(link.hotlink_allow_empty !== false);
     setForceDownloadValue(link.force_download);
     setEnabledValue(link.enabled && !link.invalidated);
     setError("");
     setNotice("");
-  }, [link.id, link.slug, link.remark, link.force_download, link.enabled, link.invalidated, link.expires_at, link.max_visits]);
+  }, [
+    link.id,
+    link.slug,
+    link.remark,
+    link.force_download,
+    link.enabled,
+    link.invalidated,
+    link.expires_at,
+    link.max_visits,
+    link.hotlink_mode,
+    link.hotlink_domains,
+    link.hotlink_allow_empty,
+  ]);
 
   // Switching to another link also switches its visit history: keep the paging
   // and the filters of the previous link from leaking into the new one. The
@@ -324,6 +345,30 @@ const ShortLinkDetailDialog = ({
     )
       .then(() => setNotice(t("shortlink.blockRuleSaved")))
       .catch((e) => setError(e instanceof Error ? e.message : t("shortlink.actionFailed")));
+  };
+
+  // Per-link hotlink guard; visible behind the admin/user switches.
+  const canHotlink = isAdmin ? policy?.hotlink_admin === true : policy?.hotlink_user === true;
+  const hotlinkDirty =
+    hotlinkMode !== ((link.hotlink_mode as string) ?? "") ||
+    hotlinkDomains !== (link.hotlink_domains ?? []).join("\n") ||
+    hotlinkAllowEmpty !== (link.hotlink_allow_empty !== false);
+  const saveHotlink = () => {
+    setBusy(true);
+    setError("");
+    dispatch(
+      updateLink(link.id, {
+        hotlink_mode: hotlinkMode,
+        hotlink_domains: hotlinkDomains,
+        hotlink_allow_empty: hotlinkAllowEmpty,
+      }),
+    )
+      .then(() => {
+        setNotice(t("shortlink.saved"));
+        onChanged();
+      })
+      .catch((e) => setError(e instanceof Error ? e.message : t("shortlink.actionFailed")))
+      .finally(() => setBusy(false));
   };
 
   const toggleForceDownload = (value: boolean) => {
@@ -863,6 +908,75 @@ const ShortLinkDetailDialog = ({
                 {t("shortlink.save")}
               </Button>
             </Stack>
+
+            {/* Per-link hotlink guard, same shape as the reference panel. */}
+            {canHotlink && (
+              <Box>
+                <Typography variant="subtitle2" sx={{ mb: 0.5 }}>
+                  {t("shortlink.hotlinkTitle")}
+                </Typography>
+                <RadioGroup
+                  row
+                  value={hotlinkMode}
+                  onChange={(e) => setHotlinkMode(e.target.value as "" | "white" | "black")}
+                >
+                  <FormControlLabel value="" control={<Radio size="small" />} label={t("shortlink.hotlinkModeOff")} />
+                  <FormControlLabel
+                    value="white"
+                    control={<Radio size="small" />}
+                    label={
+                      <Stack direction="row" spacing={0.5} alignItems="center">
+                        <span>{t("shortlink.hotlinkModeWhite")}</span>
+                        <Typography variant="caption" color="warning.main">
+                          {t("shortlink.hotlinkWhiteWarn")}
+                        </Typography>
+                      </Stack>
+                    }
+                  />
+                  <FormControlLabel
+                    value="black"
+                    control={<Radio size="small" />}
+                    label={t("shortlink.hotlinkModeBlack")}
+                  />
+                </RadioGroup>
+                {hotlinkMode !== "" && (
+                  <>
+                    <TextField
+                      size="small"
+                      multiline
+                      minRows={3}
+                      maxRows={8}
+                      label={t("shortlink.hotlinkDomains")}
+                      value={hotlinkDomains}
+                      onChange={(e) => setHotlinkDomains(e.target.value)}
+                      helperText={t("shortlink.hotlinkDomainsHint")}
+                      fullWidth
+                      slotProps={{ input: { sx: { maxHeight: 160, overflowY: "auto" } } }}
+                    />
+                    <FormControlLabel
+                      sx={{ mt: 1 }}
+                      control={
+                        <Switch
+                          checked={hotlinkAllowEmpty}
+                          onChange={(e) => setHotlinkAllowEmpty(e.target.checked)}
+                          disabled={busy}
+                        />
+                      }
+                      label={t("shortlink.hotlinkAllowEmpty")}
+                    />
+                  </>
+                )}
+                <Button
+                  size="small"
+                  variant="contained"
+                  disabled={busy || !hotlinkDirty}
+                  onClick={saveHotlink}
+                  sx={{ mt: 1, display: "block" }}
+                >
+                  {t("shortlink.save")}
+                </Button>
+              </Box>
+            )}
 
             {link.invalidated && <Alert severity="warning">{t("shortlink.invalidHint")}</Alert>}
 

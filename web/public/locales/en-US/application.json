@@ -719,7 +719,17 @@
     "blockHitsExport": "Export JSON",
     "blockHitsClear": "Clear log",
     "blockHitsClearTitle": "Clear blocked log",
-    "blockHitsClearConfirm": "Clear every blocked attempt log? This cannot be undone."
+    "blockHitsClearConfirm": "Clear every blocked attempt log? This cannot be undone.",
+    "hotlinkTitle": "Hotlink protection",
+    "hotlinkModeOff": "Disabled",
+    "hotlinkModeWhite": "Allow list",
+    "hotlinkModeBlack": "Deny list",
+    "hotlinkWhiteWarn": "Caution! Non-listed referrers are blocked",
+    "hotlinkDomains": "Domain allow/deny list (one per line)",
+    "hotlinkDomainsHint": "One host per line; a leading dot (.example.com) matches any subdomain. Pasted URLs are reduced to their host.",
+    "hotlinkAllowEmpty": "Allow empty Referer header",
+    "hotlinkUserSetting": "User hotlink feature",
+    "hotlinkAdminSetting": "Admin hotlink management"
   },
   "modals": {
     "includePasswordInShareLink": "Include password in share link",

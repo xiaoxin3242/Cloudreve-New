@@ -719,7 +719,17 @@
     "blockHitsExport": "导出 JSON",
     "blockHitsClear": "清空日志",
     "blockHitsClearTitle": "清空拦截日志",
-    "blockHitsClearConfirm": "确定清空全部拦截日志？此操作不可恢复。"
+    "blockHitsClearConfirm": "确定清空全部拦截日志？此操作不可恢复。",
+    "hotlinkTitle": "防盗链",
+    "hotlinkModeOff": "不启用",
+    "hotlinkModeWhite": "白名单模式",
+    "hotlinkModeBlack": "黑名单模式",
+    "hotlinkWhiteWarn": "慎用！非白名单来源将无法访问",
+    "hotlinkDomains": "域名白/黑名单（一行一个）",
+    "hotlinkDomainsHint": "每行一个域名；以点开头（如 .example.com）匹配任意子域，支持粘贴完整 URL 自动提取域名",
+    "hotlinkAllowEmpty": "允许空 Referer 请求头",
+    "hotlinkUserSetting": "用户防盗链功能",
+    "hotlinkAdminSetting": "管理员防盗链管理"
   },
   "modals": {
     "includePasswordInShareLink": "在链接中包含密码",

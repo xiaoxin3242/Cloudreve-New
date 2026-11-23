@@ -125,6 +125,8 @@ const ShortLinkSettingsDialog = ({ open, onClose, onSaved }: ShortLinkSettingsDi
         visit_search: settings.visit_search,
         block_admin: settings.block_admin,
         block_user: settings.block_user,
+        hotlink_user: settings.hotlink_user,
+        hotlink_admin: settings.hotlink_admin,
       }),
     )
       .then((res) => {
@@ -313,6 +315,18 @@ const ShortLinkSettingsDialog = ({ open, onClose, onSaved }: ShortLinkSettingsDi
                     <Switch checked={settings.block_user} onChange={(e) => patchSettings({ block_user: e.target.checked })} />
                   }
                   label={t("shortlink.blockUserSetting")}
+                />
+                <FormControlLabel
+                  control={
+                    <Switch checked={settings.hotlink_user} onChange={(e) => patchSettings({ hotlink_user: e.target.checked })} />
+                  }
+                  label={t("shortlink.hotlinkUserSetting")}
+                />
+                <FormControlLabel
+                  control={
+                    <Switch checked={settings.hotlink_admin} onChange={(e) => patchSettings({ hotlink_admin: e.target.checked })} />
+                  }
+                  label={t("shortlink.hotlinkAdminSetting")}
                 />
               </Stack>
               <Typography variant="caption" color="text.secondary" sx={{ display: "block" }}>
