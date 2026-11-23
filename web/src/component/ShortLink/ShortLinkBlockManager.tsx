@@ -85,6 +85,10 @@ const ShortLinkBlockManager = ({ admin, reloadKey = 0 }: { admin: boolean; reloa
   const [editing, setEditing] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<ShortLinkBlockRule | null>(null);
   const [clearOpen, setClearOpen] = useState(false);
+  // Read-only detail dialogs opened by tapping a row: one for a rule, one for
+  // a blocked attempt. Purely presentational, shared by both scopes.
+  const [ruleDetail, setRuleDetail] = useState<ShortLinkBlockRule | null>(null);
+  const [hitDetail, setHitDetail] = useState<ShortLinkBlockHit | null>(null);
   // Scope-wide "only allow whitelisted visitors" switch of this page's scope.
   const [denyAll, setDenyAll] = useState(false);
 
@@ -244,7 +248,12 @@ const ShortLinkBlockManager = ({ admin, reloadKey = 0 }: { admin: boolean; reloa
             </TableHead>
             <TableBody>
               {rules.map((rule) => (
-                <TableRow key={rule.id} hover>
+                <TableRow
+                  key={rule.id}
+                  hover
+                  sx={{ cursor: "pointer" }}
+                  onClick={() => setRuleDetail(rule)}
+                >
                   <TableCell sx={{ maxWidth: 180 }}>
                     <Typography variant="body2" noWrap title={rule.name}>
                       {rule.name || t("blockRuleUnnamed")}
@@ -278,7 +287,14 @@ const ShortLinkBlockManager = ({ admin, reloadKey = 0 }: { admin: boolean; reloa
                   </TableCell>
                   <TableCell align="right">
                     <Tooltip title={t("delete")}>
-                      <IconButton size="small" color="error" onClick={() => setDeleteTarget(rule)}>
+                      <IconButton
+                        size="small"
+                        color="error"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setDeleteTarget(rule);
+                        }}
+                      >
                         <Delete fontSize="small" />
                       </IconButton>
                     </Tooltip>
@@ -330,7 +346,7 @@ const ShortLinkBlockManager = ({ admin, reloadKey = 0 }: { admin: boolean; reloa
             </TableHead>
             <TableBody>
               {hits.map((hit) => (
-                <TableRow key={hit.id} hover>
+                <TableRow key={hit.id} hover sx={{ cursor: "pointer" }} onClick={() => setHitDetail(hit)}>
                   <TableCell sx={{ whiteSpace: "nowrap" }}>
                     <TimeBadge datetime={hit.created_at} variant="inherit" timeAgoThreshold={0} />
                   </TableCell>
@@ -402,6 +418,98 @@ const ShortLinkBlockManager = ({ admin, reloadKey = 0 }: { admin: boolean; reloa
       </Stack>
 
       <BlockRuleEditor open={editing} busy={busy} onClose={() => setEditing(false)} onSave={save} />
+
+      {/* Read-only detail of one rule, opened by tapping its row. Every value
+      is rendered full-length and selectable: the table cells truncate. */}
+      <Dialog open={Boolean(ruleDetail)} onClose={() => setRuleDetail(null)} maxWidth="sm" fullWidth>
+        <DialogTitle>{ruleDetail?.name || t("blockRuleUnnamed")}</DialogTitle>
+        <DialogContent>
+          <Stack spacing={1.5}>
+            <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
+              <Chip
+                size="small"
+                color={ruleDetail?.kind === "white" ? "success" : "error"}
+                variant="outlined"
+                label={ruleDetail?.kind === "white" ? t("blockKindWhite") : t("blockKindBlack")}
+              />
+              <Chip size="small" label={logicLabel(ruleDetail?.logic ?? "any")} variant="outlined" />
+            </Stack>
+            <Typography variant="subtitle2">{t("blockRuleConditions")}</Typography>
+            <Stack spacing={0.5}>
+              {ruleDetail?.conditions.map((c, i) => (
+                <Typography
+                  key={i}
+                  variant="body2"
+                  sx={{ wordBreak: "break-all", userSelect: "text", fontFamily: "monospace" }}
+                >
+                  {`${fieldLabel(c.field)} ${matchLabel(c.match)} ${c.value}`}
+                </Typography>
+              ))}
+            </Stack>
+            <Typography variant="body2" color="text.secondary">
+              {t("colCreated")}:{" "}
+              <TimeBadge datetime={ruleDetail?.created_at ?? ""} variant="inherit" timeAgoThreshold={0} />
+            </Typography>
+            {admin && (
+              <Typography variant="body2" color="text.secondary">
+                {t("colOwner")}: #{ruleDetail?.owner_id ?? 0}
+              </Typography>
+            )}
+          </Stack>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setRuleDetail(null)}>{t("cancel")}</Button>
+        </DialogActions>
+      </Dialog>
+
+      {/* Read-only detail of one blocked attempt, opened by tapping its row. */}
+      <Dialog open={Boolean(hitDetail)} onClose={() => setHitDetail(null)} maxWidth="sm" fullWidth>
+        <DialogTitle>{t("blockHitsTitle")}</DialogTitle>
+        <DialogContent>
+          <Stack spacing={1.5}>
+            <Typography variant="body2">
+              {t("blockHitTime")}:{" "}
+              <TimeBadge datetime={hitDetail?.created_at ?? ""} variant="inherit" timeAgoThreshold={0} />
+            </Typography>
+            <Typography variant="body2">
+              {t("colLink")}: <Box component="span" sx={{ fontFamily: "monospace" }}>/{hitDetail?.slug}</Box>
+            </Typography>
+            <Typography variant="body2" sx={{ wordBreak: "break-all", userSelect: "text" }}>
+              {t("visitIp")}: {hitDetail?.ip || "-"}
+            </Typography>
+            <Box>
+              <Typography variant="body2">{t("visitUserAgent")}:</Typography>
+              <Typography
+                variant="body2"
+                sx={{ wordBreak: "break-all", userSelect: "text", color: "text.secondary" }}
+              >
+                {hitDetail?.user_agent || "-"}
+              </Typography>
+            </Box>
+            <Box>
+              <Typography variant="body2">{t("visitReferer")}:</Typography>
+              <Typography
+                variant="body2"
+                sx={{ wordBreak: "break-all", userSelect: "text", color: "text.secondary" }}
+              >
+                {hitDetail?.referer || "-"}
+              </Typography>
+            </Box>
+            <Box>
+              <Typography variant="body2">{t("blockHitRule")}:</Typography>
+              <Typography
+                variant="body2"
+                sx={{ wordBreak: "break-all", userSelect: "text", color: "text.secondary" }}
+              >
+                {hitDetail?.rule_summary || "-"}
+              </Typography>
+            </Box>
+          </Stack>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setHitDetail(null)}>{t("cancel")}</Button>
+        </DialogActions>
+      </Dialog>
 
       <Dialog open={Boolean(deleteTarget)} onClose={() => setDeleteTarget(null)} maxWidth="xs" fullWidth>
         <DialogTitle>{t("blockRuleDelete")}</DialogTitle>

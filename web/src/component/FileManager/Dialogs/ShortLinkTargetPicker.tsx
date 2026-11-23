@@ -114,10 +114,11 @@ const ShortLinkTargetPicker = () => {
           </Typography>
         </Stack>
         {/* The short link target is always a concrete file, so the file list
-        has to render on phones as well - the default skips it there. The
-        folder tree is hidden: the file list (with its breadcrumb) already
-        covers browsing, so one navigation surface is enough. */}
-        <FolderPicker initialPath={initialPath} skipRender={false} hideTree />
+        has to render on phones as well - the default skips it there. On
+        phones the folder tree is additionally hidden: the file list (with
+        its breadcrumb) already covers browsing, so one navigation surface is
+        enough. Desktop keeps both, mirroring the classic pickers. */}
+        <FolderPicker initialPath={initialPath} skipRender={false} hideTree={isMobile} />
       </DialogContent>
     </DraggableDialog>
   );
