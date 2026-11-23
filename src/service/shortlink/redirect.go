@@ -119,6 +119,19 @@ func TryServe(c *gin.Context, dep dependency.Dep) bool {
 				return true
 			}
 		}
+		// Final fallback: the slug bound to ANY domain. A reverse proxy that
+		// rewrites the Host header (the nginx default without
+		// "proxy_set_header Host $host") makes every request arrive with an
+		// unresolvable host, which would 404 healthy links forever. Found links
+		// are still served with their own domain checks; the diagnostic log
+		// below tells the operator which host actually arrived.
+		if rec == nil {
+			rec, err = lookupRecordAnyDomain(c.Request.Context(), dep, slug)
+			if err != nil {
+				serverError(c, dep)
+				return true
+			}
+		}
 		if rec == nil {
 			// Nothing anywhere: log the scope the request was resolved to, so a
 			// mis-mapped Host (CDN rewrite) is visible in the backend logs.
@@ -442,6 +455,64 @@ FROM short_links WHERE LOWER(slug) = LOWER(?) AND domain_id = ? LIMIT 1`)
 		rec.ExpiresAt = &t
 	}
 	storeRecord(domainID, slug, &rec)
+	return &rec, nil
+}
+
+// anyDomainScope is the reserved cache scope of the cross-domain fallback:
+// results that ignore the domain binding cache under -1, and every write
+// invalidates them together with the per-domain scopes.
+const anyDomainScope = -1
+
+// lookupRecordAnyDomain finds a slug regardless of its bound domain, used as
+// the last-resort fallback when the request host cannot be resolved (reverse
+// proxies rewriting the Host header). Results cache under the reserved scope
+// -1 so a 404 crawler does not hit the database on every request.
+func lookupRecordAnyDomain(ctx context.Context, dep dependency.Dep, slug string) (*redirectRecord, error) {
+	if rec, ok := cachedRecord(anyDomainScope, slug); ok {
+		return rec, nil
+	}
+
+	drv := dep.DBClient().Driver()
+	if drv == nil {
+		return nil, fmt.Errorf("database driver is unavailable")
+	}
+
+	query := rebind(drv.Dialect(), `SELECT id, direct_link_id, enabled, invalidated, force_download, file_name, owner_id, hits, expires_at, max_visits, hotlink_mode, hotlink_domains, hotlink_allow_empty
+FROM short_links WHERE LOWER(slug) = LOWER(?) ORDER BY domain_id ASC LIMIT 1`)
+	var rows entsql.Rows
+	if err := drv.Query(ctx, query, []any{slug}, &rows); err != nil {
+		return nil, fmt.Errorf("failed to query short link: %w", err)
+	}
+	defer rows.Close()
+
+	if !rows.Next() {
+		if err := rows.Err(); err != nil {
+			return nil, fmt.Errorf("failed to read short link: %w", err)
+		}
+		storeRecord(anyDomainScope, slug, nil)
+		return nil, nil
+	}
+	var rec redirectRecord
+	var enabled, invalidated, forceDownload int
+	var expiresAt sql.NullTime
+	var hotlinkDomains string
+	var hotlinkAllowEmpty int
+	if err := rows.Scan(&rec.ID, &rec.DirectLinkID, &enabled, &invalidated, &forceDownload, &rec.FileName,
+		&rec.OwnerID, &rec.Hits, &expiresAt, &rec.MaxVisits, &rec.HotlinkMode, &hotlinkDomains, &hotlinkAllowEmpty); err != nil {
+		return nil, fmt.Errorf("failed to scan short link: %w", err)
+	}
+	rec.Enabled = enabled == 1
+	rec.Invalidated = invalidated == 1
+	rec.ForceDownload = forceDownload == 1
+	rec.HotlinkAllowEmpty = hotlinkAllowEmpty == 1
+	if rec.HotlinkMode != "" && hotlinkDomains != "" {
+		rec.HotlinkDomains = strings.Split(hotlinkDomains, "\n")
+	}
+	if expiresAt.Valid {
+		t := expiresAt.Time
+		rec.ExpiresAt = &t
+	}
+	storeRecord(anyDomainScope, slug, &rec)
 	return &rec, nil
 }
 
