@@ -729,7 +729,18 @@
     "hotlinkDomainsHint": "One host per line; a leading dot (.example.com) matches any subdomain. Pasted URLs are reduced to their host.",
     "hotlinkAllowEmpty": "Allow empty Referer header",
     "hotlinkUserSetting": "User hotlink feature",
-    "hotlinkAdminSetting": "Admin hotlink management"
+    "hotlinkAdminSetting": "Admin hotlink management",
+    "blockModeTitle": "Access mode",
+    "blockModeSwitch": "Only allow listed visitors",
+    "blockModeBlackHint": "Black-list mode: visitors matching a rule are blocked, everyone else passes",
+    "blockModeDenyHint": "White-list mode (default deny): only visitors matching a white rule can access, everyone else is blocked",
+    "blockModeSaved": "Access mode saved",
+    "blockRuleKind": "Kind",
+    "blockRuleKindPrompt": "Rule kind",
+    "blockKindBlack": "Black list",
+    "blockKindWhite": "White list",
+    "blockKindBlackHint": "Visitors matching this rule are blocked",
+    "blockKindWhiteHint": "Visitors matching this rule are exempt, with priority over black rules and the default deny"
   },
   "modals": {
     "includePasswordInShareLink": "Include password in share link",

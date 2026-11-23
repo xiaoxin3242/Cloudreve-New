@@ -339,6 +339,7 @@ const ShortLinkDetailDialog = ({
     if (!value) return;
     dispatch(
       (isAdmin ? saveAdminBlockRule : saveFileBlockRule)({
+        kind: "black",
         logic: "any",
         conditions: [{ field, match: "exact", value }],
       }),

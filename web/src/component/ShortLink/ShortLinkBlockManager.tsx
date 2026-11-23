@@ -7,12 +7,18 @@ import {
   DialogActions,
   DialogContent,
   DialogTitle,
+  FormControl,
+  FormControlLabel,
+  FormLabel,
   IconButton,
   LinearProgress,
   MenuItem,
   Paper,
+  Radio,
+  RadioGroup,
   Select,
   Stack,
+  Switch,
   Table,
   TableBody,
   TableCell,
@@ -32,11 +38,15 @@ import {
   deleteAdminBlockRules,
   deleteFileBlockRules,
   exportAdminBlockHits,
+  getAdminBlockMode,
+  getFileBlockMode,
   listAdminBlockHits,
   listAdminBlockRules,
   listFileBlockHits,
   listFileBlockRules,
+  saveAdminBlockMode,
   saveAdminBlockRule,
+  saveFileBlockMode,
   saveFileBlockRule,
   ShortLinkBlockCondition,
   ShortLinkBlockHit,
@@ -74,11 +84,14 @@ const ShortLinkBlockManager = ({ admin }: { admin: boolean }) => {
   const [editing, setEditing] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<ShortLinkBlockRule | null>(null);
   const [clearOpen, setClearOpen] = useState(false);
+  // Scope-wide "only allow whitelisted visitors" switch of this page's scope.
+  const [denyAll, setDenyAll] = useState(false);
 
   const load = useCallback(() => {
     setLoading(true);
     const rulesReq = admin ? listAdminBlockRules() : listFileBlockRules();
     const hitsReq = admin ? listAdminBlockHits(hitPage) : listFileBlockHits(hitPage);
+    const modeReq = admin ? getAdminBlockMode() : getFileBlockMode();
     dispatch(rulesReq)
       .then((res) => setRules(res ?? []))
       .catch((e) => setError(e instanceof Error ? e.message : t("loadFailed")))
@@ -88,6 +101,10 @@ const ShortLinkBlockManager = ({ admin }: { admin: boolean }) => {
         setHits(res?.items ?? []);
         setHitTotal(res?.total ?? 0);
       })
+      .catch(() => undefined)
+      .finally(() => undefined);
+    dispatch(modeReq)
+      .then((res) => setDenyAll(res?.deny_all ?? false))
       .catch(() => undefined)
       .finally(() => setLoading(false));
   }, [admin, dispatch, hitPage, t]);
@@ -144,6 +161,18 @@ const ShortLinkBlockManager = ({ admin }: { admin: boolean }) => {
       .finally(() => setBusy(false));
   };
 
+  const toggleDenyAll = (value: boolean) => {
+    setBusy(true);
+    setError("");
+    dispatch(admin ? saveAdminBlockMode(value) : saveFileBlockMode(value))
+      .then(() => {
+        setDenyAll(value);
+        setNotice(t("blockModeSaved"));
+      })
+      .catch((e) => setError(e instanceof Error ? e.message : t("actionFailed")))
+      .finally(() => setBusy(false));
+  };
+
   const fieldLabel = (field: string) => t(`blockField_${field}`);
   const matchLabel = (match: string) => t(`blockMatch_${match}`);
   const logicLabel = (logic: string) => t(logic === "all" ? "blockLogicAll" : "blockLogicAny");
@@ -164,6 +193,27 @@ const ShortLinkBlockManager = ({ admin }: { admin: boolean }) => {
         </Alert>
       )}
 
+      {/* Scope-wide access mode, styled like the hotlink panel: black list
+      blocks matching visitors, white list mode blocks everyone who does not
+      match a white rule. */}
+      <Paper variant="outlined" sx={{ p: 1.5 }}>
+        <Stack direction={{ xs: "column", sm: "row" }} alignItems={{ sm: "center" }} justifyContent="space-between" spacing={1}>
+          <Stack direction="row" alignItems="center" spacing={1}>
+            <ShieldBan fontSize="small" color={denyAll ? "warning" : "disabled"} />
+            <Box>
+              <Typography variant="body2">{t("blockModeTitle")}</Typography>
+              <Typography variant="caption" color="text.secondary">
+                {denyAll ? t("blockModeDenyHint") : t("blockModeBlackHint")}
+              </Typography>
+            </Box>
+          </Stack>
+          <FormControlLabel
+            control={<Switch checked={denyAll} onChange={(e) => toggleDenyAll(e.target.checked)} disabled={busy} />}
+            label={t("blockModeSwitch")}
+          />
+        </Stack>
+      </Paper>
+
       <Stack direction="row" alignItems="center" justifyContent="space-between" flexWrap="wrap" useFlexGap>
         <Typography variant="subtitle2">{t("blockRulesTitle")}</Typography>
         <Button size="small" startIcon={<Add fontSize="small" />} variant="contained" onClick={() => setEditing(true)}>
@@ -176,6 +226,7 @@ const ShortLinkBlockManager = ({ admin }: { admin: boolean }) => {
           <Table size="small" stickyHeader sx={{ minWidth: 560 }}>
             <TableHead>
               <TableRow>
+                <TableCell>{t("blockRuleKind")}</TableCell>
                 <TableCell>{t("blockRuleName")}</TableCell>
                 <TableCell width={90}>{t("blockRuleLogic")}</TableCell>
                 <TableCell>{t("blockRuleConditions")}</TableCell>
@@ -192,6 +243,14 @@ const ShortLinkBlockManager = ({ admin }: { admin: boolean }) => {
                     <Typography variant="body2" noWrap title={rule.name}>
                       {rule.name || t("blockRuleUnnamed")}
                     </Typography>
+                  </TableCell>
+                  <TableCell>
+                    <Chip
+                      size="small"
+                      color={rule.kind === "white" ? "success" : "error"}
+                      variant="outlined"
+                      label={rule.kind === "white" ? t("blockKindWhite") : t("blockKindBlack")}
+                    />
                   </TableCell>
                   <TableCell>
                     <Chip size="small" label={logicLabel(rule.logic)} variant="outlined" />
@@ -222,7 +281,7 @@ const ShortLinkBlockManager = ({ admin }: { admin: boolean }) => {
               ))}
               {rules.length === 0 && (
                 <TableRow>
-                  <TableCell colSpan={5} align="center" sx={{ py: 3 }}>
+                  <TableCell colSpan={6} align="center" sx={{ py: 3 }}>
                     <Typography variant="body2" color="text.secondary">
                       {t("blockRulesEmpty")}
                     </Typography>
@@ -387,12 +446,14 @@ const BlockRuleEditor = ({
   const { t: baseT } = useTranslation();
   const t = useCallback((key: string, opts?: Record<string, unknown>) => baseT(`application:shortlink.${key}`, opts), [baseT]);
   const emptyCondition: ShortLinkBlockCondition = { field: "ip", match: "exact", value: "" };
+  const [kind, setKind] = useState<"black" | "white">("black");
   const [name, setName] = useState("");
   const [logic, setLogic] = useState<"all" | "any">("any");
   const [conditions, setConditions] = useState<ShortLinkBlockCondition[]>([{ ...emptyCondition }]);
 
   useEffect(() => {
     if (open) {
+      setKind("black");
       setName("");
       setLogic("any");
       setConditions([{ ...emptyCondition }]);
@@ -412,6 +473,20 @@ const BlockRuleEditor = ({
       </DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ pt: 1 }}>
+          <FormControl>
+            <FormLabel sx={{ fontSize: 13 }}>{t("blockRuleKindPrompt")}</FormLabel>
+            <RadioGroup
+              row
+              value={kind}
+              onChange={(e) => setKind(e.target.value as "black" | "white")}
+            >
+              <FormControlLabel value="black" control={<Radio size="small" />} label={t("blockKindBlack")} />
+              <FormControlLabel value="white" control={<Radio size="small" />} label={t("blockKindWhite")} />
+            </RadioGroup>
+          </FormControl>
+          <Typography variant="caption" color={kind === "white" ? "warning.main" : "text.secondary"}>
+            {kind === "white" ? t("blockKindWhiteHint") : t("blockKindBlackHint")}
+          </Typography>
           <TextField
             size="small"
             label={t("blockRuleName")}
@@ -497,7 +572,7 @@ const BlockRuleEditor = ({
       </DialogContent>
       <DialogActions>
         <Button onClick={onClose}>{t("cancel")}</Button>
-        <Button variant="contained" disabled={busy || !valid} onClick={() => onSave({ name, logic, conditions })}>
+        <Button variant="contained" disabled={busy || !valid} onClick={() => onSave({ kind, name, logic, conditions })}>
           {t("save")}
         </Button>
       </DialogActions>

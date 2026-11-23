@@ -529,10 +529,14 @@ export interface ShortLinkBlockCondition {
   value: string;
 }
 
-/** One block rule; logic "all" requires every condition, "any" one of them. */
+/**
+ * One block rule; logic "all" requires every condition, "any" one of them.
+ * Kind "black" blocks matching visitors, "white" exempts them (white wins).
+ */
 export interface ShortLinkBlockRule {
   id: number;
   owner_id: number;
+  kind: "black" | "white";
   name: string;
   logic: "all" | "any";
   conditions: ShortLinkBlockCondition[];
@@ -541,6 +545,7 @@ export interface ShortLinkBlockRule {
 
 export interface ShortLinkBlockRuleInput {
   id?: number;
+  kind?: "black" | "white";
   name?: string;
   logic: "all" | "any";
   conditions: ShortLinkBlockCondition[];
@@ -570,6 +575,7 @@ export interface ShortLinkBlockHitList {
 function blockPayload(rule: ShortLinkBlockRuleInput) {
   return {
     id: rule.id || undefined,
+    kind: rule.kind || undefined,
     name: rule.name?.trim() || undefined,
     logic: rule.logic,
     conditions: rule.conditions,
@@ -645,4 +651,25 @@ export function exportAdminBlockHits(): ThunkResponse<void> {
     await dispatch(
       downloadResponse("/admin/shortlink/block/hits/export", "shortlink-block-hits.json", { method: "GET" }),
     );
+}
+
+/* Scope-wide default deny mode ("only allow whitelisted visitors"). */
+export function getFileBlockMode(): ThunkResponse<{ deny_all: boolean }> {
+  return async (dispatch) =>
+    await dispatch(send("/file/shortlink/block/mode", { method: "GET" }, { ...defaultOpts, bypassSnackbar: () => true }));
+}
+
+export function saveFileBlockMode(denyAll: boolean): ThunkResponse<{ deny_all: boolean }> {
+  return async (dispatch) =>
+    await dispatch(send("/file/shortlink/block/mode", { method: "POST", data: { deny_all: denyAll } }, { ...defaultOpts }));
+}
+
+export function getAdminBlockMode(): ThunkResponse<{ deny_all: boolean }> {
+  return async (dispatch) =>
+    await dispatch(send("/admin/shortlink/block/mode", { method: "GET" }, { ...defaultOpts, bypassSnackbar: () => true }));
+}
+
+export function saveAdminBlockMode(denyAll: boolean): ThunkResponse<{ deny_all: boolean }> {
+  return async (dispatch) =>
+    await dispatch(send("/admin/shortlink/block/mode", { method: "POST", data: { deny_all: denyAll } }, { ...defaultOpts }));
 }
