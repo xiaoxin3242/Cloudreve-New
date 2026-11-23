@@ -121,7 +121,13 @@ func RedirectFolderDirectLink(c *gin.Context, name string) error {
 		SiteName: firstNonEmpty(settings.SiteBasic(c).Name, "Cloudreve"),
 		Folder:   listing.Folder.Name(),
 	}
-	parentUri := listing.Folder.Uri(false).DirUri()
+	// Uri() is guaranteed non-nil here (GetFolderDirectLinkEntries rejects
+	// otherwise), but DirUri is still called defensively.
+	folderUri := listing.Folder.Uri(false)
+	if folderUri == nil {
+		return serializer.NewError(serializer.CodeNotFound, "direct link folder not found", nil)
+	}
+	parentUri := folderUri.DirUri()
 	if parentUri != nil && !listing.Folder.IsRootFolder() {
 		parentLink, parentErr := m.GetDirectLink(
 			context.WithValue(ctx, manager.DirectLinkReuseCtx{}, true), parentUri)

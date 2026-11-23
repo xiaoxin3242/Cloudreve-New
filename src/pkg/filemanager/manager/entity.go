@@ -312,9 +312,16 @@ func (m *manager) GetFolderDirectLinkEntries(ctx context.Context, dl *ent.Direct
 	}
 
 	listing := &FolderDirectLinkListing{Folder: folder}
+	// A folder loaded through a direct link can miss the resolved path nodes
+	// needed to build its URI (e.g. the file row moved or the ancestor chain
+	// was not fully loaded); Uri() then returns nil and would panic downstream.
+	folderUri := folder.Uri(false)
+	if folderUri == nil {
+		return nil, fs.ErrEntityNotExist.WithError(fmt.Errorf("direct link folder has no resolvable URI"))
+	}
 	reuseCtx := context.WithValue(ctx, DirectLinkReuseCtx{}, true)
 	for page := 1; ; page++ {
-		_, result, err := m.List(ctx, folder.Uri(false), &ListArgs{
+		_, result, err := m.List(ctx, folderUri, &ListArgs{
 			Page:     page,
 			PageSize: 2000,
 			Order:    "name",

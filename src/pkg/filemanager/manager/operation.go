@@ -54,6 +54,12 @@ func (m *manager) Get(ctx context.Context, path *fs.URI, opts ...fs.Option) (fs.
 }
 
 func (m *manager) List(ctx context.Context, path *fs.URI, args *ListArgs) (fs.File, *fs.ListFileResult, error) {
+	// Callers may hand over a nil path when a file's URI could not be resolved
+	// (direct links to moved files for example); fail cleanly instead of
+	// panicking inside SearchParameters.
+	if path == nil {
+		return nil, nil, fs.ErrEntityNotExist.WithError(fmt.Errorf("listing path is not resolvable"))
+	}
 	dbfsSetting := m.settings.DBFS(ctx)
 	opts := []fs.Option{
 		fs.WithPageSize(args.PageSize),
