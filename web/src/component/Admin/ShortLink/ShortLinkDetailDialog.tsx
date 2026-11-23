@@ -634,6 +634,14 @@ const ShortLinkDetailDialog = ({
                     <strong>{t("shortlink.maxVisits")}:</strong> {t("shortlink.visitsUnit", { count: link.max_visits })}
                   </Typography>
                 )}
+                {!!link.hotlink_mode && (
+                  <Typography variant="body2">
+                    <strong>{t("shortlink.hotlinkTitle")}:</strong>{" "}
+                    {link.hotlink_mode === "white"
+                      ? t("shortlink.hotlinkModeWhite")
+                      : t("shortlink.hotlinkModeBlack")}
+                  </Typography>
+                )}
               </Stack>
             </Box>
             <Stack spacing={1} alignItems="center" justifyContent="center">
@@ -1118,7 +1126,7 @@ const ShortLinkDetailDialog = ({
                   size="small"
                   variant="outlined"
                   color="warning"
-                  disabled={busy}
+                  disabled={busy || !visitDetail?.ip}
                   onClick={() => quickBlock("ip", visitDetail?.ip ?? "")}
                 >
                   {t("shortlink.blockThisIp")}
@@ -1127,7 +1135,7 @@ const ShortLinkDetailDialog = ({
                   size="small"
                   variant="outlined"
                   color="warning"
-                  disabled={busy}
+                  disabled={busy || !visitDetail?.user_agent}
                   onClick={() => quickBlock("ua", visitDetail?.user_agent ?? "")}
                 >
                   {t("shortlink.blockThisUa")}
@@ -1136,7 +1144,7 @@ const ShortLinkDetailDialog = ({
                   size="small"
                   variant="outlined"
                   color="warning"
-                  disabled={busy}
+                  disabled={busy || !visitDetail?.referer}
                   onClick={() => quickBlock("referer", visitDetail?.referer ?? "")}
                 >
                   {t("shortlink.blockThisReferer")}
