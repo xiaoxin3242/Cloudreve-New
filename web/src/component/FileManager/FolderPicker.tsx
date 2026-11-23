@@ -34,9 +34,14 @@ export interface FolderPickerProps {
    * link target for example - pass false to always render it.
    */
   skipRender?: boolean;
+  /**
+   * Hides the folder tree entirely: file-oriented pickers browse through the
+   * file list itself, so the tree would only duplicate the navigation.
+   */
+  hideTree?: boolean;
 }
 
-const FolderPicker = ({ disableSharedWithMe, disableTrash, initialPath, skipRender }: FolderPickerProps) => {
+const FolderPicker = ({ disableSharedWithMe, disableTrash, initialPath, skipRender, hideTree }: FolderPickerProps) => {
   const theme = useTheme();
   const isMobile = useMediaQuery(theme.breakpoints.down("sm"));
   const path = useAppSelector((state) => state.fileManager[FileManagerIndex.main].path);
@@ -44,29 +49,31 @@ const FolderPicker = ({ disableSharedWithMe, disableTrash, initialPath, skipRend
   return (
     <Box sx={{ width: "100%", display: "flex" }}>
       <Grid container columnSpacing={2} sx={{ width: "100%", margin: "0 -4px" }}>
+        {!hideTree && (
+          <StyledGridItem
+            size={{
+              xs: 12,
+              md: 2,
+            }}
+            sx={{
+              overflowY: "auto",
+              overflowX: "hidden",
+              // On phones the tree is stacked above the file list: cap its height
+              // so the file list below stays visible without endless scrolling.
+              maxHeight: isMobile ? 200 : "none",
+            }}
+          >
+            <TreeNavigation
+              index={FileManagerIndex.selector}
+              disableSharedWithMe={disableSharedWithMe}
+              disableTrash={disableTrash}
+            />
+          </StyledGridItem>
+        )}
         <StyledGridItem
           size={{
             xs: 12,
-            md: 2,
-          }}
-          sx={{
-            overflowY: "auto",
-            overflowX: "hidden",
-            // On phones the tree is stacked above the file list: cap its height
-            // so the file list below stays visible without endless scrolling.
-            maxHeight: isMobile ? 200 : "none",
-          }}
-        >
-          <TreeNavigation
-            index={FileManagerIndex.selector}
-            disableSharedWithMe={disableSharedWithMe}
-            disableTrash={disableTrash}
-          />
-        </StyledGridItem>
-        <StyledGridItem
-          size={{
-            xs: 12,
-            md: 10,
+            md: hideTree ? 12 : 10,
           }}
           sx={{
             height: isMobile ? "initial" : "100%",

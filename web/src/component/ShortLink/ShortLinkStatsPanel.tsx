@@ -190,11 +190,13 @@ const ShortLinkStatsPanel = ({ linkId, admin, ns = "dashboard", initialRange }: 
                 sx={{
                   flex: 1,
                   p: 2,
-                  // Clicking a pie sector focuses the recharts wrapper, whose
-                  // browser-default focus ring paints a black box over the
-                  // chart; the chart has no keyboard interaction, so drop it.
-                  "& .recharts-wrapper:focus, & .recharts-wrapper:focus-visible, & .recharts-surface:focus":
-                    { outline: "none" },
+                  // Clicking a pie sector leaves the browser's default focus
+                  // ring painted as a black box over the chart (on the wrapper
+                  // div or any SVG element inside it). The chart is read-only
+                  // with no keyboard interaction, so drop focus outlines and
+                  // touch highlights for everything inside this card.
+                  "& *": { WebkitTapHighlightColor: "transparent" },
+                  "& *:focus, & *:focus-visible": { outline: "none" },
                 }}
               >
                 <Typography variant="subtitle2" sx={{ mb: 1 }}>
