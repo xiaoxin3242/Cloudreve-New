@@ -112,11 +112,14 @@ const ShortLinkList = () => {
   const [baseDomain, setBaseDomain] = useState("");
   // The page hosts two tabs: the link list and the block management.
   const [pageTab, setPageTab] = useState(0);
-  // The block tab only exists while the admin enables admin blocking.
+  // One policy fetch backs both the default-domain label and the block tab.
   const [blockEnabled, setBlockEnabled] = useState(false);
   useEffect(() => {
     dispatch(getShortLinkPolicy())
-      .then((res) => setBlockEnabled(res?.block_admin === true))
+      .then((res) => {
+        setBlockEnabled(res?.block_admin === true);
+        setBaseDomain(res?.base_domain ?? "");
+      })
       .catch(() => undefined);
   }, [dispatch]);
 
@@ -566,9 +569,6 @@ const ShortLinkList = () => {
                   setDomainPickerOpen(true);
                   dispatch(listShortLinkDomains())
                     .then((res) => setDomains(res ?? []))
-                    .catch(() => undefined);
-                  dispatch(getShortLinkPolicy())
-                    .then((res) => setBaseDomain(res?.base_domain ?? ""))
                     .catch(() => undefined);
                 }}
               >
