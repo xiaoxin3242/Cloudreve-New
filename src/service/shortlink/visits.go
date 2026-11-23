@@ -26,13 +26,17 @@ type Visit struct {
 // the call into a single unpaged read (used by the export): walking pages with
 // OFFSET while new rows arrive can repeat and skip rows.
 type VisitFilter struct {
-	LinkID   int
-	Slug     string
-	Since    *time.Time
-	Until    *time.Time
-	Page     int
+	LinkID int
+	Slug   string
+	Since  *time.Time
+	Until  *time.Time
+	Page   int
+	// PageSize caps one page; the export uses Limit instead.
 	PageSize int
 	Limit    int
+	// Keyword searches ip/user_agent/referer (LIKE contains). Only honoured
+	// when the visit search switch is on; the caller enforces that.
+	Keyword string
 }
 
 // VisitResult is the paginated visit payload.
@@ -203,6 +207,16 @@ func ListVisits(ctx context.Context, dep dependency.Dep, f VisitFilter) (*VisitR
 		cond = append(cond, "created_at <= ?")
 		args = append(args, *f.Until)
 	}
+	if kw := strings.TrimSpace(f.Keyword); kw != "" {
+		kw = truncateRunes(kw, 200)
+		// The escape character is the pipe: unlike a backslash it survives the
+		// string literal rules of every supported dialect.
+		esc := strings.NewReplacer("|", "||", "%", "|%", "_", "|_").Replace(kw)
+		like := "%" + esc + "%"
+		cond = append(cond,
+			"(ip LIKE ? ESCAPE '|' OR user_agent LIKE ? ESCAPE '|' OR referer LIKE ? ESCAPE '|')")
+		args = append(args, like, like, like)
+	}
 	where := strings.Join(cond, " AND ")
 
 	countQuery := rebind(drv.Dialect(), `SELECT COUNT(*) FROM short_link_visits WHERE `+where)
@@ -306,6 +320,11 @@ func startVisitWriter(dep dependency.Dep) {
 			// otherwise the table keeps whatever was recorded before.
 			if n, err := PurgeVisits(context.Background(), dep); err == nil && n > 0 {
 				dep.Logger().Info("Purged %d short link visit(s) older than %d days.", n, settings.RetentionDays)
+			}
+			// The blocked-access log shares the retention window so it cannot
+			// grow without bound either.
+			if n, err := PurgeBlockHits(context.Background(), dep); err == nil && n > 0 {
+				dep.Logger().Info("Purged %d short link block log entr(ies) older than %d days.", n, settings.RetentionDays)
 			}
 		}
 	}()

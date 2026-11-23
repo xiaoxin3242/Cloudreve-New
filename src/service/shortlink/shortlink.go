@@ -33,6 +33,15 @@ const (
 	// SettingDomainHint is the admin-editable HTML note shown wherever users
 	// pick a short link domain (the default pitch for a bespoke domain).
 	SettingDomainHint = "shortlink_domain_hint"
+	// SettingMaskIP masks the host part of the recorded visitor IP in the
+	// user-facing visit trail. The admin endpoints always see the full value.
+	SettingMaskIP = "shortlink_mask_ip"
+	// SettingVisitSearch enables the keyword search box of the visit trail.
+	SettingVisitSearch = "shortlink_visit_search"
+	// SettingBlockAdmin enables the admin block rules and the global log.
+	SettingBlockAdmin = "shortlink_block_admin"
+	// SettingBlockUser enables per-user block rules over the user's own links.
+	SettingBlockUser = "shortlink_block_user"
 )
 
 // defaultDomainHint is returned when the admin has never saved a hint or saved
@@ -96,6 +105,14 @@ type Settings struct {
 	// DomainHint is the admin-editable HTML shown near the user-facing domain
 	// selectors; never empty, so the UI always has a text to render.
 	DomainHint string
+	// MaskIP reports whether the user-facing visit trail hides the host part
+	// of the recorded IP; admin endpoints always show the full value.
+	MaskIP bool
+	// VisitSearch enables the keyword search of the visit trail.
+	VisitSearch bool
+	// BlockAdmin / BlockUser switch the two block rule scopes on or off.
+	BlockAdmin bool
+	BlockUser  bool
 }
 
 // SymbolSet returns the configured punctuation as one string, for messages.
@@ -135,6 +152,7 @@ func Init(ctx context.Context, dep dependency.Dep) {
 	if !writersStarted.Load() {
 		startHitWriter(dep)
 		startVisitWriter(dep)
+		startBlockHitWriter(dep)
 		writersStarted.Store(true)
 	}
 }
@@ -221,6 +239,12 @@ func readSettings(ctx context.Context, dep dependency.Dep) Settings {
 		// An empty save is read back as the built-in pitch: the selector always
 		// carries a text instead of a blank spot.
 		DomainHint: get(SettingDomainHint, defaultDomainHint),
+		// Privacy and feature switches; the defaults keep the historical
+		// behaviour (masked IPs, no search, admin blocks on, user blocks off).
+		MaskIP:      get(SettingMaskIP, "1") == "1",
+		VisitSearch: get(SettingVisitSearch, "0") == "1",
+		BlockAdmin:  get(SettingBlockAdmin, "1") == "1",
+		BlockUser:   get(SettingBlockUser, "0") == "1",
 	}
 	s.Length = atoi(SettingLength, defaultLength, minLength, maxLength)
 	s.RetentionDays = atoi(SettingVisitRetentionDays, defaultRetentionDays, 31, 365)

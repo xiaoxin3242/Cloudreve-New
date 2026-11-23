@@ -782,6 +782,26 @@ func initMasterRouter(dep dependency.Dep) *gin.Engine {
 				middleware.RequiredScopes(types.ScopeFilesRead),
 				controllers.UserShortLinkVisits,
 			)
+			file.GET("shortlink/block",
+				middleware.RequiredScopes(types.ScopeFilesRead),
+				controllers.UserShortLinkBlocks,
+			)
+			file.POST("shortlink/block",
+				middleware.RequiredScopes(types.ScopeFilesRead),
+				controllers.UserShortLinkBlockSave,
+			)
+			file.POST("shortlink/block/delete",
+				middleware.RequiredScopes(types.ScopeFilesRead),
+				controllers.UserShortLinkBlockDelete,
+			)
+			file.GET("shortlink/block/hits",
+				middleware.RequiredScopes(types.ScopeFilesRead),
+				controllers.UserShortLinkBlockHits,
+			)
+			file.POST("shortlink/block/hits/clear",
+				middleware.RequiredScopes(types.ScopeFilesRead),
+				controllers.UserShortLinkBlockHitsClear,
+			)
 			// Update file content
 			file.PUT("content",
 				middleware.RequiredScopes(types.ScopeFilesWrite),
@@ -1233,6 +1253,21 @@ func initMasterRouter(dep dependency.Dep) *gin.Engine {
 						middleware.RequiredScopes(types.ScopeAdminWrite),
 						controllers.AdminShortLinkVisitsClear,
 					)
+					shortLinks.GET("block", controllers.AdminShortLinkBlocks)
+					shortLinks.POST("block",
+						middleware.RequiredScopes(types.ScopeAdminWrite),
+						controllers.AdminShortLinkBlockSave,
+					)
+					shortLinks.POST("block/delete",
+						middleware.RequiredScopes(types.ScopeAdminWrite),
+						controllers.AdminShortLinkBlockDelete,
+					)
+					shortLinks.GET("block/hits", controllers.AdminShortLinkBlockHits)
+					shortLinks.POST("block/hits/clear",
+						middleware.RequiredScopes(types.ScopeAdminWrite),
+						controllers.AdminShortLinkBlockHitsClear,
+					)
+					shortLinks.GET("block/hits/export", controllers.AdminShortLinkBlockHitsExport)
 				}
 
 				license := admin.Group("license")

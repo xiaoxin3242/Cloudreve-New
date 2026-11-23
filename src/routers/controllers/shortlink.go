@@ -1166,6 +1166,15 @@ func resolveAdminDirectLink(c *gin.Context, dep dependency.Dep, uri string) (int
 	return id, name, nil
 }
 
+// visitSearchKeyword honours the visit search switch: an empty result keeps
+// the query unfiltered when the feature is off.
+func visitSearchKeyword(c *gin.Context, settings shortlink.Settings) string {
+	if !settings.VisitSearch {
+		return ""
+	}
+	return strings.TrimSpace(c.Query("keyword"))
+}
+
 // UserShortLinkVisits returns the visit history of one of the user's links.
 func UserShortLinkVisits(c *gin.Context) {
 	dep := dependency.FromContext(c)
@@ -1188,16 +1197,25 @@ func UserShortLinkVisits(c *gin.Context) {
 		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeNotFound, "short link not found", nil)))
 		return
 	}
+	settings := shortlink.LoadSettings(c, dep)
 	res, err := shortlink.ListVisits(c, dep, shortlink.VisitFilter{
 		LinkID:   id,
 		Since:    queryTime(c, "since"),
 		Until:    queryTime(c, "until"),
 		Page:     queryInt(c, "page", 1),
 		PageSize: queryInt(c, "page_size", 20),
+		Keyword:  visitSearchKeyword(c, settings),
 	})
 	if err != nil {
 		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeDBError, "failed to list visits", err)))
 		return
+	}
+	// The full IP is stored on purpose; user-facing output masks it only when
+	// the privacy switch asks for it. The admin endpoint below never masks.
+	if settings.MaskIP {
+		for _, v := range res.Items {
+			v.IP = shortlink.MaskIPString(v.IP)
+		}
 	}
 	c.JSON(200, serializer.Response{Data: res})
 }
@@ -1409,6 +1427,10 @@ type shortLinkSettingsView struct {
 	ReservedWords string `json:"reserved_words"`
 	Symbols       string `json:"symbols"`
 	DomainHint    string `json:"domain_hint"`
+	MaskIP        bool   `json:"mask_ip"`
+	VisitSearch   bool   `json:"visit_search"`
+	BlockAdmin    bool   `json:"block_admin"`
+	BlockUser     bool   `json:"block_user"`
 	Ready         bool   `json:"ready"`
 }
 
@@ -1435,6 +1457,10 @@ func AdminShortLinkSettings(c *gin.Context) {
 		ReservedWords: strings.Join(s.ReservedWords, ","),
 		Symbols:       s.SymbolSet(),
 		DomainHint:    s.DomainHint,
+		MaskIP:        s.MaskIP,
+		VisitSearch:   s.VisitSearch,
+		BlockAdmin:    s.BlockAdmin,
+		BlockUser:     s.BlockUser,
 		Ready:         shortlink.Ready(),
 	}})
 }
@@ -1457,6 +1483,10 @@ func AdminShortLinkSaveSettings(c *gin.Context) {
 		ReservedWords *string `json:"reserved_words"`
 		Symbols       *string `json:"symbols"`
 		DomainHint    *string `json:"domain_hint"`
+		MaskIP        *bool   `json:"mask_ip"`
+		VisitSearch   *bool   `json:"visit_search"`
+		BlockAdmin    *bool   `json:"block_admin"`
+		BlockUser     *bool   `json:"block_user"`
 	}
 	if err := c.ShouldBindJSON(&s); err != nil {
 		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeParamErr, "invalid request", err)))
@@ -1524,6 +1554,18 @@ func AdminShortLinkSaveSettings(c *gin.Context) {
 		// Stored verbatim (it is admin-authored HTML); an empty value is read
 		// back as the built-in default pitch.
 		updates[shortlink.SettingDomainHint] = strings.TrimSpace(*s.DomainHint)
+	}
+	if s.MaskIP != nil {
+		updates[shortlink.SettingMaskIP] = boolString(*s.MaskIP)
+	}
+	if s.VisitSearch != nil {
+		updates[shortlink.SettingVisitSearch] = boolString(*s.VisitSearch)
+	}
+	if s.BlockAdmin != nil {
+		updates[shortlink.SettingBlockAdmin] = boolString(*s.BlockAdmin)
+	}
+	if s.BlockUser != nil {
+		updates[shortlink.SettingBlockUser] = boolString(*s.BlockUser)
 	}
 
 	if len(updates) == 0 {
@@ -1593,7 +1635,9 @@ func AdminShortLinkDeleteKeywords(c *gin.Context) {
 	}{Affected: affected}})
 }
 
-// AdminShortLinkVisits returns the visit history of one link.
+// AdminShortLinkVisits returns the visit history of one link. The admin sees
+// the stored values verbatim: no IP masking, search behind the same switch as
+// the user trail.
 func AdminShortLinkVisits(c *gin.Context) {
 	dep := dependency.FromContext(c)
 	id, err := strconv.Atoi(c.Param("id"))
@@ -1601,12 +1645,14 @@ func AdminShortLinkVisits(c *gin.Context) {
 		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeParamErr, "invalid id", err)))
 		return
 	}
+	settings := shortlink.LoadSettings(c, dep)
 	f := shortlink.VisitFilter{
 		LinkID:   id,
 		Since:    queryTime(c, "since"),
 		Until:    queryTime(c, "until"),
 		Page:     queryInt(c, "page", 1),
 		PageSize: queryInt(c, "page_size", 50),
+		Keyword:  visitSearchKeyword(c, settings),
 	}
 	res, err := shortlink.ListVisits(c, dep, f)
 	if err != nil {
@@ -1684,4 +1730,277 @@ func clamp(v, min, max int) int {
 		return max
 	}
 	return v
+}
+
+// --- block rules (access control) ---
+
+// blockRulePayload is the API shape of one rule.
+type blockRulePayload struct {
+	ID         int                        `json:"id"`
+	OwnerID    int                        `json:"owner_id"`
+	Name       string                     `json:"name"`
+	Logic      string                     `json:"logic"`
+	Conditions []shortlink.BlockCondition `json:"conditions"`
+	CreatedAt  time.Time                  `json:"created_at"`
+}
+
+func blockRuleView(r *shortlink.BlockRule) blockRulePayload {
+	return blockRulePayload{
+		ID: r.ID, OwnerID: r.OwnerID, Name: r.Name, Logic: r.Logic,
+		Conditions: r.Conditions, CreatedAt: r.CreatedAt,
+	}
+}
+
+func parseBlockRuleInput(c *gin.Context) (shortlink.BlockRuleInput, int, bool) {
+	var s struct {
+		ID         int                        `json:"id"`
+		Name       string                     `json:"name"`
+		Logic      string                     `json:"logic"`
+		Conditions []shortlink.BlockCondition `json:"conditions"`
+	}
+	if err := c.ShouldBindJSON(&s); err != nil {
+		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeParamErr, "invalid request", err)))
+		return shortlink.BlockRuleInput{}, 0, false
+	}
+	return shortlink.BlockRuleInput{Name: s.Name, Logic: s.Logic, Conditions: s.Conditions}, s.ID, true
+}
+
+// UserShortLinkBlocks lists the block rules of the current user.
+func UserShortLinkBlocks(c *gin.Context) {
+	dep := dependency.FromContext(c)
+	user := inventory.UserFromContext(c)
+	if user == nil {
+		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeNotFound, "user not found", nil)))
+		return
+	}
+	settings := shortlink.LoadSettings(c, dep)
+	if !settings.BlockUser {
+		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeGroupNotAllowed, "the block feature is disabled", nil)))
+		return
+	}
+	rules, err := shortlink.ListBlocks(c, dep, user.ID)
+	if err != nil {
+		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeDBError, "failed to list block rules", err)))
+		return
+	}
+	out := make([]blockRulePayload, 0, len(rules))
+	for _, r := range rules {
+		out = append(out, blockRuleView(r))
+	}
+	c.JSON(200, serializer.Response{Data: out})
+}
+
+// UserShortLinkBlockSave creates or updates one rule of the current user.
+func UserShortLinkBlockSave(c *gin.Context) {
+	dep := dependency.FromContext(c)
+	user := inventory.UserFromContext(c)
+	if user == nil {
+		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeNotFound, "user not found", nil)))
+		return
+	}
+	settings := shortlink.LoadSettings(c, dep)
+	if !settings.BlockUser {
+		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeGroupNotAllowed, "the block feature is disabled", nil)))
+		return
+	}
+	in, id, ok := parseBlockRuleInput(c)
+	if !ok {
+		return
+	}
+	rule, err := shortlink.SaveBlock(c, dep, user.ID, id, in)
+	if err != nil {
+		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeParamErr, err.Error(), err)))
+		return
+	}
+	c.JSON(200, serializer.Response{Data: blockRuleView(rule)})
+}
+
+// UserShortLinkBlockDelete removes rules of the current user.
+func UserShortLinkBlockDelete(c *gin.Context) {
+	dep := dependency.FromContext(c)
+	user := inventory.UserFromContext(c)
+	if user == nil {
+		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeNotFound, "user not found", nil)))
+		return
+	}
+	settings := shortlink.LoadSettings(c, dep)
+	if !settings.BlockUser {
+		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeGroupNotAllowed, "the block feature is disabled", nil)))
+		return
+	}
+	var s struct {
+		IDs []int `json:"ids"`
+	}
+	if err := c.ShouldBindJSON(&s); err != nil {
+		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeParamErr, "invalid request", err)))
+		return
+	}
+	affected, err := shortlink.DeleteBlocks(c, dep, user.ID, s.IDs)
+	if err != nil {
+		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeDBError, "failed to delete block rules", err)))
+		return
+	}
+	c.JSON(200, serializer.Response{Data: struct {
+		Affected int64 `json:"affected"`
+	}{Affected: affected}})
+}
+
+// UserShortLinkBlockHits lists the blocked attempts against the user's rules
+// and links.
+func UserShortLinkBlockHits(c *gin.Context) {
+	dep := dependency.FromContext(c)
+	user := inventory.UserFromContext(c)
+	if user == nil {
+		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeNotFound, "user not found", nil)))
+		return
+	}
+	settings := shortlink.LoadSettings(c, dep)
+	if !settings.BlockUser {
+		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeGroupNotAllowed, "the block feature is disabled", nil)))
+		return
+	}
+	res, err := shortlink.ListBlockHits(c, dep, user.ID, queryInt(c, "page", 1), queryInt(c, "page_size", 20))
+	if err != nil {
+		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeDBError, "failed to list blocked accesses", err)))
+		return
+	}
+	c.JSON(200, serializer.Response{Data: res})
+}
+
+// UserShortLinkBlockHitsClear wipes the blocked-access log of the user.
+func UserShortLinkBlockHitsClear(c *gin.Context) {
+	dep := dependency.FromContext(c)
+	user := inventory.UserFromContext(c)
+	if user == nil {
+		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeNotFound, "user not found", nil)))
+		return
+	}
+	settings := shortlink.LoadSettings(c, dep)
+	if !settings.BlockUser {
+		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeGroupNotAllowed, "the block feature is disabled", nil)))
+		return
+	}
+	affected, err := shortlink.ClearBlockHits(c, dep, user.ID)
+	if err != nil {
+		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeDBError, "failed to clear blocked accesses", err)))
+		return
+	}
+	c.JSON(200, serializer.Response{Data: struct {
+		Affected int64 `json:"affected"`
+	}{Affected: affected}})
+}
+
+// AdminShortLinkBlocks lists the global admin rules.
+func AdminShortLinkBlocks(c *gin.Context) {
+	dep := dependency.FromContext(c)
+	settings := shortlink.LoadSettings(c, dep)
+	if !settings.BlockAdmin {
+		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeGroupNotAllowed, "the block feature is disabled", nil)))
+		return
+	}
+	rules, err := shortlink.ListBlocks(c, dep, 0)
+	if err != nil {
+		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeDBError, "failed to list block rules", err)))
+		return
+	}
+	out := make([]blockRulePayload, 0, len(rules))
+	for _, r := range rules {
+		out = append(out, blockRuleView(r))
+	}
+	c.JSON(200, serializer.Response{Data: out})
+}
+
+// AdminShortLinkBlockSave creates or updates one global rule (owner 0).
+func AdminShortLinkBlockSave(c *gin.Context) {
+	dep := dependency.FromContext(c)
+	settings := shortlink.LoadSettings(c, dep)
+	if !settings.BlockAdmin {
+		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeGroupNotAllowed, "the block feature is disabled", nil)))
+		return
+	}
+	in, id, ok := parseBlockRuleInput(c)
+	if !ok {
+		return
+	}
+	rule, err := shortlink.SaveBlock(c, dep, 0, id, in)
+	if err != nil {
+		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeParamErr, err.Error(), err)))
+		return
+	}
+	c.JSON(200, serializer.Response{Data: blockRuleView(rule)})
+}
+
+// AdminShortLinkBlockDelete removes global rules.
+func AdminShortLinkBlockDelete(c *gin.Context) {
+	dep := dependency.FromContext(c)
+	settings := shortlink.LoadSettings(c, dep)
+	if !settings.BlockAdmin {
+		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeGroupNotAllowed, "the block feature is disabled", nil)))
+		return
+	}
+	var s struct {
+		IDs []int `json:"ids"`
+	}
+	if err := c.ShouldBindJSON(&s); err != nil {
+		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeParamErr, "invalid request", err)))
+		return
+	}
+	affected, err := shortlink.DeleteBlocks(c, dep, 0, s.IDs)
+	if err != nil {
+		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeDBError, "failed to delete block rules", err)))
+		return
+	}
+	c.JSON(200, serializer.Response{Data: struct {
+		Affected int64 `json:"affected"`
+	}{Affected: affected}})
+}
+
+// AdminShortLinkBlockHits lists every blocked attempt.
+func AdminShortLinkBlockHits(c *gin.Context) {
+	dep := dependency.FromContext(c)
+	settings := shortlink.LoadSettings(c, dep)
+	if !settings.BlockAdmin {
+		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeGroupNotAllowed, "the block feature is disabled", nil)))
+		return
+	}
+	res, err := shortlink.ListBlockHits(c, dep, 0, queryInt(c, "page", 1), queryInt(c, "page_size", 20))
+	if err != nil {
+		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeDBError, "failed to list blocked accesses", err)))
+		return
+	}
+	c.JSON(200, serializer.Response{Data: res})
+}
+
+// AdminShortLinkBlockHitsClear wipes the whole blocked-access log.
+func AdminShortLinkBlockHitsClear(c *gin.Context) {
+	dep := dependency.FromContext(c)
+	settings := shortlink.LoadSettings(c, dep)
+	if !settings.BlockAdmin {
+		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeGroupNotAllowed, "the block feature is disabled", nil)))
+		return
+	}
+	affected, err := shortlink.ClearBlockHits(c, dep, 0)
+	if err != nil {
+		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeDBError, "failed to clear blocked accesses", err)))
+		return
+	}
+	c.JSON(200, serializer.Response{Data: struct {
+		Affected int64 `json:"affected"`
+	}{Affected: affected}})
+}
+
+// AdminShortLinkBlockHitsExport downloads the blocked-access log as JSON.
+func AdminShortLinkBlockHitsExport(c *gin.Context) {
+	dep := dependency.FromContext(c)
+	settings := shortlink.LoadSettings(c, dep)
+	if !settings.BlockAdmin {
+		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeGroupNotAllowed, "the block feature is disabled", nil)))
+		return
+	}
+	items, err := shortlink.ExportBlockHits(c, dep, 0, 10000)
+	if err != nil {
+		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeDBError, "failed to export blocked accesses", err)))
+		return
+	}
+	jsonDownload(c, "shortlink-block-hits.json", items)
 }

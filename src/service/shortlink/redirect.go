@@ -30,6 +30,9 @@ type redirectRecord struct {
 	Invalidated   bool
 	ForceDownload bool
 	FileName      string
+	// OwnerID drives which user block rules apply to this link; the admin
+	// rules (owner 0) apply to every link.
+	OwnerID int
 	// Hits is the counter snapshot the lookup was built from: the real counter
 	// is folded in by the background writer every ten seconds, so a visit limit
 	// can be exceeded by the traffic of one flush interval. ExpiresAt nil means
@@ -123,6 +126,36 @@ func TryServe(c *gin.Context, dep dependency.Dep) bool {
 		limitReachedPage(c, dep)
 		return true
 	}
+	// Block rules: the admin rules apply to every link, the rules of the link's
+	// owner only to their own. Evaluation rides the cached rules; a matching
+	// rule is logged asynchronously and the visitor gets a 403 hint page.
+	var visitorIP, visitorUA, visitorRef string
+	if settings.BlockAdmin || settings.BlockUser {
+		visitorIP, visitorUA, visitorRef = clientIP(c), truncate(c.Request.UserAgent(), 512), refererHost(c)
+		var activeRules []*BlockRule
+		if settings.BlockAdmin {
+			activeRules = append(activeRules, cachedAdminRules(c.Request.Context(), dep)...)
+		}
+		if settings.BlockUser && rec.OwnerID > 0 {
+			activeRules = append(activeRules, cachedUserRules(c.Request.Context(), dep, rec.OwnerID)...)
+		}
+		if rule := blockedBy(activeRules, visitorIP, visitorUA, visitorRef); rule != nil {
+			dep.Logger().Debug("Short link %q blocked by rule %d", slug, rule.ID)
+			recordBlockHit(dep, &BlockHit{
+				OwnerID:     rule.OwnerID,
+				RuleID:      rule.ID,
+				RuleSummary: ruleSummary(rule),
+				Slug:        slug,
+				ShortLinkID: rec.ID,
+				IP:          visitorIP,
+				UserAgent:   visitorUA,
+				Referer:     visitorRef,
+				CreatedAt:   time.Now(),
+			})
+			blockedPage(c, dep)
+			return true
+		}
+	}
 
 	loadCtx := context.WithValue(c.Request.Context(), inventory.LoadDirectLinkFile{}, true)
 	loadCtx = context.WithValue(loadCtx, inventory.LoadFileEntity{}, true)
@@ -183,11 +216,15 @@ func TryServe(c *gin.Context, dep dependency.Dep) bool {
 		if c.Request.Method != "GET" {
 			return
 		}
+		// The full IP is stored on purpose: the admin views must show it
+		// unmasked, and the user-facing endpoints mask it on output when the
+		// privacy switch asks for it. Masking on the way in would lose the
+		// information forever.
 		recordHit(dep, hit{
 			ID:   rec.ID,
 			Slug: slug,
 			At:   time.Now(),
-			IP:   maskIP(clientIP(c)),
+			IP:   clientIP(c),
 			UA:   truncate(c.Request.UserAgent(), 512),
 			Ref:  truncate(refererHost(c), 512),
 		})
@@ -303,7 +340,7 @@ func lookupRecord(ctx context.Context, dep dependency.Dep, domainID int, slug st
 	// strings by bytes, so a link created as "ABC" would otherwise be unreachable
 	// as "abc" while SlugTaken already refused the second spelling. The scope is
 	// the domain the request arrived on; the default domain is scope 0.
-	query := rebind(drv.Dialect(), `SELECT id, direct_link_id, enabled, invalidated, force_download, file_name, hits, expires_at, max_visits
+	query := rebind(drv.Dialect(), `SELECT id, direct_link_id, enabled, invalidated, force_download, file_name, owner_id, hits, expires_at, max_visits
 FROM short_links WHERE LOWER(slug) = LOWER(?) AND domain_id = ? LIMIT 1`)
 	var rows entsql.Rows
 	if err := drv.Query(ctx, query, []any{slug, domainID}, &rows); err != nil {
@@ -324,7 +361,7 @@ FROM short_links WHERE LOWER(slug) = LOWER(?) AND domain_id = ? LIMIT 1`)
 	var enabled, invalidated, forceDownload int
 	var expiresAt sql.NullTime
 	if err := rows.Scan(&rec.ID, &rec.DirectLinkID, &enabled, &invalidated, &forceDownload, &rec.FileName,
-		&rec.Hits, &expiresAt, &rec.MaxVisits); err != nil {
+		&rec.OwnerID, &rec.Hits, &expiresAt, &rec.MaxVisits); err != nil {
 		return nil, fmt.Errorf("failed to scan short link: %w", err)
 	}
 	rec.Enabled = enabled == 1
@@ -403,6 +440,14 @@ func limitReachedPage(c *gin.Context, dep dependency.Dep) {
 	writeHintPage(c, 410, dep,
 		"访问次数已达上限 / Visit limit reached",
 		"这个短链接的访问次数已达上限。 / This short link has reached its visit limit.")
+}
+
+// blockedPage tells a blocked visitor that the rules of this link refused the
+// request, without revealing whether a rule matched IP, UA or referer.
+func blockedPage(c *gin.Context, dep dependency.Dep) {
+	writeHintPage(c, 403, dep,
+		"访问被拒绝 / Access denied",
+		"您的访问被该短链接的访问规则拦截。 / Your access was blocked by the rules of this short link.")
 }
 
 func writeHintPage(c *gin.Context, status int, dep dependency.Dep, title, message string) {
@@ -623,6 +668,12 @@ func maskIP(ip string) string {
 		uint16(v6[0])<<8|uint16(v6[1]),
 		uint16(v6[2])<<8|uint16(v6[3]),
 		uint16(v6[4])<<8|uint16(v6[5]))
+}
+
+// MaskIPString is the exported form of maskIP: the user-facing visit trail
+// masks on output while the stored value stays complete.
+func MaskIPString(ip string) string {
+	return maskIP(ip)
 }
 
 func refererHost(c *gin.Context) string {

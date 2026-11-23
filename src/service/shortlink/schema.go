@@ -87,6 +87,32 @@ func EnsureSchema(ctx context.Context, dep dependency.Dep, l logging.Logger) err
 				"`created_at` datetime NOT NULL," +
 				"PRIMARY KEY (`keyword`)" +
 				") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin",
+			"CREATE TABLE IF NOT EXISTS `short_link_blocks` (" +
+				"`id` bigint NOT NULL AUTO_INCREMENT," +
+				"`owner_id` bigint NOT NULL DEFAULT 0," +
+				"`name` varchar(128) NOT NULL DEFAULT ''," +
+				"`logic` varchar(8) NOT NULL DEFAULT 'any'," +
+				"`conditions` text NOT NULL," +
+				"`created_at` datetime NOT NULL," +
+				"`updated_at` datetime NOT NULL," +
+				"PRIMARY KEY (`id`)," +
+				"KEY `short_link_blocks_owner` (`owner_id`)" +
+				") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin",
+			"CREATE TABLE IF NOT EXISTS `short_link_block_hits` (" +
+				"`id` bigint NOT NULL AUTO_INCREMENT," +
+				"`owner_id` bigint NOT NULL DEFAULT 0," +
+				"`rule_id` bigint NOT NULL DEFAULT 0," +
+				"`rule_summary` varchar(255) NOT NULL DEFAULT ''," +
+				"`slug` varchar(32) COLLATE utf8mb4_bin NOT NULL DEFAULT ''," +
+				"`short_link_id` bigint NOT NULL DEFAULT 0," +
+				"`ip` varchar(64) NOT NULL DEFAULT ''," +
+				"`user_agent` varchar(512) NOT NULL DEFAULT ''," +
+				"`referer` varchar(512) NOT NULL DEFAULT ''," +
+				"`created_at` datetime NOT NULL," +
+				"PRIMARY KEY (`id`)," +
+				"KEY `short_link_block_hits_owner` (`owner_id`, `created_at`)," +
+				"KEY `short_link_block_hits_created` (`created_at`)" +
+				") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin",
 
 			// Column patches must run BEFORE the per-domain unique index below:
 			// on an installation that predates domain_id, ADD UNIQUE (slug,
@@ -197,6 +223,30 @@ func EnsureSchema(ctx context.Context, dep dependency.Dep, l logging.Logger) err
   "note" varchar(255) NOT NULL DEFAULT '',
   "created_at" timestamp NOT NULL
 )`,
+			`CREATE TABLE IF NOT EXISTS "short_link_blocks" (
+  "id" bigserial PRIMARY KEY,
+  "owner_id" bigint NOT NULL DEFAULT 0,
+  "name" varchar(128) NOT NULL DEFAULT '',
+  "logic" varchar(8) NOT NULL DEFAULT 'any',
+  "conditions" text NOT NULL,
+  "created_at" timestamp NOT NULL,
+  "updated_at" timestamp NOT NULL
+)`,
+			`CREATE INDEX IF NOT EXISTS "short_link_blocks_owner" ON "short_link_blocks" ("owner_id")`,
+			`CREATE TABLE IF NOT EXISTS "short_link_block_hits" (
+  "id" bigserial PRIMARY KEY,
+  "owner_id" bigint NOT NULL DEFAULT 0,
+  "rule_id" bigint NOT NULL DEFAULT 0,
+  "rule_summary" varchar(255) NOT NULL DEFAULT '',
+  "slug" varchar(32) NOT NULL DEFAULT '',
+  "short_link_id" bigint NOT NULL DEFAULT 0,
+  "ip" varchar(64) NOT NULL DEFAULT '',
+  "user_agent" varchar(512) NOT NULL DEFAULT '',
+  "referer" varchar(512) NOT NULL DEFAULT '',
+  "created_at" timestamp NOT NULL
+)`,
+			`CREATE INDEX IF NOT EXISTS "short_link_block_hits_owner" ON "short_link_block_hits" ("owner_id", "created_at")`,
+			`CREATE INDEX IF NOT EXISTS "short_link_block_hits_created" ON "short_link_block_hits" ("created_at")`,
 		}
 	default: // SQLite and anything else that follows the SQLite syntax.
 		stmts = []string{
@@ -276,6 +326,30 @@ func EnsureSchema(ctx context.Context, dep dependency.Dep, l logging.Logger) err
   "note" varchar(255) NOT NULL DEFAULT '',
   "created_at" datetime NOT NULL
 )`,
+			`CREATE TABLE IF NOT EXISTS "short_link_blocks" (
+  "id" integer NOT NULL PRIMARY KEY AUTOINCREMENT,
+  "owner_id" bigint NOT NULL DEFAULT 0,
+  "name" varchar(128) NOT NULL DEFAULT '',
+  "logic" varchar(8) NOT NULL DEFAULT 'any',
+  "conditions" text NOT NULL,
+  "created_at" datetime NOT NULL,
+  "updated_at" datetime NOT NULL
+)`,
+			`CREATE INDEX IF NOT EXISTS "short_link_blocks_owner" ON "short_link_blocks" ("owner_id")`,
+			`CREATE TABLE IF NOT EXISTS "short_link_block_hits" (
+  "id" integer NOT NULL PRIMARY KEY AUTOINCREMENT,
+  "owner_id" bigint NOT NULL DEFAULT 0,
+  "rule_id" bigint NOT NULL DEFAULT 0,
+  "rule_summary" varchar(255) NOT NULL DEFAULT '',
+  "slug" varchar(32) NOT NULL DEFAULT '',
+  "short_link_id" bigint NOT NULL DEFAULT 0,
+  "ip" varchar(64) NOT NULL DEFAULT '',
+  "user_agent" varchar(512) NOT NULL DEFAULT '',
+  "referer" varchar(512) NOT NULL DEFAULT '',
+  "created_at" datetime NOT NULL
+)`,
+			`CREATE INDEX IF NOT EXISTS "short_link_block_hits_owner" ON "short_link_block_hits" ("owner_id", "created_at")`,
+			`CREATE INDEX IF NOT EXISTS "short_link_block_hits_created" ON "short_link_block_hits" ("created_at")`,
 		}
 	}
 
