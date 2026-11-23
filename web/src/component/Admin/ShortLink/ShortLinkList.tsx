@@ -18,6 +18,7 @@ import {
   Select,
   Stack,
   Switch,
+  Tab,
   Table,
   TableBody,
   TableCell,
@@ -25,6 +26,7 @@ import {
   TableHead,
   TableRow,
   TextField,
+  Tabs,
   Tooltip,
   Typography,
   useMediaQuery,
@@ -49,6 +51,7 @@ import {
 import { useAppDispatch } from "../../../redux/hooks.ts";
 import { copyToClipboard } from "../../../util";
 import { isShortLinkExpired, isShortLinkLimited } from "../../../util/shortlink.ts";
+import ShortLinkBlockManager from "../../ShortLink/ShortLinkBlockManager";
 import TablePagination from "../Common/TablePagination";
 import { StyledTableContainerPaper } from "../../Common/StyledComponents";
 import PageContainer from "../../Pages/PageContainer";
@@ -107,6 +110,8 @@ const ShortLinkList = () => {
   const [domains, setDomains] = useState<ShortLinkDomain[]>([]);
   // The "default domain" option spells out the origin it resolves to.
   const [baseDomain, setBaseDomain] = useState("");
+  // The page hosts two tabs: the link list and the block management.
+  const [pageTab, setPageTab] = useState(0);
 
   const buildParams = useCallback(() => {
     const toIso = (value: string, endOfMinute: boolean) => {
@@ -319,6 +324,13 @@ const ShortLinkList = () => {
           </Stack>
         </Stack>
 
+        <Tabs value={pageTab} onChange={(_e, value) => setPageTab(value)} sx={{ mb: 3 }}>
+          <Tab label={t("shortlink.pageTabLinks")} />
+          <Tab label={t("shortlink.pageTabBlocks")} />
+        </Tabs>
+        {pageTab === 1 && <ShortLinkBlockManager admin />}
+        {pageTab === 0 && (
+        <Box>
         {error && (
           <Alert severity="error" sx={{ mb: 2 }} onClose={() => setError("")}>
             {error}
@@ -929,6 +941,8 @@ const ShortLinkList = () => {
             </Button>
           </DialogActions>
         </Dialog>
+        </Box>
+        )}
       </Container>
     </PageContainer>
   );

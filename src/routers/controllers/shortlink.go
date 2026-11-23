@@ -131,8 +131,13 @@ func UserShortLinkPolicy(c *gin.Context) {
 		DomainHint    string          `json:"domain_hint"`
 		Prefix        string          `json:"prefix"`
 		BaseDomain    string          `json:"base_domain"`
+		MaskIP        bool            `json:"mask_ip"`
+		VisitSearch   bool            `json:"visit_search"`
+		BlockAdmin    bool            `json:"block_admin"`
+		BlockUser     bool            `json:"block_user"`
 	}{s.Enabled && shortlink.Ready(), s.AllowCustom, s.SymbolSet(), shortlink.SlugMinLen, shortlink.SlugMaxLen, shortlink.RemarkMaxLen, s.ForceDownload, payload, s.DomainHint,
-		s.Prefix, shortlink.DomainBase(c, dep, s, dep.SettingProvider().SiteURL(c).String(), 0)}})
+		s.Prefix, shortlink.DomainBase(c, dep, s, dep.SettingProvider().SiteURL(c).String(), 0),
+		s.MaskIP, s.VisitSearch, s.BlockAdmin, s.BlockUser}})
 }
 
 // UserCreateShortLink creates a short link for one of the current user's files.

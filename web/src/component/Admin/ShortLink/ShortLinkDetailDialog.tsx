@@ -43,8 +43,11 @@ import {
   listShortLinkDomains,
   listShortLinkVisits,
   listFileShortLinkVisits,
+  saveAdminBlockRule,
+  saveFileBlockRule,
   setShortLinkEnabled,
   ShortLink,
+  ShortLinkBlockCondition,
   ShortLinkDomain,
   ShortLinkPolicy,
   ShortLinkVisit,
@@ -118,6 +121,11 @@ const ShortLinkDetailDialog = ({
   const [visitUntil, setVisitUntil] = useState("");
   const [visitLoading, setVisitLoading] = useState(false);
   const [clearOpen, setClearOpen] = useState(false);
+  // Tap-to-inspect dialog of one visit row plus its quick block actions.
+  const [visitDetail, setVisitDetail] = useState<ShortLinkVisit | null>(null);
+  // Visit trail search; the input is debounced into visitKeyword.
+  const [visitSearchInput, setVisitSearchInput] = useState("");
+  const [visitKeyword, setVisitKeyword] = useState("");
   // Editable share guard of the settings tab; "" = no expiry / unlimited.
   const [expiresAt, setExpiresAt] = useState("");
   const [maxVisits, setMaxVisits] = useState("");
@@ -144,10 +152,18 @@ const ShortLinkDetailDialog = ({
     setVisitPage(1);
     setVisitSince("");
     setVisitUntil("");
+    setVisitSearchInput("");
+    setVisitKeyword("");
     setVisits([]);
     setVisitTotal(0);
     setTab(initialTab ?? 0);
   }, [link.id, initialTab]);
+
+  // Debounce the search input: the response races are guarded by the seq.
+  useEffect(() => {
+    const timer = setTimeout(() => setVisitKeyword(visitSearchInput.trim()), 300);
+    return () => clearTimeout(timer);
+  }, [visitSearchInput]);
 
   useEffect(() => {
     if (!open) return;
@@ -209,6 +225,7 @@ const ShortLinkDetailDialog = ({
         page_size: visitPageSize,
         since: toIso(visitSince, false),
         until: toIso(visitUntil, true),
+        keyword: visitKeyword || undefined,
       }),
     )
       .then((res) => {
@@ -223,7 +240,7 @@ const ShortLinkDetailDialog = ({
       .finally(() => {
         if (seq === visitSeq.current) setVisitLoading(false);
       });
-  }, [dispatch, link.id, visitPage, visitPageSize, visitSince, visitUntil, t]);
+  }, [dispatch, link.id, visitPage, visitPageSize, visitSince, visitUntil, visitKeyword, t]);
 
   useEffect(() => {
     if (tab === 1) {
@@ -293,6 +310,21 @@ const ShortLinkDetailDialog = ({
   const limitsDirty =
     expiresAt !== (link.expires_at ? toLocalInputValue(link.expires_at) : "") ||
     maxVisits !== (link.max_visits && link.max_visits > 0 ? String(link.max_visits) : "");
+
+  // Quick block straight from a visit row: one exact condition per field,
+  // scoped by the switch that governs the caller (admin global / own links).
+  const canBlock = isAdmin ? policy?.block_admin === true : policy?.block_user === true;
+  const quickBlock = (field: ShortLinkBlockCondition["field"], value: string) => {
+    if (!value) return;
+    dispatch(
+      (isAdmin ? saveAdminBlockRule : saveFileBlockRule)({
+        logic: "any",
+        conditions: [{ field, match: "exact", value }],
+      }),
+    )
+      .then(() => setNotice(t("shortlink.blockRuleSaved")))
+      .catch((e) => setError(e instanceof Error ? e.message : t("shortlink.actionFailed")));
+  };
 
   const toggleForceDownload = (value: boolean) => {
     setForceDownloadValue(value);
@@ -614,6 +646,15 @@ const ShortLinkDetailDialog = ({
                   {t("shortlink.clearFilters")}
                 </Button>
               )}
+              {policy?.visit_search && (
+                <TextField
+                  size="small"
+                  label={t("shortlink.visitSearch")}
+                  value={visitSearchInput}
+                  onChange={(e) => setVisitSearchInput(e.target.value)}
+                  sx={{ minWidth: { xs: "100%", sm: 200 } }}
+                />
+              )}
               {isAdmin && (
                 <>
                   <Button size="small" variant="outlined" onClick={exportVisits}>
@@ -639,11 +680,20 @@ const ShortLinkDetailDialog = ({
                 </TableHead>
               <TableBody>
                 {visits.map((visit) => (
-                  <TableRow key={visit.id} hover>
+                  <TableRow
+                    key={visit.id}
+                    hover
+                    onClick={() => setVisitDetail(visit)}
+                    sx={{ cursor: "pointer" }}
+                  >
                     <TableCell sx={{ whiteSpace: "nowrap" }}>
                       <TimeBadge datetime={visit.created_at} variant="inherit" timeAgoThreshold={0} />
                     </TableCell>
-                    <TableCell sx={{ fontFamily: "monospace" }}>{visit.ip || "-"}</TableCell>
+                    <TableCell sx={{ fontFamily: "monospace", maxWidth: 160 }}>
+                      <Typography variant="caption" noWrap sx={{ display: "block" }}>
+                        {visit.ip || "-"}
+                      </Typography>
+                    </TableCell>
                     <TableCell sx={{ maxWidth: 180 }}>
                       <Typography variant="caption" noWrap sx={{ display: "block" }}>
                         {visit.referer || "-"}
@@ -928,6 +978,62 @@ const ShortLinkDetailDialog = ({
           </DialogActions>
         </Dialog>
       )}
+
+      {/* Full detail of one visit row with its quick block actions. */}
+      <Dialog open={Boolean(visitDetail)} onClose={() => setVisitDetail(null)} maxWidth="sm" fullWidth>
+        <DialogTitle>{t("shortlink.visitDetailTitle")}</DialogTitle>
+        <DialogContent>
+          <Stack spacing={1} sx={{ pt: 1 }}>
+            <Typography variant="body2">
+              <strong>{t("shortlink.visitTime")}:</strong>{" "}
+              <TimeBadge datetime={visitDetail?.created_at ?? ""} variant="inherit" timeAgoThreshold={0} />
+            </Typography>
+            <Typography variant="body2" sx={{ wordBreak: "break-all" }}>
+              <strong>{t("shortlink.visitIp")}:</strong> {visitDetail?.ip || "-"}
+            </Typography>
+            <Typography variant="body2" sx={{ wordBreak: "break-all" }}>
+              <strong>{t("shortlink.visitUserAgent")}:</strong> {visitDetail?.user_agent || "-"}
+            </Typography>
+            <Typography variant="body2" sx={{ wordBreak: "break-all" }}>
+              <strong>{t("shortlink.visitReferer")}:</strong> {visitDetail?.referer || "-"}
+            </Typography>
+            {canBlock && (
+              <Stack direction="row" flexWrap="wrap" useFlexGap spacing={1} sx={{ pt: 1 }}>
+                <Button
+                  size="small"
+                  variant="outlined"
+                  color="warning"
+                  disabled={busy}
+                  onClick={() => quickBlock("ip", visitDetail?.ip ?? "")}
+                >
+                  {t("shortlink.blockThisIp")}
+                </Button>
+                <Button
+                  size="small"
+                  variant="outlined"
+                  color="warning"
+                  disabled={busy}
+                  onClick={() => quickBlock("ua", visitDetail?.user_agent ?? "")}
+                >
+                  {t("shortlink.blockThisUa")}
+                </Button>
+                <Button
+                  size="small"
+                  variant="outlined"
+                  color="warning"
+                  disabled={busy}
+                  onClick={() => quickBlock("referer", visitDetail?.referer ?? "")}
+                >
+                  {t("shortlink.blockThisReferer")}
+                </Button>
+              </Stack>
+            )}
+          </Stack>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setVisitDetail(null)}>{t("shortlink.cancel")}</Button>
+        </DialogActions>
+      </Dialog>
     </DraggableDialog>
   );
 };

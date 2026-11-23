@@ -121,6 +121,10 @@ const ShortLinkSettingsDialog = ({ open, onClose, onSaved }: ShortLinkSettingsDi
         ip_rate_limit: settings.ip_rate_limit,
         reserved_words: settings.reserved_words,
         symbols: settings.symbols ?? "",
+        mask_ip: settings.mask_ip,
+        visit_search: settings.visit_search,
+        block_admin: settings.block_admin,
+        block_user: settings.block_user,
       }),
     )
       .then((res) => {
@@ -256,7 +260,7 @@ const ShortLinkSettingsDialog = ({ open, onClose, onSaved }: ShortLinkSettingsDi
               {t("shortlink.domainsEntryHint")}
             </Typography>
 
-            <Stack direction={{ xs: "column", sm: "row" }} spacing={2}>
+            <Stack direction={{ xs: "column", sm: "row" }} spacing={2} flexWrap="wrap" useFlexGap>
               <FormControlLabel
                 control={
                   <Switch
@@ -285,6 +289,36 @@ const ShortLinkSettingsDialog = ({ open, onClose, onSaved }: ShortLinkSettingsDi
                 label={t("shortlink.collectVisits")}
               />
             </Stack>
+
+            <Box>
+              <Stack direction={{ xs: "column", sm: "row" }} spacing={2} flexWrap="wrap" useFlexGap>
+                <FormControlLabel
+                  control={<Switch checked={settings.mask_ip} onChange={(e) => patchSettings({ mask_ip: e.target.checked })} />}
+                  label={t("shortlink.maskIp")}
+                />
+                <FormControlLabel
+                  control={
+                    <Switch checked={settings.visit_search} onChange={(e) => patchSettings({ visit_search: e.target.checked })} />
+                  }
+                  label={t("shortlink.visitSearchSetting")}
+                />
+                <FormControlLabel
+                  control={
+                    <Switch checked={settings.block_admin} onChange={(e) => patchSettings({ block_admin: e.target.checked })} />
+                  }
+                  label={t("shortlink.blockAdminSetting")}
+                />
+                <FormControlLabel
+                  control={
+                    <Switch checked={settings.block_user} onChange={(e) => patchSettings({ block_user: e.target.checked })} />
+                  }
+                  label={t("shortlink.blockUserSetting")}
+                />
+              </Stack>
+              <Typography variant="caption" color="text.secondary" sx={{ display: "block" }}>
+                {t("shortlink.privacySwitchesHint")}
+              </Typography>
+            </Box>
 
             <Stack direction={{ xs: "column", sm: "row" }} spacing={2}>
               <TextField

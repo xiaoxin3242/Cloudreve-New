@@ -22,6 +22,8 @@ import {
   TableContainer,
   TableHead,
   TableRow,
+  Tab,
+  Tabs,
   TextField,
   Tooltip,
   Typography,
@@ -44,6 +46,7 @@ import TablePagination from "../../Admin/Common/TablePagination";
 import { StyledTableContainerPaper } from "../../Common/StyledComponents";
 import PageContainer from "../PageContainer";
 import ShortLinkStatsPanel from "../../ShortLink/ShortLinkStatsPanel";
+import ShortLinkBlockManager from "../../ShortLink/ShortLinkBlockManager";
 import ShortLinkDetailDialog from "../../Admin/ShortLink/ShortLinkDetailDialog";
 import TimeBadge from "../../Common/TimeBadge";
 import CopyOutlined from "../../Icons/CopyOutlined";
@@ -70,6 +73,8 @@ const MyShortLink = () => {
   const [notice, setNotice] = useState("");
   const [deleteTarget, setDeleteTarget] = useState<ShortLink | null>(null);
   const [busy, setBusy] = useState(false);
+  // The page hosts two tabs: the link list and the block management.
+  const [pageTab, setPageTab] = useState(0);
   const [visitRange, setVisitRange] = useState("7d");
   const [statsTarget, setStatsTarget] = useState<ShortLink | null>(null);
   const [statsTab, setStatsTab] = useState(0);
@@ -165,6 +170,13 @@ const MyShortLink = () => {
           <Alert severity="warning">{t("shortlink.moduleDisabled")}</Alert>
         ) : (
           <>
+            <Tabs value={pageTab} onChange={(_e, value) => setPageTab(value)} sx={{ mb: 2 }}>
+              <Tab label={t("shortlink.pageTabLinks")} />
+              <Tab label={t("shortlink.pageTabBlocks")} />
+            </Tabs>
+            {pageTab === 1 && <ShortLinkBlockManager admin={false} />}
+            {pageTab === 0 && (
+              <>
         {error && (
           <Alert severity="error" sx={{ mb: 2 }} onClose={() => setError("")}>
             {error}
@@ -491,6 +503,8 @@ const MyShortLink = () => {
             </Button>
           </DialogActions>
         </Dialog>
+              </>
+            )}
           </>
         )}
       </Container>

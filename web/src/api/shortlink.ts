@@ -106,6 +106,14 @@ export interface ShortLinkSettings {
   symbols: string;
   /** Admin-editable HTML note shown near the user domain selectors. */
   domain_hint: string;
+  /** User trail masks the IP host part; the admin always sees the full value. */
+  mask_ip: boolean;
+  /** Keyword search of the visit trail is available. */
+  visit_search: boolean;
+  /** Admin block rules and the global log are available. */
+  block_admin: boolean;
+  /** Per-user block rules over the user's own links are available. */
+  block_user: boolean;
   ready: boolean;
 }
 
@@ -126,6 +134,14 @@ export interface ShortLinkPolicy {
   prefix: string;
   /** Origin of the default domain (custom short link domain or the site URL). */
   base_domain: string;
+  /** User trail masks the IP host part; the admin always sees the full value. */
+  mask_ip: boolean;
+  /** Keyword search of the visit trail is available. */
+  visit_search: boolean;
+  /** Admin block rules are available. */
+  block_admin: boolean;
+  /** Per-user block rules are available. */
+  block_user: boolean;
 }
 
 /** A domain a user may pick when creating or editing a short link. */
@@ -364,7 +380,7 @@ export function deleteShortLinkKeywords(keywords: string[]): ThunkResponse<{ aff
 
 export function listShortLinkVisits(
   id: number,
-  params: { page?: number; page_size?: number; since?: string; until?: string },
+  params: { page?: number; page_size?: number; since?: string; until?: string; keyword?: string },
 ): ThunkResponse<ShortLinkVisitList> {
   return async (dispatch) =>
     await dispatch(
@@ -375,7 +391,7 @@ export function listShortLinkVisits(
 /** Visit history of one of the current user's short links. */
 export function listFileShortLinkVisits(
   id: number,
-  params: { page?: number; page_size?: number; since?: string; until?: string },
+  params: { page?: number; page_size?: number; since?: string; until?: string; keyword?: string },
 ): ThunkResponse<ShortLinkVisitList> {
   return async (dispatch) =>
     await dispatch(
@@ -479,5 +495,132 @@ export function exportShortLinkVisits(id: number, params: { since?: string; unti
         method: "GET",
         params,
       }),
+    );
+}
+
+// --- block rules (access control) ---
+
+/** One comparison inside a block rule. */
+export interface ShortLinkBlockCondition {
+  field: "ip" | "ua" | "referer";
+  match: "exact" | "contains" | "prefix";
+  value: string;
+}
+
+/** One block rule; logic "all" requires every condition, "any" one of them. */
+export interface ShortLinkBlockRule {
+  id: number;
+  owner_id: number;
+  name: string;
+  logic: "all" | "any";
+  conditions: ShortLinkBlockCondition[];
+  created_at: string;
+}
+
+export interface ShortLinkBlockRuleInput {
+  id?: number;
+  name?: string;
+  logic: "all" | "any";
+  conditions: ShortLinkBlockCondition[];
+}
+
+/** One blocked access attempt. */
+export interface ShortLinkBlockHit {
+  id: number;
+  owner_id: number;
+  rule_id: number;
+  rule_summary: string;
+  slug: string;
+  short_link_id: number;
+  ip: string;
+  user_agent: string;
+  referer: string;
+  created_at: string;
+}
+
+export interface ShortLinkBlockHitList {
+  items: ShortLinkBlockHit[];
+  total: number;
+  page: number;
+  page_size: number;
+}
+
+function blockPayload(rule: ShortLinkBlockRuleInput) {
+  return {
+    id: rule.id || undefined,
+    name: rule.name?.trim() || undefined,
+    logic: rule.logic,
+    conditions: rule.conditions,
+  };
+}
+
+/* User scope: rules apply to the user's own links only. */
+export function listFileBlockRules(): ThunkResponse<ShortLinkBlockRule[]> {
+  return async (dispatch) =>
+    await dispatch(send("/file/shortlink/block", { method: "GET" }, { ...defaultOpts, bypassSnackbar: () => true }));
+}
+
+export function saveFileBlockRule(rule: ShortLinkBlockRuleInput): ThunkResponse<ShortLinkBlockRule> {
+  return async (dispatch) =>
+    await dispatch(send("/file/shortlink/block", { method: "POST", data: blockPayload(rule) }, { ...defaultOpts }));
+}
+
+export function deleteFileBlockRules(ids: number[]): ThunkResponse<{ affected: number }> {
+  return async (dispatch) =>
+    await dispatch(send("/file/shortlink/block/delete", { method: "POST", data: { ids } }, { ...defaultOpts }));
+}
+
+export function listFileBlockHits(page = 1, pageSize = 20): ThunkResponse<ShortLinkBlockHitList> {
+  return async (dispatch) =>
+    await dispatch(
+      send(
+        "/file/shortlink/block/hits",
+        { method: "GET", params: { page, page_size: pageSize } },
+        { ...defaultOpts, bypassSnackbar: () => true },
+      ),
+    );
+}
+
+export function clearFileBlockHits(): ThunkResponse<{ affected: number }> {
+  return async (dispatch) =>
+    await dispatch(send("/file/shortlink/block/hits/clear", { method: "POST" }, { ...defaultOpts }));
+}
+
+/* Admin scope: global rules and the whole log. */
+export function listAdminBlockRules(): ThunkResponse<ShortLinkBlockRule[]> {
+  return async (dispatch) =>
+    await dispatch(send("/admin/shortlink/block", { method: "GET" }, { ...defaultOpts, bypassSnackbar: () => true }));
+}
+
+export function saveAdminBlockRule(rule: ShortLinkBlockRuleInput): ThunkResponse<ShortLinkBlockRule> {
+  return async (dispatch) =>
+    await dispatch(send("/admin/shortlink/block", { method: "POST", data: blockPayload(rule) }, { ...defaultOpts }));
+}
+
+export function deleteAdminBlockRules(ids: number[]): ThunkResponse<{ affected: number }> {
+  return async (dispatch) =>
+    await dispatch(send("/admin/shortlink/block/delete", { method: "POST", data: { ids } }, { ...defaultOpts }));
+}
+
+export function listAdminBlockHits(page = 1, pageSize = 20): ThunkResponse<ShortLinkBlockHitList> {
+  return async (dispatch) =>
+    await dispatch(
+      send(
+        "/admin/shortlink/block/hits",
+        { method: "GET", params: { page, page_size: pageSize } },
+        { ...defaultOpts, bypassSnackbar: () => true },
+      ),
+    );
+}
+
+export function clearAdminBlockHits(): ThunkResponse<{ affected: number }> {
+  return async (dispatch) =>
+    await dispatch(send("/admin/shortlink/block/hits/clear", { method: "POST" }, { ...defaultOpts }));
+}
+
+export function exportAdminBlockHits(): ThunkResponse<void> {
+  return async (dispatch) =>
+    await dispatch(
+      downloadResponse("/admin/shortlink/block/hits/export", "shortlink-block-hits.json", { method: "GET" }),
     );
 }
