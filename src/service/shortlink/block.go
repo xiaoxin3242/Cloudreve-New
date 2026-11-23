@@ -97,7 +97,7 @@ type BlockHitResult struct {
 	PageSize int         `json:"page_size"`
 }
 
-const blockColumns = `id, owner_id, kind, name, logic, conditions, created_at, updated_at`
+const blockColumns = `SELECT id, owner_id, kind, name, logic, conditions, created_at, updated_at`
 
 func validateBlockCondition(c BlockCondition) error {
 	if c.Field != BlockFieldIP && c.Field != BlockFieldUA && c.Field != BlockFieldReferer {

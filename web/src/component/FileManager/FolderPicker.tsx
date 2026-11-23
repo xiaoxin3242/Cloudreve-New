@@ -52,6 +52,9 @@ const FolderPicker = ({ disableSharedWithMe, disableTrash, initialPath, skipRend
           sx={{
             overflowY: "auto",
             overflowX: "hidden",
+            // On phones the tree is stacked above the file list: cap its height
+            // so the file list below stays visible without endless scrolling.
+            maxHeight: isMobile ? 200 : "none",
           }}
         >
           <TreeNavigation
@@ -65,7 +68,10 @@ const FolderPicker = ({ disableSharedWithMe, disableTrash, initialPath, skipRend
             xs: 12,
             md: 10,
           }}
-          sx={{ height: isMobile ? "initial" : "100%" }}
+          sx={{
+            height: isMobile ? "initial" : "100%",
+            minHeight: isMobile ? 320 : undefined,
+          }}
         >
           <FileManager
             index={FileManagerIndex.selector}
