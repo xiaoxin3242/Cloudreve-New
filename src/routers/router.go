@@ -802,6 +802,14 @@ func initMasterRouter(dep dependency.Dep) *gin.Engine {
 				middleware.RequiredScopes(types.ScopeFilesRead),
 				controllers.UserShortLinkBlockHitsClear,
 			)
+			file.GET("shortlink/block/mode",
+				middleware.RequiredScopes(types.ScopeFilesRead),
+				controllers.UserShortLinkBlockMode,
+			)
+			file.POST("shortlink/block/mode",
+				middleware.RequiredScopes(types.ScopeFilesRead),
+				controllers.UserShortLinkBlockModeSave,
+			)
 			// Update file content
 			file.PUT("content",
 				middleware.RequiredScopes(types.ScopeFilesWrite),
@@ -1268,6 +1276,11 @@ func initMasterRouter(dep dependency.Dep) *gin.Engine {
 						controllers.AdminShortLinkBlockHitsClear,
 					)
 					shortLinks.GET("block/hits/export", controllers.AdminShortLinkBlockHitsExport)
+					shortLinks.GET("block/mode", controllers.AdminShortLinkBlockMode)
+					shortLinks.POST("block/mode",
+						middleware.RequiredScopes(types.ScopeAdminWrite),
+						controllers.AdminShortLinkBlockModeSave,
+					)
 				}
 
 				license := admin.Group("license")

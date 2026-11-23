@@ -93,6 +93,7 @@ func EnsureSchema(ctx context.Context, dep dependency.Dep, l logging.Logger) err
 			"CREATE TABLE IF NOT EXISTS `short_link_blocks` (" +
 				"`id` bigint NOT NULL AUTO_INCREMENT," +
 				"`owner_id` bigint NOT NULL DEFAULT 0," +
+				"`kind` varchar(8) COLLATE utf8mb4_bin NOT NULL DEFAULT 'black'," +
 				"`name` varchar(128) NOT NULL DEFAULT ''," +
 				"`logic` varchar(8) NOT NULL DEFAULT 'any'," +
 				"`conditions` text NOT NULL," +
@@ -100,6 +101,11 @@ func EnsureSchema(ctx context.Context, dep dependency.Dep, l logging.Logger) err
 				"`updated_at` datetime NOT NULL," +
 				"PRIMARY KEY (`id`)," +
 				"KEY `short_link_blocks_owner` (`owner_id`)" +
+				") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin",
+			"CREATE TABLE IF NOT EXISTS `short_link_block_modes` (" +
+				"`owner_id` bigint NOT NULL," +
+				"`deny_all` tinyint NOT NULL DEFAULT 0," +
+				"PRIMARY KEY (`owner_id`)" +
 				") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin",
 			"CREATE TABLE IF NOT EXISTS `short_link_block_hits` (" +
 				"`id` bigint NOT NULL AUTO_INCREMENT," +
@@ -130,6 +136,7 @@ func EnsureSchema(ctx context.Context, dep dependency.Dep, l logging.Logger) err
 			"ALTER TABLE `short_links` ADD COLUMN `hotlink_mode` varchar(8) NOT NULL DEFAULT ''",
 			"ALTER TABLE `short_links` ADD COLUMN `hotlink_domains` text NOT NULL DEFAULT ''",
 			"ALTER TABLE `short_links` ADD COLUMN `hotlink_allow_empty` tinyint NOT NULL DEFAULT 1",
+			"ALTER TABLE `short_link_blocks` ADD COLUMN `kind` varchar(8) NOT NULL DEFAULT 'black'",
 
 			// MySQL has no CREATE INDEX IF NOT EXISTS: an installation created
 			// before an index was added keeps skipping the CREATE TABLE above, so
@@ -238,6 +245,7 @@ func EnsureSchema(ctx context.Context, dep dependency.Dep, l logging.Logger) err
 			`CREATE TABLE IF NOT EXISTS "short_link_blocks" (
   "id" bigserial PRIMARY KEY,
   "owner_id" bigint NOT NULL DEFAULT 0,
+  "kind" varchar(8) NOT NULL DEFAULT 'black',
   "name" varchar(128) NOT NULL DEFAULT '',
   "logic" varchar(8) NOT NULL DEFAULT 'any',
   "conditions" text NOT NULL,
@@ -245,6 +253,11 @@ func EnsureSchema(ctx context.Context, dep dependency.Dep, l logging.Logger) err
   "updated_at" timestamp NOT NULL
 )`,
 			`CREATE INDEX IF NOT EXISTS "short_link_blocks_owner" ON "short_link_blocks" ("owner_id")`,
+			`ALTER TABLE "short_link_blocks" ADD COLUMN IF NOT EXISTS "kind" varchar(8) NOT NULL DEFAULT 'black'`,
+			`CREATE TABLE IF NOT EXISTS "short_link_block_modes" (
+  "owner_id" bigint NOT NULL PRIMARY KEY,
+  "deny_all" smallint NOT NULL DEFAULT 0
+)`,
 			`CREATE TABLE IF NOT EXISTS "short_link_block_hits" (
   "id" bigserial PRIMARY KEY,
   "owner_id" bigint NOT NULL DEFAULT 0,
@@ -347,6 +360,7 @@ func EnsureSchema(ctx context.Context, dep dependency.Dep, l logging.Logger) err
 			`CREATE TABLE IF NOT EXISTS "short_link_blocks" (
   "id" integer NOT NULL PRIMARY KEY AUTOINCREMENT,
   "owner_id" bigint NOT NULL DEFAULT 0,
+  "kind" varchar(8) NOT NULL DEFAULT 'black',
   "name" varchar(128) NOT NULL DEFAULT '',
   "logic" varchar(8) NOT NULL DEFAULT 'any',
   "conditions" text NOT NULL,
@@ -354,6 +368,11 @@ func EnsureSchema(ctx context.Context, dep dependency.Dep, l logging.Logger) err
   "updated_at" datetime NOT NULL
 )`,
 			`CREATE INDEX IF NOT EXISTS "short_link_blocks_owner" ON "short_link_blocks" ("owner_id")`,
+			`ALTER TABLE short_link_blocks ADD COLUMN kind varchar(8) NOT NULL DEFAULT 'black'`,
+			`CREATE TABLE IF NOT EXISTS "short_link_block_modes" (
+  "owner_id" bigint NOT NULL PRIMARY KEY,
+  "deny_all" smallint NOT NULL DEFAULT 0
+)`,
 			`CREATE TABLE IF NOT EXISTS "short_link_block_hits" (
   "id" integer NOT NULL PRIMARY KEY AUTOINCREMENT,
   "owner_id" bigint NOT NULL DEFAULT 0,

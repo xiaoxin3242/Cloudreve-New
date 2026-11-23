@@ -1812,6 +1812,7 @@ func clamp(v, min, max int) int {
 type blockRulePayload struct {
 	ID         int                        `json:"id"`
 	OwnerID    int                        `json:"owner_id"`
+	Kind       string                     `json:"kind"`
 	Name       string                     `json:"name"`
 	Logic      string                     `json:"logic"`
 	Conditions []shortlink.BlockCondition `json:"conditions"`
@@ -1820,7 +1821,7 @@ type blockRulePayload struct {
 
 func blockRuleView(r *shortlink.BlockRule) blockRulePayload {
 	return blockRulePayload{
-		ID: r.ID, OwnerID: r.OwnerID, Name: r.Name, Logic: r.Logic,
+		ID: r.ID, OwnerID: r.OwnerID, Kind: r.Kind, Name: r.Name, Logic: r.Logic,
 		Conditions: r.Conditions, CreatedAt: r.CreatedAt,
 	}
 }
@@ -1828,6 +1829,7 @@ func blockRuleView(r *shortlink.BlockRule) blockRulePayload {
 func parseBlockRuleInput(c *gin.Context) (shortlink.BlockRuleInput, int, bool) {
 	var s struct {
 		ID         int                        `json:"id"`
+		Kind       string                     `json:"kind"`
 		Name       string                     `json:"name"`
 		Logic      string                     `json:"logic"`
 		Conditions []shortlink.BlockCondition `json:"conditions"`
@@ -1836,7 +1838,7 @@ func parseBlockRuleInput(c *gin.Context) (shortlink.BlockRuleInput, int, bool) {
 		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeParamErr, "invalid request", err)))
 		return shortlink.BlockRuleInput{}, 0, false
 	}
-	return shortlink.BlockRuleInput{Name: s.Name, Logic: s.Logic, Conditions: s.Conditions}, s.ID, true
+	return shortlink.BlockRuleInput{Kind: s.Kind, Name: s.Name, Logic: s.Logic, Conditions: s.Conditions}, s.ID, true
 }
 
 // UserShortLinkBlocks lists the block rules of the current user.
@@ -2077,4 +2079,91 @@ func AdminShortLinkBlockHitsExport(c *gin.Context) {
 		return
 	}
 	jsonDownload(c, "shortlink-block-hits.json", items)
+}
+
+// --- scope-wide block mode (default deny) ---
+
+// UserShortLinkBlockMode returns the user's "only allow whitelisted visitors"
+// switch.
+func UserShortLinkBlockMode(c *gin.Context) {
+	dep := dependency.FromContext(c)
+	user := inventory.UserFromContext(c)
+	if user == nil {
+		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeNotFound, "user not found", nil)))
+		return
+	}
+	settings := shortlink.LoadSettings(c, dep)
+	if !settings.BlockUser {
+		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeGroupNotAllowed, "the block feature is disabled", nil)))
+		return
+	}
+	c.JSON(200, serializer.Response{Data: struct {
+		DenyAll bool `json:"deny_all"`
+	}{DenyAll: shortlink.CachedDenyAll(c, dep, user.ID)}})
+}
+
+// UserShortLinkBlockModeSave flips the user's default deny switch.
+func UserShortLinkBlockModeSave(c *gin.Context) {
+	dep := dependency.FromContext(c)
+	user := inventory.UserFromContext(c)
+	if user == nil {
+		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeNotFound, "user not found", nil)))
+		return
+	}
+	settings := shortlink.LoadSettings(c, dep)
+	if !settings.BlockUser {
+		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeGroupNotAllowed, "the block feature is disabled", nil)))
+		return
+	}
+	var s struct {
+		DenyAll bool `json:"deny_all"`
+	}
+	if err := c.ShouldBindJSON(&s); err != nil {
+		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeParamErr, "invalid request", err)))
+		return
+	}
+	if err := shortlink.SetDenyAll(c, dep, user.ID, s.DenyAll); err != nil {
+		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeDBError, "failed to save the block mode", err)))
+		return
+	}
+	c.JSON(200, serializer.Response{Data: struct {
+		DenyAll bool `json:"deny_all"`
+	}{DenyAll: s.DenyAll}})
+}
+
+// AdminShortLinkBlockMode returns the global default deny switch.
+func AdminShortLinkBlockMode(c *gin.Context) {
+	dep := dependency.FromContext(c)
+	settings := shortlink.LoadSettings(c, dep)
+	if !settings.BlockAdmin {
+		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeGroupNotAllowed, "the block feature is disabled", nil)))
+		return
+	}
+	c.JSON(200, serializer.Response{Data: struct {
+		DenyAll bool `json:"deny_all"`
+	}{DenyAll: shortlink.CachedDenyAll(c, dep, 0)}})
+}
+
+// AdminShortLinkBlockModeSave flips the global default deny switch.
+func AdminShortLinkBlockModeSave(c *gin.Context) {
+	dep := dependency.FromContext(c)
+	settings := shortlink.LoadSettings(c, dep)
+	if !settings.BlockAdmin {
+		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeGroupNotAllowed, "the block feature is disabled", nil)))
+		return
+	}
+	var s struct {
+		DenyAll bool `json:"deny_all"`
+	}
+	if err := c.ShouldBindJSON(&s); err != nil {
+		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeParamErr, "invalid request", err)))
+		return
+	}
+	if err := shortlink.SetDenyAll(c, dep, 0, s.DenyAll); err != nil {
+		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeDBError, "failed to save the block mode", err)))
+		return
+	}
+	c.JSON(200, serializer.Response{Data: struct {
+		DenyAll bool `json:"deny_all"`
+	}{DenyAll: s.DenyAll}})
 }

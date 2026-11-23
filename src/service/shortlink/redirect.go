@@ -132,24 +132,33 @@ func TryServe(c *gin.Context, dep dependency.Dep) bool {
 		return true
 	}
 	// Block rules: the admin rules apply to every link, the rules of the link's
-	// owner only to their own. Evaluation rides the cached rules; a matching
-	// rule is logged asynchronously and the visitor gets a 403 hint page.
+	// owner only to their own. Evaluation rides the cached rules; white rules
+	// exempt before black rules and before a scope-wide default deny. A match
+	// is logged asynchronously and the visitor gets a 403 hint page.
 	var visitorIP, visitorUA, visitorRef string
 	if settings.BlockAdmin || settings.BlockUser {
 		visitorIP, visitorUA, visitorRef = clientIP(c), truncate(c.Request.UserAgent(), 512), refererHost(c)
 		var activeRules []*BlockRule
+		denyAll := false
 		if settings.BlockAdmin {
-			activeRules = append(activeRules, cachedAdminRules(c.Request.Context(), dep)...)
+			adminRules := cachedAdminRules(c.Request.Context(), dep)
+			activeRules = append(activeRules, adminRules...)
+			if cachedDenyAll(c.Request.Context(), dep, 0) {
+				denyAll = true
+			}
 		}
 		if settings.BlockUser && rec.OwnerID > 0 {
 			activeRules = append(activeRules, cachedUserRules(c.Request.Context(), dep, rec.OwnerID)...)
+			if cachedDenyAll(c.Request.Context(), dep, rec.OwnerID) {
+				denyAll = true
+			}
 		}
-		if rule := blockedBy(activeRules, visitorIP, visitorUA, visitorRef); rule != nil {
-			dep.Logger().Debug("Short link %q blocked by rule %d", slug, rule.ID)
+		if summary, blocked := evaluateBlocks(activeRules, visitorIP, visitorUA, visitorRef, denyAll); blocked {
+			dep.Logger().Debug("Short link %q blocked: %s", slug, summary)
 			recordBlockHit(dep, &BlockHit{
-				OwnerID:     rule.OwnerID,
-				RuleID:      rule.ID,
-				RuleSummary: ruleSummary(rule),
+				OwnerID:     rec.OwnerID,
+				RuleID:      0,
+				RuleSummary: summary,
 				Slug:        slug,
 				ShortLinkID: rec.ID,
 				IP:          visitorIP,

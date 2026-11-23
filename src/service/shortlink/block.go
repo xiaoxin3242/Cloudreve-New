@@ -28,6 +28,12 @@ const (
 	BlockLogicAll = "all"
 	BlockLogicAny = "any"
 
+	// Rule kinds: black rules block matching visitors, white rules exempt
+	// them. White always wins over black, and a scope-wide deny-all switch
+	// inverts the default: without a white match everything is blocked.
+	BlockKindBlack = "black"
+	BlockKindWhite = "white"
+
 	// maxBlockConditions bounds one rule: five conditions are plenty for a
 	// share guard and keep the JSON small.
 	maxBlockConditions = 5
@@ -49,9 +55,11 @@ type BlockCondition struct {
 
 // BlockRule is one user or admin block rule. Logic "all" requires every
 // condition to match, "any" matches when one does; several rules are ORed.
+// Kind white exempts matching visitors before the black rules are evaluated.
 type BlockRule struct {
 	ID         int              `json:"id"`
 	OwnerID    int              `json:"owner_id"`
+	Kind       string           `json:"kind"`
 	Name       string           `json:"name"`
 	Logic      string           `json:"logic"`
 	Conditions []BlockCondition `json:"conditions"`
@@ -61,6 +69,7 @@ type BlockRule struct {
 
 // BlockRuleInput carries one rule from the API.
 type BlockRuleInput struct {
+	Kind       string
 	Name       string
 	Logic      string
 	Conditions []BlockCondition
@@ -88,7 +97,7 @@ type BlockHitResult struct {
 	PageSize int         `json:"page_size"`
 }
 
-const blockColumns = `id, owner_id, name, logic, conditions, created_at, updated_at`
+const blockColumns = `id, owner_id, kind, name, logic, conditions, created_at, updated_at`
 
 func validateBlockCondition(c BlockCondition) error {
 	if c.Field != BlockFieldIP && c.Field != BlockFieldUA && c.Field != BlockFieldReferer {
@@ -143,8 +152,11 @@ func ruleSummary(r *BlockRule) string {
 func scanBlock(rows entsql.Rows) (*BlockRule, error) {
 	r := &BlockRule{}
 	var raw string
-	if err := rows.Scan(&r.ID, &r.OwnerID, &r.Name, &r.Logic, &raw, &r.CreatedAt, &r.UpdatedAt); err != nil {
+	if err := rows.Scan(&r.ID, &r.OwnerID, &r.Kind, &r.Name, &r.Logic, &raw, &r.CreatedAt, &r.UpdatedAt); err != nil {
 		return nil, fmt.Errorf("failed to scan block rule: %w", err)
+	}
+	if r.Kind != BlockKindWhite {
+		r.Kind = BlockKindBlack
 	}
 	r.Conditions = decodeConditions(raw)
 	if r.Conditions == nil {
@@ -216,6 +228,10 @@ func SaveBlock(ctx context.Context, dep dependency.Dep, ownerID int, id int, in 
 	if logic != BlockLogicAll && logic != BlockLogicAny {
 		logic = BlockLogicAny
 	}
+	kind := in.Kind
+	if kind != BlockKindWhite {
+		kind = BlockKindBlack
+	}
 	name := truncateRunes(strings.TrimSpace(in.Name), 128)
 	if len(in.Conditions) == 0 {
 		return nil, fmt.Errorf("a block rule needs at least one condition")
@@ -243,15 +259,15 @@ func SaveBlock(ctx context.Context, dep dependency.Dep, ownerID int, id int, in 
 		}
 		var res sql.Result
 		insert := rebind(drv.Dialect(), `INSERT INTO short_link_blocks
-(owner_id, name, logic, conditions, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)`)
-		if err := drv.Exec(ctx, insert, []any{ownerID, name, logic, encodeConditions(in.Conditions), now, now}, &res); err != nil {
+(owner_id, kind, name, logic, conditions, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)`)
+		if err := drv.Exec(ctx, insert, []any{ownerID, kind, name, logic, encodeConditions(in.Conditions), now, now}, &res); err != nil {
 			return nil, fmt.Errorf("failed to save block rule: %w", err)
 		}
 	} else {
 		var res sql.Result
 		update := rebind(drv.Dialect(), `UPDATE short_link_blocks
-SET name = ?, logic = ?, conditions = ?, updated_at = ? WHERE id = ? AND owner_id = ?`)
-		if err := drv.Exec(ctx, update, []any{name, logic, encodeConditions(in.Conditions), now, id, ownerID}, &res); err != nil {
+SET kind = ?, name = ?, logic = ?, conditions = ?, updated_at = ? WHERE id = ? AND owner_id = ?`)
+		if err := drv.Exec(ctx, update, []any{kind, name, logic, encodeConditions(in.Conditions), now, id, ownerID}, &res); err != nil {
 			return nil, fmt.Errorf("failed to save block rule: %w", err)
 		}
 		if n, _ := res.RowsAffected(); n == 0 {
@@ -443,6 +459,121 @@ func blockedBy(rules []*BlockRule, ip, ua, referer string) *BlockRule {
 			return r
 		}
 	}
+	return nil
+}
+
+// evaluateBlocks applies the white-over-black order: a matching white rule
+// exempts the visitor immediately, a matching black rule blocks them, and with
+// denyAll the absence of a white match is a block too. The returned summary
+// describes the reason for the log ("black:<rule summary>" or "default-deny").
+func evaluateBlocks(rules []*BlockRule, ip, ua, referer string, denyAll bool) (summary string, blocked bool) {
+	var black *BlockRule
+	for _, r := range rules {
+		if r.Kind == BlockKindWhite {
+			if ruleMatches(r, ip, ua, referer) {
+				// Whitelisted: exempt before any black rule or the default
+				// deny can take effect.
+				return "", false
+			}
+			continue
+		}
+		if black == nil && ruleMatches(r, ip, ua, referer) {
+			black = r
+		}
+	}
+	if black != nil {
+		return "black:" + ruleSummary(black), true
+	}
+	if denyAll {
+		return "default-deny", true
+	}
+	return "", false
+}
+
+// --- scope-wide deny-all mode ---
+
+var (
+	blockModesMu     sync.RWMutex
+	blockModesCache  = map[int]bool{}
+	blockModesLoaded = map[int]bool{}
+	blockModesAt     time.Time
+)
+
+func blockModesFresh() bool {
+	return blockModesAt.Add(blocksCacheTTL).After(time.Now())
+}
+
+// cachedDenyAll reports whether the scope-wide "only allow whitelisted
+// visitors" switch is on for one owner (0 = admin global scope).
+func cachedDenyAll(ctx context.Context, dep dependency.Dep, ownerID int) bool {
+	blockModesMu.RLock()
+	loaded, cached := blockModesLoaded[ownerID], blockModesCache[ownerID]
+	fresh := blockModesFresh()
+	blockModesMu.RUnlock()
+	if loaded && fresh {
+		return cached
+	}
+
+	drv := dep.DBClient().Driver()
+	denyAll := false
+	if drv != nil && Ready() {
+		var rows entsql.Rows
+		query := rebind(drv.Dialect(), `SELECT deny_all FROM short_link_block_modes WHERE owner_id = ? LIMIT 1`)
+		if err := drv.Query(ctx, query, []any{ownerID}, &rows); err == nil {
+			if rows.Next() {
+				var v int
+				if rows.Scan(&v) == nil {
+					denyAll = v == 1
+				}
+			}
+			rows.Close()
+		}
+		// A missing row or a failed read defaults to false; a failed read must
+		// not lock every visitor out for a whole TTL.
+	}
+	blockModesMu.Lock()
+	blockModesCache[ownerID] = denyAll
+	blockModesLoaded[ownerID] = true
+	blockModesAt = time.Now()
+	blockModesMu.Unlock()
+	return denyAll
+}
+
+// CachedDenyAll is the exported form of the cached deny-all check for the
+// controllers.
+func CachedDenyAll(ctx context.Context, dep dependency.Dep, ownerID int) bool {
+	return cachedDenyAll(ctx, dep, ownerID)
+}
+
+// SetDenyAll flips the scope-wide "only allow whitelisted visitors" switch of
+// one owner (0 = admin global scope).
+func SetDenyAll(ctx context.Context, dep dependency.Dep, ownerID int, denyAll bool) error {
+	drv := dep.DBClient().Driver()
+	if drv == nil {
+		return fmt.Errorf("database driver is unavailable")
+	}
+	if !Ready() {
+		return fmt.Errorf("short link schema is not ready")
+	}
+	// Upsert: MySQL supports it through ON DUPLICATE KEY, SQLite/Postgres
+	// through ON CONFLICT; the plain delete+insert keeps one statement for all
+	// three dialects.
+	del := rebind(drv.Dialect(), `DELETE FROM short_link_block_modes WHERE owner_id = ?`)
+	var res sql.Result
+	if err := drv.Exec(ctx, del, []any{ownerID}, &res); err != nil {
+		return fmt.Errorf("failed to update the block mode: %w", err)
+	}
+	if denyAll {
+		ins := rebind(drv.Dialect(), `INSERT INTO short_link_block_modes (owner_id, deny_all) VALUES (?, 1)`)
+		if err := drv.Exec(ctx, ins, []any{ownerID}, &res); err != nil {
+			return fmt.Errorf("failed to update the block mode: %w", err)
+		}
+	}
+	blockModesMu.Lock()
+	blockModesCache[ownerID] = denyAll
+	blockModesLoaded[ownerID] = true
+	blockModesAt = time.Now()
+	blockModesMu.Unlock()
 	return nil
 }
 
