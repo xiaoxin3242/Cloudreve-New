@@ -1922,7 +1922,8 @@ func UserShortLinkBlockDelete(c *gin.Context) {
 }
 
 // UserShortLinkBlockHits lists the blocked attempts against the user's rules
-// and links.
+// and links. The IP is masked on output when the privacy switch asks for it,
+// exactly like the visit trail; the stored value stays complete for the admin.
 func UserShortLinkBlockHits(c *gin.Context) {
 	dep := dependency.FromContext(c)
 	user := inventory.UserFromContext(c)
@@ -1939,6 +1940,11 @@ func UserShortLinkBlockHits(c *gin.Context) {
 	if err != nil {
 		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeDBError, "failed to list blocked accesses", err)))
 		return
+	}
+	if settings.MaskIP {
+		for _, h := range res.Items {
+			h.IP = shortlink.MaskIPString(h.IP)
+		}
 	}
 	c.JSON(200, serializer.Response{Data: res})
 }
