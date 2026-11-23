@@ -31,6 +31,7 @@ import {
 import { useAppDispatch } from "../../../../redux/hooks.ts";
 import { copyToClipboard } from "../../../../util/index.ts";
 import { buildSlugRegex, clampRemark, formatSymbols } from "../../../../util/shortlink.ts";
+import { buildDomainPickerOptions } from "../../../../util/shortlink.ts";
 import { FileType } from "../../../../api/explorer.ts";
 import FileIcon from "../../Explorer/FileIcon.tsx";
 import { StyledCheckbox } from "../../../Common/StyledComponents.tsx";
@@ -84,26 +85,18 @@ const ShortLinkDialog = ({ open, uri, fileName, onClose }: ShortLinkDialogProps)
   const slugInvalid = Boolean(slug.trim()) && !slugRegex.test(slug.trim());
   // Length rules follow the selected domain: a dedicated domain may allow as
   // little as 1 character, the default domain carries its own config.
+  const domainOptions = useMemo(
+    () => (policy ? buildDomainPickerOptions(policy) : []),
+    [policy],
+  );
   const slugLimits = useMemo(() => {
-    const policyDefaults = { min: policy?.min_length ?? 4, max: policy?.max_length ?? 32 };
-    if (domainId > 0) {
-      const domain = policy?.domains?.find((d) => d.id === domainId);
-      if (domain) {
-        return {
-          min: domain.min_length && domain.min_length > 0 ? domain.min_length : policyDefaults.min,
-          max: domain.max_length && domain.max_length > 0 ? domain.max_length : policyDefaults.max,
-          random: domain.random_length && domain.random_length > 0 ? domain.random_length : 0,
-        };
-      }
-    }
-    const base = (policy as unknown as { default_domain?: { min_length: number; max_length: number; random_length: number } })
-      ?.default_domain;
+    const selected = domainOptions.find((d) => d.id === domainId) ?? domainOptions[0];
     return {
-      min: base?.min_length && base.min_length > 0 ? base.min_length : policyDefaults.min,
-      max: base?.max_length && base.max_length > 0 ? base.max_length : policyDefaults.max,
-      random: base?.random_length && base.random_length > 0 ? base.random_length : 0,
+      min: selected?.min_length ?? 4,
+      max: selected?.max_length ?? 32,
+      random: selected?.random_length ?? 0,
     };
-  }, [policy, domainId]);
+  }, [domainOptions, domainId]);
 
   const slugHint = useMemo(() => {
     const { min, max, random } = slugLimits;
@@ -313,7 +306,8 @@ const ShortLinkDialog = ({ open, uri, fileName, onClose }: ShortLinkDialogProps)
 
             {/* Selector only when the user has domains to pick from; the hint
             always renders (module on): a user with no domains is exactly the
-            audience of the "ask for a bespoke domain" pitch. */}
+            audience of the "ask for a bespoke domain" pitch. The default
+            domain (id 0) takes part in the weight ordering. */}
             {(policy?.domains?.length ?? 0) > 0 && (
               <FormControl size="small" fullWidth>
                 <InputLabel>{t("application:modals.shortLinkPickDomain")}</InputLabel>
@@ -322,13 +316,13 @@ const ShortLinkDialog = ({ open, uri, fileName, onClose }: ShortLinkDialogProps)
                   value={domainId}
                   onChange={(e) => setDomainId(Number(e.target.value))}
                 >
-                  <MenuItem value={0}>
-                    {t("application:modals.shortLinkDefaultDomain")}
-                    {policy?.base_domain ? `（${policy.base_domain}）` : ""}
-                  </MenuItem>
-                  {policy!.domains.map((d) => (
+                  {domainOptions.map((d) => (
                     <MenuItem key={d.id} value={d.id}>
-                      {d.note ? `${d.note}（${d.url}）` : d.url}
+                      {d.id === 0
+                        ? `${t("application:modals.shortLinkDefaultDomain")}${d.url ? `（${d.url}）` : ""}`
+                        : d.note
+                          ? `${d.note}（${d.url}）`
+                          : d.url}
                     </MenuItem>
                   ))}
                 </Select>

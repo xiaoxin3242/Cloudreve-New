@@ -59,3 +59,57 @@ export function toLocalInputValue(iso: string): string {
   const pad = (n: number) => String(n).padStart(2, "0");
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
+
+/** One entry of the user-facing domain picker (default domain + managed ones). */
+export interface ShortLinkPickerOption {
+  id: number;
+  url: string;
+  note?: string;
+  weight: number;
+  min_length: number;
+  max_length: number;
+  random_length: number;
+}
+
+/**
+ * Builds the domain picker options: the default domain (id 0) takes part in
+ * the ordering through its own weight, the managed domains follow theirs.
+ * Higher weight first; ties keep the default domain ahead.
+ */
+export function buildDomainPickerOptions(policy: {
+  base_domain: string;
+  domains?: {
+    id: number;
+    url: string;
+    note?: string;
+    weight?: number;
+    min_length?: number;
+    max_length?: number;
+    random_length?: number;
+  }[];
+  default_domain?: { min_length: number; max_length: number; random_length: number; weight: number };
+}): ShortLinkPickerOption[] {
+  const dd = policy.default_domain;
+  const options: ShortLinkPickerOption[] = [
+    {
+      id: 0,
+      url: policy.base_domain,
+      weight: dd?.weight ?? 0,
+      min_length: dd && dd.min_length > 0 ? dd.min_length : 4,
+      max_length: dd && dd.max_length > 0 ? dd.max_length : 32,
+      random_length: dd?.random_length ?? 0,
+    },
+  ];
+  for (const d of policy.domains ?? []) {
+    options.push({
+      id: d.id,
+      url: d.url,
+      note: d.note,
+      weight: d.weight ?? 0,
+      min_length: d.min_length && d.min_length > 0 ? d.min_length : 4,
+      max_length: d.max_length && d.max_length > 0 ? d.max_length : 32,
+      random_length: d.random_length ?? 0,
+    });
+  }
+  return options.sort((a, b) => b.weight - a.weight || (a.id === 0 ? -1 : b.id === 0 ? 1 : a.id - b.id));
+}

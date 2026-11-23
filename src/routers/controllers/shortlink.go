@@ -60,6 +60,8 @@ type domainPayload struct {
 	ID   int    `json:"id"`
 	URL  string `json:"url"`
 	Note string `json:"note,omitempty"`
+	// Weight orders the domain inside the user-facing picker.
+	Weight int64 `json:"weight"`
 	// Per-domain slug rules; the selector hints follow them.
 	MinLength    int `json:"min_length"`
 	MaxLength    int `json:"max_length"`
@@ -123,7 +125,7 @@ func UserShortLinkPolicy(c *gin.Context) {
 	payload := make([]domainPayload, 0, len(domains))
 	for _, d := range domains {
 		payload = append(payload, domainPayload{
-			ID: d.ID, URL: d.URL, Note: d.Note,
+			ID: d.ID, URL: d.URL, Note: d.Note, Weight: d.Weight,
 			MinLength:    d.MinLength,
 			MaxLength:    d.MaxLength,
 			RandomLength: d.RandomLength,
@@ -468,19 +470,33 @@ func UserUpdateShortLink(c *gin.Context) {
 		targetDirectLinkID, targetFileName = directLinkID, fileName
 		targetFileID, targetOwnerID = directLinkMeta(c, dep, directLinkID)
 	}
+	// Binding comes first: the slug length rules follow the TARGET domain, so
+	// a rename submitted together with a rebind must be validated against the
+	// new domain's min/max (a dedicated domain may allow 1-character slugs).
+	targetDomainID := link.DomainID
+	if s.DomainID != nil {
+		domainID, dErr := resolveUserDomain(c, dep, *s.DomainID)
+		if dErr != nil {
+			c.JSON(200, serializer.Err(c, dErr))
+			return
+		}
+		targetDomainID = domainID
+	}
 	if s.Slug != nil {
 		if !settings.AllowCustom {
 			c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeGroupNotAllowed, "custom keywords are disabled", nil)))
 			return
 		}
 		trimmed := strings.TrimSpace(*s.Slug)
-		if err := shortlink.ValidateSlug(c, dep, trimmed, settings); err != nil {
+		// The length rules follow the target domain (defaults when unbinding).
+		minLen, maxLen, _ := shortlink.SlugLimitsForDomain(c, dep, settings, targetDomainID)
+		if err := shortlink.ValidateSlugLimits(c, dep, trimmed, settings, minLen, maxLen); err != nil {
 			c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeParamErr, err.Error(), err)))
 			return
 		}
-		if trimmed != link.Slug {
-			// Uniqueness is scoped to the link's own domain.
-			taken, err := shortlink.SlugTakenExcept(c, dep, trimmed, link.DomainID, id)
+		if trimmed != link.Slug || targetDomainID != link.DomainID {
+			// Uniqueness is scoped to the link's target domain.
+			taken, err := shortlink.SlugTakenExcept(c, dep, trimmed, targetDomainID, id)
 			if err != nil {
 				c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeDBError, "failed to check the keyword", err)))
 				return
@@ -504,7 +520,7 @@ func UserUpdateShortLink(c *gin.Context) {
 	}
 
 	if s.Slug != nil {
-		if err := shortlink.UpdateSlug(c, dep, id, strings.TrimSpace(*s.Slug), settings); err != nil {
+		if err := shortlink.UpdateSlug(c, dep, id, strings.TrimSpace(*s.Slug), settings, targetDomainID); err != nil {
 			c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeParamErr, err.Error(), err)))
 			return
 		}
@@ -539,12 +555,9 @@ func UserUpdateShortLink(c *gin.Context) {
 		}
 	}
 	if s.DomainID != nil {
-		domainID, dErr := resolveUserDomain(c, dep, *s.DomainID)
-		if dErr != nil {
-			c.JSON(200, serializer.Err(c, dErr))
-			return
-		}
-		if _, err := shortlink.SetDomain(c, dep, []int{id}, domainID); err != nil {
+		// Applied after the rename: UpdateSlug already validated the slug
+		// against this very domain's rules.
+		if _, err := shortlink.SetDomain(c, dep, []int{id}, targetDomainID); err != nil {
 			c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeDBError, err.Error(), err)))
 			return
 		}
@@ -1054,7 +1067,9 @@ func AdminShortLinkUpdate(c *gin.Context) {
 		}
 	}
 	if s.Slug != nil {
-		if err := shortlink.UpdateSlug(c, dep, id, *s.Slug, settings); err != nil {
+		// The admin rename does not rebind domains in the same request, so the
+		// length rules follow the current binding.
+		if err := shortlink.UpdateSlug(c, dep, id, *s.Slug, settings, current.DomainID); err != nil {
 			c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeParamErr, err.Error(), err)))
 			return
 		}

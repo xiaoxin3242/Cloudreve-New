@@ -27,13 +27,14 @@ var builtinReservedWords = []string{
 	"index", "robots", "favicon", "workbox", "l",
 }
 
-// GenerateSlug returns a random slug of the requested length.
+// GenerateSlug returns a random slug of the requested length. The lower bound
+// is 1: a dedicated domain may configure 1-character slugs.
 func GenerateSlug(length int) (string, error) {
-	if length < minLength {
-		length = minLength
+	if length < 1 {
+		length = 1
 	}
-	if length > maxLength {
-		length = maxLength
+	if length > maxSlugLen {
+		length = maxSlugLen
 	}
 	out := make([]byte, length)
 	max := big.NewInt(int64(len(slugAlphabet)))

@@ -58,6 +58,7 @@ import {
 } from "../../../api/shortlink.ts";
 import { useAppDispatch } from "../../../redux/hooks.ts";
 import { copyToClipboard, sizeToString } from "../../../util";
+import { buildDomainPickerOptions } from "../../../util/shortlink.ts";
 import { selectPath } from "../../../redux/thunks/dialog.ts";
 import {
   buildSlugRegex,
@@ -203,13 +204,18 @@ const ShortLinkDetailDialog = ({
         .then((res) => setDomains(res ?? []))
         .catch(() => undefined);
     } else if (policy) {
+      // The picker shows the default domain as well, ordered by weight like
+      // the create dialog (dedicated domains first for granted users).
       setDomains(
-        (policy.domains ?? []).map((d) => ({
-          id: d.id,
-          url: d.url,
-          note: d.note,
+        buildDomainPickerOptions(policy).map((option) => ({
+          id: option.id,
+          url: option.url,
+          note: option.note,
           enabled: true,
-          weight: 0,
+          weight: option.weight,
+          min_length: option.min_length,
+          max_length: option.max_length,
+          random_length: option.random_length,
           created_at: "",
           updated_at: "",
         })),
@@ -884,6 +890,56 @@ const ShortLinkDetailDialog = ({
               </Button>
             </Stack>
 
+            {/* The binding decides which domain serves the link; placed right
+            under the URL editor since the two belong together. */}
+            <Box>
+              <Typography variant="subtitle2" sx={{ mb: 0.5 }}>
+                {t("shortlink.pickDomain")}
+              </Typography>
+              <Typography variant="caption" color="text.secondary" sx={{ display: "block", mb: 1 }}>
+                {t("shortlink.pickDomainHint")}
+              </Typography>
+              <FormControl size="small" fullWidth>
+                <InputLabel>{t("shortlink.pickDomain")}</InputLabel>
+                <Select
+                  label={t("shortlink.pickDomain")}
+                  value={link.domain_id ?? 0}
+                  disabled={busy}
+                  onChange={(e) => saveDomain(Number(e.target.value))}
+                >
+                  <MenuItem value={0}>
+                    {t("shortlink.defaultDomain")}
+                    {policy?.base_domain ? `（${policy.base_domain}）` : ""}
+                  </MenuItem>
+                  {domains.map((d) => (
+                    <MenuItem key={d.id} value={d.id}>
+                      {d.note ? `${d.note}（${d.url}）` : d.url}
+                      {isAdmin && !d.enabled ? t("shortlink.domainDisabledSuffix") : ""}
+                    </MenuItem>
+                  ))}
+                  {/* A link may stay bound to a domain its owner can no longer
+                  pick (a bespoke domain taken away): show the binding instead
+                  of a raw number, and let them switch away if they want. */}
+                  {link.domain_id > 0 && !domains.some((d) => d.id === link.domain_id) && (
+                    <MenuItem value={link.domain_id}>
+                      {t("shortlink.currentDomainBinding", { id: link.domain_id })}
+                    </MenuItem>
+                  )}
+                </Select>
+              </FormControl>
+              {/* Admin-authored pitch for bespoke domains; user side only, and
+              the content is restricted to admins like the site notice. */}
+              {!isAdmin && policy?.domain_hint && (
+                <Typography
+                  variant="caption"
+                  color="text.secondary"
+                  component="div"
+                  sx={{ mt: 0.5, "& a": { color: "primary.main" } }}
+                  dangerouslySetInnerHTML={{ __html: policy.domain_hint }}
+                />
+              )}
+            </Box>
+
             <Stack direction={{ xs: "column", sm: "row" }} spacing={1.5} alignItems={{ sm: "flex-start" }}>
               <TextField
                 size="small"
@@ -1037,54 +1093,6 @@ const ShortLinkDetailDialog = ({
             )}
 
             {link.invalidated && <Alert severity="warning">{t("shortlink.invalidHint")}</Alert>}
-
-            <Box>
-              <Typography variant="subtitle2" sx={{ mb: 0.5 }}>
-                {t("shortlink.pickDomain")}
-              </Typography>
-              <Typography variant="caption" color="text.secondary" sx={{ display: "block", mb: 1 }}>
-                {t("shortlink.pickDomainHint")}
-              </Typography>
-              <FormControl size="small" fullWidth>
-                <InputLabel>{t("shortlink.pickDomain")}</InputLabel>
-                <Select
-                  label={t("shortlink.pickDomain")}
-                  value={link.domain_id ?? 0}
-                  disabled={busy}
-                  onChange={(e) => saveDomain(Number(e.target.value))}
-                >
-                  <MenuItem value={0}>
-                    {t("shortlink.defaultDomain")}
-                    {policy?.base_domain ? `（${policy.base_domain}）` : ""}
-                  </MenuItem>
-                  {domains.map((d) => (
-                    <MenuItem key={d.id} value={d.id}>
-                      {d.note ? `${d.note}（${d.url}）` : d.url}
-                      {isAdmin && !d.enabled ? t("shortlink.domainDisabledSuffix") : ""}
-                    </MenuItem>
-                  ))}
-                  {/* A link may stay bound to a domain its owner can no longer
-                  pick (a bespoke domain taken away): show the binding instead
-                  of a raw number, and let them switch away if they want. */}
-                  {link.domain_id > 0 && !domains.some((d) => d.id === link.domain_id) && (
-                    <MenuItem value={link.domain_id}>
-                      {t("shortlink.currentDomainBinding", { id: link.domain_id })}
-                    </MenuItem>
-                  )}
-                </Select>
-              </FormControl>
-              {/* Admin-authored pitch for bespoke domains; user side only, and
-              the content is restricted to admins like the site notice. */}
-              {!isAdmin && policy?.domain_hint && (
-                <Typography
-                  variant="caption"
-                  color="text.secondary"
-                  component="div"
-                  sx={{ mt: 0.5, "& a": { color: "primary.main" } }}
-                  dangerouslySetInnerHTML={{ __html: policy.domain_hint }}
-                />
-              )}
-            </Box>
 
           </Stack>
         )}

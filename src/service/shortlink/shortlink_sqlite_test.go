@@ -1,4 +1,4 @@
-package shortlink
+﻿package shortlink
 
 import (
 	"context"
@@ -273,7 +273,7 @@ func TestShortLinkLifecycleSQLite(t *testing.T) {
 		t.Fatalf("expected one visit, got %+v", visits)
 	}
 
-	if err := UpdateSlug(ctx, dep, link.ID, "promo456", settings); err != nil {
+	if err := UpdateSlug(ctx, dep, link.ID, "promo456", settings, 0); err != nil {
 		t.Fatalf("update slug: %v", err)
 	}
 	updated, err := Get(ctx, dep, link.ID, siteBase)
@@ -1009,14 +1009,14 @@ func TestCacheAndMaintenanceSQLite(t *testing.T) {
 
 	// Changing only the case of a slug must not be reported as a conflict with
 	// the link itself.
-	if err := UpdateSlug(ctx, dep, link.ID, "CACHELINK1", settings); err != nil {
+	if err := UpdateSlug(ctx, dep, link.ID, "CACHELINK1", settings, 0); err != nil {
 		t.Fatalf("case-only rename should be allowed: %v", err)
 	}
 	renamed, _ := Get(ctx, dep, link.ID, siteBase)
 	if renamed == nil || renamed.Slug != "CACHELINK1" {
 		t.Fatalf("slug was not renamed: %+v", renamed)
 	}
-	if err := UpdateSlug(ctx, dep, link.ID, "CACHELINK1", settings); err != nil {
+	if err := UpdateSlug(ctx, dep, link.ID, "CACHELINK1", settings, 0); err != nil {
 		t.Fatalf("renaming to the current slug must not conflict: %v", err)
 	}
 

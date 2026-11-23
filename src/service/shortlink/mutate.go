@@ -161,7 +161,7 @@ func FindByDirectLink(ctx context.Context, dep dependency.Dep, directLinkID, cre
 }
 
 // UpdateSlug renames a short link.
-func UpdateSlug(ctx context.Context, dep dependency.Dep, id int, slug string, settings Settings) error {
+func UpdateSlug(ctx context.Context, dep dependency.Dep, id int, slug string, settings Settings, domainID int) error {
 	drv := dep.DBClient().Driver()
 	if drv == nil {
 		return fmt.Errorf("database driver is unavailable")
@@ -176,14 +176,15 @@ func UpdateSlug(ctx context.Context, dep dependency.Dep, id int, slug string, se
 	if current == nil {
 		return fmt.Errorf("short link not found")
 	}
-	// The rename must satisfy the length rules of the domain the link is
-	// currently bound to (a dedicated domain may allow 1-character slugs).
-	minLen, maxLen, _ := domainSlugLimits(ctx, dep, settings, current.DomainID)
+	// domainID is the binding the caller is about to apply (the current one
+	// when no rebind accompanies the rename): the length rules follow it, so a
+	// dedicated domain may accept 1-character slugs.
+	minLen, maxLen, _ := domainSlugLimits(ctx, dep, settings, domainID)
 	if err := ValidateSlugLimits(ctx, dep, slug, settings, minLen, maxLen); err != nil {
 		return err
 	}
 
-	if current.Slug != slug {
+	if current.Slug != slug || domainID != current.DomainID {
 		// Uniqueness is scoped to the link's domain: the same slug may exist on
 		// another managed domain.
 		taken, err := SlugTakenExcept(ctx, dep, slug, current.DomainID, id)

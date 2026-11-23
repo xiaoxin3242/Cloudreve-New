@@ -289,6 +289,12 @@ func resolveDomainSlugLimits(in DomainInput) (int, int, int) {
 	return minLen, maxLen, randomLen
 }
 
+// SlugLimitsForDomain exposes the resolved slug length rules of one domain
+// scope to the API layer.
+func SlugLimitsForDomain(ctx context.Context, dep dependency.Dep, settings Settings, domainID int) (int, int, int) {
+	return domainSlugLimits(ctx, dep, settings, domainID)
+}
+
 // domainSlugLimits resolves the slug length rules of one domain scope:
 // managed domains carry their own config, the default domain uses the
 // dedicated settings, and every zero value falls back to the module defaults.
