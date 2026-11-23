@@ -54,11 +54,16 @@ func parseExpiry(raw string) (*time.Time, error) {
 }
 
 // domainPayload is the user-facing shape of a managed domain: just what the
-// domain selectors need, sorted by the admin-configured weight.
+// domain selectors need, sorted by the admin-configured weight (a domain the
+// user is explicitly granted sorts first).
 type domainPayload struct {
 	ID   int    `json:"id"`
 	URL  string `json:"url"`
 	Note string `json:"note,omitempty"`
+	// Per-domain slug rules; the selector hints follow them.
+	MinLength    int `json:"min_length"`
+	MaxLength    int `json:"max_length"`
+	RandomLength int `json:"random_length"`
 }
 
 // domainUserPayload is the search-result shape of the allowed-user picker.
@@ -117,7 +122,12 @@ func UserShortLinkPolicy(c *gin.Context) {
 	}
 	payload := make([]domainPayload, 0, len(domains))
 	for _, d := range domains {
-		payload = append(payload, domainPayload{ID: d.ID, URL: d.URL, Note: d.Note})
+		payload = append(payload, domainPayload{
+			ID: d.ID, URL: d.URL, Note: d.Note,
+			MinLength:    d.MinLength,
+			MaxLength:    d.MaxLength,
+			RandomLength: d.RandomLength,
+		})
 	}
 	c.JSON(200, serializer.Response{Data: struct {
 		Enabled       bool            `json:"enabled"`
@@ -131,14 +141,28 @@ func UserShortLinkPolicy(c *gin.Context) {
 		DomainHint    string          `json:"domain_hint"`
 		Prefix        string          `json:"prefix"`
 		BaseDomain    string          `json:"base_domain"`
-		MaskIP        bool            `json:"mask_ip"`
-		VisitSearch   bool            `json:"visit_search"`
-		BlockAdmin    bool            `json:"block_admin"`
-		BlockUser     bool            `json:"block_user"`
-		HotlinkUser   bool            `json:"hotlink_user"`
-		HotlinkAdmin  bool            `json:"hotlink_admin"`
+		// The default domain carries its own rules: length bounds for custom
+		// slugs, the random length and the picker weight.
+		DefaultDomain struct {
+			MinLength    int   `json:"min_length"`
+			MaxLength    int   `json:"max_length"`
+			RandomLength int   `json:"random_length"`
+			Weight       int64 `json:"weight"`
+		} `json:"default_domain"`
+		MaskIP      bool `json:"mask_ip"`
+		VisitSearch bool `json:"visit_search"`
+		BlockAdmin  bool `json:"block_admin"`
+		BlockUser   bool `json:"block_user"`
+		HotlinkUser bool `json:"hotlink_user"`
+		HotlinkAdmin bool `json:"hotlink_admin"`
 	}{s.Enabled && shortlink.Ready(), s.AllowCustom, s.SymbolSet(), shortlink.SlugMinLen, shortlink.SlugMaxLen, shortlink.RemarkMaxLen, s.ForceDownload, payload, s.DomainHint,
 		s.Prefix, shortlink.DomainBase(c, dep, s, dep.SettingProvider().SiteURL(c).String(), 0),
+		struct {
+			MinLength    int   `json:"min_length"`
+			MaxLength    int   `json:"max_length"`
+			RandomLength int   `json:"random_length"`
+			Weight       int64 `json:"weight"`
+		}{s.DefaultMinLength, s.DefaultMaxLength, s.Length, s.DefaultWeight},
 		s.MaskIP, s.VisitSearch, s.BlockAdmin, s.BlockUser, s.HotlinkUser, s.HotlinkAdmin}})
 }
 
@@ -902,6 +926,10 @@ func AdminShortLinkDomainSave(c *gin.Context) {
 		Weight       *int64  `json:"weight"`
 		FallbackURL  string  `json:"fallback_url"`
 		AllowedUsers []int64 `json:"allowed_users"`
+		// Per-domain slug rules; 0 = follow the module defaults.
+		MinLength    *int `json:"min_length"`
+		MaxLength    *int `json:"max_length"`
+		RandomLength *int `json:"random_length"`
 	}
 	if err := c.ShouldBindJSON(&s); err != nil {
 		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeParamErr, "invalid request", err)))
@@ -925,6 +953,9 @@ func AdminShortLinkDomainSave(c *gin.Context) {
 		Weight:       weight,
 		FallbackURL:  s.FallbackURL,
 		AllowedUsers: s.AllowedUsers,
+		MinLength:    derefInt(s.MinLength),
+		MaxLength:    derefInt(s.MaxLength),
+		RandomLength: derefInt(s.RandomLength),
 	})
 	if err != nil {
 		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeParamErr, err.Error(), err)))
@@ -1495,7 +1526,11 @@ type shortLinkSettingsView struct {
 	BlockUser     bool   `json:"block_user"`
 	HotlinkUser   bool   `json:"hotlink_user"`
 	HotlinkAdmin  bool   `json:"hotlink_admin"`
-	Ready         bool   `json:"ready"`
+	// The default domain's own slug rules and picker weight.
+	DefaultMinLength int  `json:"default_min_length"`
+	DefaultMaxLength int  `json:"default_max_length"`
+	DefaultWeight    int64 `json:"default_weight"`
+	Ready            bool `json:"ready"`
 }
 
 // AdminShortLinkSettings returns the module configuration.
@@ -1527,6 +1562,9 @@ func AdminShortLinkSettings(c *gin.Context) {
 		BlockUser:     s.BlockUser,
 		HotlinkUser:   s.HotlinkUser,
 		HotlinkAdmin:  s.HotlinkAdmin,
+		DefaultMinLength: s.DefaultMinLength,
+		DefaultMaxLength: s.DefaultMaxLength,
+		DefaultWeight:    s.DefaultWeight,
 		Ready:         shortlink.Ready(),
 	}})
 }
@@ -1555,6 +1593,10 @@ func AdminShortLinkSaveSettings(c *gin.Context) {
 		BlockUser     *bool   `json:"block_user"`
 		HotlinkUser   *bool   `json:"hotlink_user"`
 		HotlinkAdmin  *bool   `json:"hotlink_admin"`
+		// The default domain's own slug rules and picker weight.
+		DefaultMinLength *int   `json:"default_min_length"`
+		DefaultMaxLength *int   `json:"default_max_length"`
+		DefaultWeight    *int64 `json:"default_weight"`
 	}
 	if err := c.ShouldBindJSON(&s); err != nil {
 		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeParamErr, "invalid request", err)))
@@ -1647,6 +1689,16 @@ func AdminShortLinkSaveSettings(c *gin.Context) {
 	}
 	if s.HotlinkAdmin != nil {
 		updates[shortlink.SettingHotlinkAdmin] = boolString(*s.HotlinkAdmin)
+	}
+	if s.DefaultMinLength != nil {
+		// The default domain may accept slugs as short as 1 character.
+		updates[shortlink.SettingDefaultMinLength] = strconv.Itoa(clamp(*s.DefaultMinLength, 1, 32))
+	}
+	if s.DefaultMaxLength != nil {
+		updates[shortlink.SettingDefaultMaxLength] = strconv.Itoa(clamp(*s.DefaultMaxLength, 1, 32))
+	}
+	if s.DefaultWeight != nil {
+		updates[shortlink.SettingDefaultWeight] = strconv.FormatInt(clamp64(*s.DefaultWeight, 0, 1000000), 10)
 	}
 
 	if len(updates) == 0 {
@@ -1805,6 +1857,24 @@ func boolString(v bool) string {
 		return "1"
 	}
 	return "0"
+}
+
+// derefInt reads an optional int pointer; nil means "not provided".
+func derefInt(v *int) int {
+	if v == nil {
+		return 0
+	}
+	return *v
+}
+
+func clamp64(v, min, max int64) int64 {
+	if v < min {
+		return min
+	}
+	if v > max {
+		return max
+	}
+	return v
 }
 
 func clamp(v, min, max int) int {

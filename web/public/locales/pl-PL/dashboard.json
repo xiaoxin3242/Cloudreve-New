@@ -1779,5 +1779,19 @@
     "reportedUserID": "ID Zgłoszonego użytkownika",
     "shareID": "ID Udostępnienia",
     "reason": "Powód"
+  },
+  "shortlink": {
+    "domainMinLength": "Minimalna długość sluga",
+    "domainMinLengthHint": "Minimalna długość własnego sluga w tej domenie, od 1; puste = domyślnie (4)",
+    "domainMaxLength": "Maksymalna długość sluga",
+    "domainMaxLengthHint": "Maksymalna długość własnego sluga w tej domenie, do 32; puste = domyślnie (32)",
+    "domainRandomLength": "Długość generowanych slugów",
+    "domainRandomLengthHint": "Długość automatycznie generowanych slugów; puste — ustawienie globalne",
+    "defaultMinLength": "Domena domyślna: minimalna długość",
+    "defaultMinLengthHint": "Minimalna długość własnego sluga w domenie domyślnej, od 1",
+    "defaultMaxLength": "Domena domyślna: maksymalna długość",
+    "defaultMaxLengthHint": "Maksymalna długość własnego sluga w domenie domyślnej, do 32",
+    "defaultWeight": "Domena domyślna: waga",
+    "defaultWeightHint": "Im większa liczba, tym wyżej domena domyślna na liście wyboru"
   }
 }

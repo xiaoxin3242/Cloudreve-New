@@ -693,7 +693,8 @@
     "anonymous": "匿名訪客",
     "searchGroupUser": "搜尋使用者或使用者組...",
     "setPermission": "設定許可權",
-    "usedBy": "使用者"
+    "usedBy": "使用者",
+    "shortLinkRandomHint": "留空則隨機產生 {{random}} 位短碼。"
   },
   "uploader": {
     "fileCopyName": "副本_",

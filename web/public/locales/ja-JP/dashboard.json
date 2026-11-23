@@ -1787,5 +1787,19 @@
     "reportedUserID": "舉報対象ユーザー ID",
     "shareID": "共有 ID",
     "reason": "原因"
+  },
+  "shortlink": {
+    "domainMinLength": "スラッグ最小文字数",
+    "domainMinLengthHint": "このドメインのカスタムスラッグの最小文字数。1 文字まで設定可能。空欄で既定（4）",
+    "domainMaxLength": "スラッグ最大文字数",
+    "domainMaxLengthHint": "このドメインのカスタムスラッグの最大文字数（32 まで）。空欄で既定（32）",
+    "domainRandomLength": "自動生成の文字数",
+    "domainRandomLengthHint": "このドメインで自動生成されるスラッグの文字数。空欄でグローバル設定に従う",
+    "defaultMinLength": "既定ドメインのスラッグ最小文字数",
+    "defaultMinLengthHint": "既定ドメインのカスタムスラッグの最小文字数。1 文字まで設定可能",
+    "defaultMaxLength": "既定ドメインのスラッグ最大文字数",
+    "defaultMaxLengthHint": "既定ドメインのカスタムスラッグの最大文字数（32 まで）",
+    "defaultWeight": "既定ドメインの重み",
+    "defaultWeightHint": "数値が大きいほどドメイン選択肢で上位に表示されます"
   }
 }

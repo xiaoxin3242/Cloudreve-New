@@ -46,6 +46,11 @@ const (
 	// links. SettingHotlinkAdmin lets the admin manage it on any link.
 	SettingHotlinkUser  = "shortlink_hotlink_user"
 	SettingHotlinkAdmin = "shortlink_hotlink_admin"
+	// The default (scope 0) domain has its own slug-length rules and picker
+	// weight, independent of the global random length and of managed domains.
+	SettingDefaultMinLength = "shortlink_default_min_length"
+	SettingDefaultMaxLength = "shortlink_default_max_length"
+	SettingDefaultWeight    = "shortlink_default_weight"
 )
 
 // defaultDomainHint is returned when the admin has never saved a hint or saved
@@ -121,6 +126,11 @@ type Settings struct {
 	// links; HotlinkAdmin lets the admin manage it on any link.
 	HotlinkUser  bool
 	HotlinkAdmin bool
+	// DefaultMinLength / DefaultMaxLength bound the custom slugs of the
+	// default (scope 0) domain; DefaultWeight orders it in the user selector.
+	DefaultMinLength int
+	DefaultMaxLength int
+	DefaultWeight    int64
 }
 
 // SymbolSet returns the configured punctuation as one string, for messages.
@@ -260,6 +270,15 @@ func readSettings(ctx context.Context, dep dependency.Dep) Settings {
 	s.RetentionDays = atoi(SettingVisitRetentionDays, defaultRetentionDays, 31, 365)
 	s.UserRateLimit = atoi(SettingRateLimit, defaultUserRateLimit, 0, 1000)
 	s.IPRateLimit = atoi(SettingIPRateLimit, defaultIPRateLimit, 0, 100000)
+	// The default domain's own slug rules: the custom length may go down to
+	// 1 character, independent of the historical random-length bounds.
+	s.DefaultMinLength = atoi(SettingDefaultMinLength, minLength, 1, maxSlugLen)
+	s.DefaultMaxLength = atoi(SettingDefaultMaxLength, maxSlugLen, 1, maxSlugLen)
+	if s.DefaultMaxLength < s.DefaultMinLength {
+		s.DefaultMaxLength = s.DefaultMinLength
+	}
+	w := atoi(SettingDefaultWeight, 0, 0, int(maxDomainWeight))
+	s.DefaultWeight = int64(w)
 	return s
 }
 

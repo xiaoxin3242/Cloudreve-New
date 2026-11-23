@@ -124,6 +124,10 @@ export interface ShortLinkSettings {
   hotlink_user: boolean;
   /** The admin may manage hotlink protection on any link. */
   hotlink_admin: boolean;
+  /** The default domain's own slug rules and picker weight. */
+  default_min_length: number;
+  default_max_length: number;
+  default_weight: number;
   ready: boolean;
 }
 
@@ -144,6 +148,13 @@ export interface ShortLinkPolicy {
   prefix: string;
   /** Origin of the default domain (custom short link domain or the site URL). */
   base_domain: string;
+  /** The default domain's own slug rules and picker weight. */
+  default_domain: {
+    min_length: number;
+    max_length: number;
+    random_length: number;
+    weight: number;
+  };
   /** User trail masks the IP host part; the admin always sees the full value. */
   mask_ip: boolean;
   /** Keyword search of the visit trail is available. */
@@ -163,6 +174,10 @@ export interface ShortLinkDomainOption {
   id: number;
   url: string;
   note?: string;
+  /** Per-domain slug rules; 0 = follow the module defaults. */
+  min_length?: number;
+  max_length?: number;
+  random_length?: number;
 }
 
 /** One managed short link domain, admin side. */
@@ -177,6 +192,10 @@ export interface ShortLinkDomain {
   allowed_users?: number[];
   /** Nick/email of the allowed users, so the picker renders name chips. */
   allowed_user_details?: { id: number; nick: string; email: string }[];
+  /** Per-domain slug rules; 0 = follow the module defaults. */
+  min_length: number;
+  max_length: number;
+  random_length: number;
   created_at: string;
   updated_at: string;
 }
@@ -351,6 +370,10 @@ export function saveShortLinkDomain(data: {
   weight?: number;
   fallback_url?: string;
   allowed_users?: number[];
+  /** Per-domain slug rules; 0/omitted = follow the module defaults. */
+  min_length?: number;
+  max_length?: number;
+  random_length?: number;
 }): ThunkResponse<ShortLinkDomain> {
   return async (dispatch) =>
     await dispatch(send("/admin/shortlink/domains", { method: "POST", data }, { ...defaultOpts }));

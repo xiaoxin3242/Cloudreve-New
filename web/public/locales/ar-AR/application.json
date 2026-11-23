@@ -603,7 +603,8 @@
     "viewSetting": "اعدادات العرض",
     "saved": "تم الحفظ",
     "notSet": "لم يتم تعيينه",
-    "deleteViewSetting": "حذف اعدادات العرض"
+    "deleteViewSetting": "حذف اعدادات العرض",
+    "shortLinkRandomHint": "اتركه فارغًا لإنشاء رمز من {{random}} حرفًا."
   },
   "uploader": {
     "fileCopyName": "نسخة من ",

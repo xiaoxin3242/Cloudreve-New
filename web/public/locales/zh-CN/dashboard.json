@@ -323,7 +323,19 @@
     "blockKindBlack": "黑名单",
     "blockKindWhite": "白名单",
     "blockKindBlackHint": "命中该规则的访问者将被拦截",
-    "blockKindWhiteHint": "命中该规则的访问者被放行，且优先于黑名单规则和默认拒绝生效"
+    "blockKindWhiteHint": "命中该规则的访问者被放行，且优先于黑名单规则和默认拒绝生效",
+    "domainMinLength": "短码最小长度",
+    "domainMinLengthHint": "该域名下自定义短码的最小位数，最小可设为 1；留空使用默认值（4）",
+    "domainMaxLength": "短码最大长度",
+    "domainMaxLengthHint": "该域名下自定义短码的最大位数，最大 32；留空使用默认值（32）",
+    "domainRandomLength": "随机生成长度",
+    "domainRandomLengthHint": "该域名下自动生成短码的位数；留空跟随全局设置",
+    "defaultMinLength": "默认域名短码最小长度",
+    "defaultMinLengthHint": "默认域名下自定义短码的最小位数，最小可设为 1",
+    "defaultMaxLength": "默认域名短码最大长度",
+    "defaultMaxLengthHint": "默认域名下自定义短码的最大位数，最大 32",
+    "defaultWeight": "默认域名权重",
+    "defaultWeightHint": "数字越大，默认域名在域名选择器中的位置越靠前"
   },
   "diagnostics": {
     "title": "系统错误日志",

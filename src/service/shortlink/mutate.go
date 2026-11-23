@@ -42,8 +42,12 @@ func Create(ctx context.Context, dep dependency.Dep, in CreateInput, settings Se
 	}
 
 	slug := strings.TrimSpace(in.Slug)
+	// Slug length rules follow the domain the link is bound to: a managed
+	// domain carries its own min/max/random config, the default domain uses
+	// the dedicated settings, and 0 values fall back to the module defaults.
+	minLen, maxLen, randomLen := domainSlugLimits(ctx, dep, settings, in.DomainID)
 	if slug == "" {
-		generated, err := UniqueSlug(ctx, dep, settings, in.DomainID)
+		generated, err := UniqueSlug(ctx, dep, settings, in.DomainID, randomLen)
 		if err != nil {
 			return nil, err
 		}
@@ -52,7 +56,7 @@ func Create(ctx context.Context, dep dependency.Dep, in CreateInput, settings Se
 		if !settings.AllowCustom {
 			return nil, fmt.Errorf("custom short link keywords are disabled")
 		}
-		if err := ValidateSlug(ctx, dep, slug, settings); err != nil {
+		if err := ValidateSlugLimits(ctx, dep, slug, settings, minLen, maxLen); err != nil {
 			return nil, err
 		}
 		taken, err := SlugTaken(ctx, dep, slug, in.DomainID)
@@ -164,9 +168,6 @@ func UpdateSlug(ctx context.Context, dep dependency.Dep, id int, slug string, se
 	}
 
 	slug = strings.TrimSpace(slug)
-	if err := ValidateSlug(ctx, dep, slug, settings); err != nil {
-		return err
-	}
 
 	current, err := Get(ctx, dep, id, "")
 	if err != nil {
@@ -175,6 +176,13 @@ func UpdateSlug(ctx context.Context, dep dependency.Dep, id int, slug string, se
 	if current == nil {
 		return fmt.Errorf("short link not found")
 	}
+	// The rename must satisfy the length rules of the domain the link is
+	// currently bound to (a dedicated domain may allow 1-character slugs).
+	minLen, maxLen, _ := domainSlugLimits(ctx, dep, settings, current.DomainID)
+	if err := ValidateSlugLimits(ctx, dep, slug, settings, minLen, maxLen); err != nil {
+		return err
+	}
+
 	if current.Slug != slug {
 		// Uniqueness is scoped to the link's domain: the same slug may exist on
 		// another managed domain.

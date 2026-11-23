@@ -67,6 +67,9 @@ func EnsureSchema(ctx context.Context, dep dependency.Dep, l logging.Logger) err
 				"`weight` bigint NOT NULL DEFAULT 0," +
 				"`fallback_url` varchar(512) NOT NULL DEFAULT ''," +
 				"`allowed_users` varchar(512) NOT NULL DEFAULT ''," +
+				"`min_length` int NOT NULL DEFAULT 4," +
+				"`max_length` int NOT NULL DEFAULT 32," +
+				"`random_length` int NOT NULL DEFAULT 0," +
 				"`created_at` datetime NOT NULL," +
 				"`updated_at` datetime NOT NULL," +
 				"PRIMARY KEY (`id`)," +
@@ -133,6 +136,9 @@ func EnsureSchema(ctx context.Context, dep dependency.Dep, l logging.Logger) err
 			"ALTER TABLE `short_links` ADD COLUMN `remark` varchar(64) NOT NULL DEFAULT ''",
 			"ALTER TABLE `short_links` ADD COLUMN `domain_id` bigint NOT NULL DEFAULT 0",
 			"ALTER TABLE `short_link_domains` ADD COLUMN `allowed_users` varchar(512) NOT NULL DEFAULT ''",
+			"ALTER TABLE `short_link_domains` ADD COLUMN `min_length` int NOT NULL DEFAULT 4",
+			"ALTER TABLE `short_link_domains` ADD COLUMN `max_length` int NOT NULL DEFAULT 32",
+			"ALTER TABLE `short_link_domains` ADD COLUMN `random_length` int NOT NULL DEFAULT 0",
 			"ALTER TABLE `short_links` ADD COLUMN `expires_at` datetime NULL",
 			"ALTER TABLE `short_links` ADD COLUMN `max_visits` bigint NOT NULL DEFAULT 0",
 			"ALTER TABLE `short_links` ADD COLUMN `hotlink_mode` varchar(8) NOT NULL DEFAULT ''",
@@ -192,6 +198,9 @@ func EnsureSchema(ctx context.Context, dep dependency.Dep, l logging.Logger) err
 			`ALTER TABLE "short_links" ADD COLUMN IF NOT EXISTS "remark" varchar(64) NOT NULL DEFAULT ''`,
 			`ALTER TABLE "short_links" ADD COLUMN IF NOT EXISTS "domain_id" bigint NOT NULL DEFAULT 0`,
 			`ALTER TABLE "short_link_domains" ADD COLUMN IF NOT EXISTS "allowed_users" varchar(512) NOT NULL DEFAULT ''`,
+			`ALTER TABLE "short_link_domains" ADD COLUMN IF NOT EXISTS "min_length" integer NOT NULL DEFAULT 4`,
+			`ALTER TABLE "short_link_domains" ADD COLUMN IF NOT EXISTS "max_length" integer NOT NULL DEFAULT 32`,
+			`ALTER TABLE "short_link_domains" ADD COLUMN IF NOT EXISTS "random_length" integer NOT NULL DEFAULT 0`,
 			`ALTER TABLE "short_links" ADD COLUMN IF NOT EXISTS "expires_at" timestamp NULL`,
 			`ALTER TABLE "short_links" ADD COLUMN IF NOT EXISTS "max_visits" bigint NOT NULL DEFAULT 0`,
 			`ALTER TABLE "short_links" ADD COLUMN IF NOT EXISTS "hotlink_mode" varchar(8) NOT NULL DEFAULT ''`,
@@ -222,6 +231,9 @@ func EnsureSchema(ctx context.Context, dep dependency.Dep, l logging.Logger) err
   "weight" bigint NOT NULL DEFAULT 0,
   "fallback_url" varchar(512) NOT NULL DEFAULT '',
   "allowed_users" varchar(512) NOT NULL DEFAULT '',
+  "min_length" integer NOT NULL DEFAULT 4,
+  "max_length" integer NOT NULL DEFAULT 32,
+  "random_length" integer NOT NULL DEFAULT 0,
   "created_at" timestamp NOT NULL,
   "updated_at" timestamp NOT NULL
 )`,
@@ -308,6 +320,9 @@ func EnsureSchema(ctx context.Context, dep dependency.Dep, l logging.Logger) err
 			`ALTER TABLE short_links ADD COLUMN remark varchar(64) NOT NULL DEFAULT ''`,
 			`ALTER TABLE short_links ADD COLUMN domain_id bigint NOT NULL DEFAULT 0`,
 			`ALTER TABLE short_link_domains ADD COLUMN allowed_users varchar(512) NOT NULL DEFAULT ''`,
+			`ALTER TABLE short_link_domains ADD COLUMN min_length integer NOT NULL DEFAULT 4`,
+			`ALTER TABLE short_link_domains ADD COLUMN max_length integer NOT NULL DEFAULT 32`,
+			`ALTER TABLE short_link_domains ADD COLUMN random_length integer NOT NULL DEFAULT 0`,
 			`ALTER TABLE short_links ADD COLUMN expires_at datetime NULL`,
 			`ALTER TABLE short_links ADD COLUMN max_visits bigint NOT NULL DEFAULT 0`,
 			`ALTER TABLE short_links ADD COLUMN hotlink_mode varchar(8) NOT NULL DEFAULT ''`,
@@ -349,6 +364,9 @@ func EnsureSchema(ctx context.Context, dep dependency.Dep, l logging.Logger) err
   "weight" bigint NOT NULL DEFAULT 0,
   "fallback_url" varchar(512) NOT NULL DEFAULT '',
   "allowed_users" varchar(512) NOT NULL DEFAULT '',
+  "min_length" integer NOT NULL DEFAULT 4,
+  "max_length" integer NOT NULL DEFAULT 32,
+  "random_length" integer NOT NULL DEFAULT 0,
   "created_at" datetime NOT NULL,
   "updated_at" datetime NOT NULL
 )`,

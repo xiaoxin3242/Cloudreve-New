@@ -674,7 +674,8 @@
     "permGroupMutations": "Mutations",
     "permGroupAdvanced": "Advanced",
     "shareManagement": "Поделиться",
-    "shareManagementDes": "Создавать новые ссылки для обмена от вашего имени и устанавливать различные разрешения."
+    "shareManagementDes": "Создавать новые ссылки для обмена от вашего имени и устанавливать различные разрешения.",
+    "shortLinkRandomHint": "Оставьте пустым, чтобы сгенерировать код из {{random}} символов."
   },
   "uploader": {
     "fileCopyName": "Копия_",

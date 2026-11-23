@@ -53,9 +53,23 @@ interface DraftDomain {
   enabled: boolean;
   weight: number;
   fallback_url: string;
+  /** Per-domain slug rules; 0 = follow the module defaults. */
+  min_length: number;
+  max_length: number;
+  random_length: number;
 }
 
-const emptyDraft: DraftDomain = { id: 0, url: "", note: "", enabled: true, weight: 0, fallback_url: "" };
+const emptyDraft: DraftDomain = {
+  id: 0,
+  url: "",
+  note: "",
+  enabled: true,
+  weight: 0,
+  fallback_url: "",
+  min_length: 0,
+  max_length: 0,
+  random_length: 0,
+};
 
 const userLabel = (user: PickerUser): string => {
   if (user.nick && user.email) return `${user.nick} (${user.email})`;
@@ -166,6 +180,9 @@ const ShortLinkDomainDialog = ({ open, onClose }: ShortLinkDomainDialogProps) =>
         weight: Number.isFinite(draft.weight) ? draft.weight : 0,
         fallback_url: draft.fallback_url.trim() || undefined,
         allowed_users: selectedUsers.map((user) => user.id),
+        min_length: draft.min_length > 0 ? draft.min_length : undefined,
+        max_length: draft.max_length > 0 ? draft.max_length : undefined,
+        random_length: draft.random_length > 0 ? draft.random_length : undefined,
       }),
     )
       .then(() => {
@@ -191,6 +208,10 @@ const ShortLinkDomainDialog = ({ open, onClose }: ShortLinkDomainDialogProps) =>
         // The switch only flips the flag: without this the saved allowed-user
         // list would be wiped by the request.
         allowed_users: domain.allowed_users ?? [],
+        // Same for the per-domain slug rules: they must survive the toggle.
+        min_length: domain.min_length > 0 ? domain.min_length : undefined,
+        max_length: domain.max_length > 0 ? domain.max_length : undefined,
+        random_length: domain.random_length > 0 ? domain.random_length : undefined,
       }),
     )
       .then(() => load())
@@ -359,6 +380,9 @@ const ShortLinkDomainDialog = ({ open, onClose }: ShortLinkDomainDialogProps) =>
                           enabled: domain.enabled,
                           weight: domain.weight,
                           fallback_url: domain.fallback_url ?? "",
+                          min_length: domain.min_length > 0 ? domain.min_length : 0,
+                          max_length: domain.max_length > 0 ? domain.max_length : 0,
+                          random_length: domain.random_length > 0 ? domain.random_length : 0,
                         });
                         setSelectedUsers(
                           (domain.allowed_user_details ?? []).map((user) => ({
@@ -424,6 +448,38 @@ const ShortLinkDomainDialog = ({ open, onClose }: ShortLinkDomainDialogProps) =>
                 onChange={(e) => setDraft({ ...draft, weight: Number(e.target.value) })}
                 helperText={t("shortlink.domainWeightHint")}
                 sx={{ width: { sm: 160 } }}
+              />
+            </Stack>
+            <Stack direction={{ xs: "column", sm: "row" }} spacing={2}>
+              <TextField
+                size="small"
+                type="number"
+                label={t("shortlink.domainMinLength")}
+                value={draft.min_length || ""}
+                onChange={(e) => setDraft({ ...draft, min_length: Number(e.target.value) })}
+                helperText={t("shortlink.domainMinLengthHint")}
+                slotProps={{ htmlInput: { min: 0, max: 32 } }}
+                sx={{ flex: 1 }}
+              />
+              <TextField
+                size="small"
+                type="number"
+                label={t("shortlink.domainMaxLength")}
+                value={draft.max_length || ""}
+                onChange={(e) => setDraft({ ...draft, max_length: Number(e.target.value) })}
+                helperText={t("shortlink.domainMaxLengthHint")}
+                slotProps={{ htmlInput: { min: 0, max: 32 } }}
+                sx={{ flex: 1 }}
+              />
+              <TextField
+                size="small"
+                type="number"
+                label={t("shortlink.domainRandomLength")}
+                value={draft.random_length || ""}
+                onChange={(e) => setDraft({ ...draft, random_length: Number(e.target.value) })}
+                helperText={t("shortlink.domainRandomLengthHint")}
+                slotProps={{ htmlInput: { min: 0, max: 32 } }}
+                sx={{ flex: 1 }}
               />
             </Stack>
             <TextField

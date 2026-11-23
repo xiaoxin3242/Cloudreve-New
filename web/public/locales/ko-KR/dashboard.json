@@ -1783,5 +1783,19 @@
     "reportedUserID": "신고 대상 사용자 ID",
     "shareID": "공유 ID",
     "reason": "원인"
+  },
+  "shortlink": {
+    "domainMinLength": "슬러그 최소 길이",
+    "domainMinLengthHint": "이 도메인의 사용자 지정 슬러그 최소 길이, 최소 1; 비우면 기본값(4)",
+    "domainMaxLength": "슬러그 최대 길이",
+    "domainMaxLengthHint": "이 도메인의 사용자 지정 슬러그 최대 길이, 최대 32; 비우면 기본값(32)",
+    "domainRandomLength": "자동 생성 길이",
+    "domainRandomLengthHint": "이 도메인에서 자동 생성되는 슬러그 길이; 비우면 전역 설정을 따름",
+    "defaultMinLength": "기본 도메인 슬러그 최소 길이",
+    "defaultMinLengthHint": "기본 도메인의 사용자 지정 슬러그 최소 길이, 최소 1",
+    "defaultMaxLength": "기본 도메인 슬러그 최대 길이",
+    "defaultMaxLengthHint": "기본 도메인의 사용자 지정 슬러그 최대 길이, 최대 32",
+    "defaultWeight": "기본 도메인 가중치",
+    "defaultWeightHint": "숫자가 클수록 도메인 선택기에서 더 앞에 표시됩니다"
   }
 }

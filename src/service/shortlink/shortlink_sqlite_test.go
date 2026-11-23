@@ -140,7 +140,7 @@ func TestSlugSyntaxAndKeywords(t *testing.T) {
 
 	// Generated slugs must honour the whitelist as well, otherwise enabling it
 	// would only restrict custom keywords.
-	generated, err := UniqueSlug(ctx, dep, Settings{Length: 8}, 0)
+	generated, err := UniqueSlug(ctx, dep, Settings{Length: 8}, 0, 0)
 	if err != nil {
 		t.Fatalf("generate whitelisted slug: %v", err)
 	}

@@ -953,7 +953,8 @@
     "shortLinkExpiry": "有效期",
     "shortLinkExpiryHint": "留空表示永久有效",
     "shortLinkMaxVisits": "访问次数上限",
-    "shortLinkMaxVisitsHint": "留空或 0 表示不限制"
+    "shortLinkMaxVisitsHint": "留空或 0 表示不限制",
+    "shortLinkRandomHint": "留空则随机生成 {{random}} 位短码。"
   },
   "uploader": {
     "fileCopyName": "副本_",

@@ -617,7 +617,8 @@
     "notSet": "Nieustawione",
     "deleteViewSetting": "Usuń ustawienia widoku",
     "shareManagement": "Udostępnij",
-    "shareManagementDes": "Twórz nowe linki udostępniania w Twoim imieniu i ustawiaj różne uprawnienia."
+    "shareManagementDes": "Twórz nowe linki udostępniania w Twoim imieniu i ustawiaj różne uprawnienia.",
+    "shortLinkRandomHint": "Pozostaw puste, aby wygenerować kod o długości {{random}} znaków."
   },
   "uploader": {
     "fileCopyName": "Kopia ",

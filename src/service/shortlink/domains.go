@@ -32,8 +32,14 @@ type Domain struct {
 	// picker can render name chips instead of bare numbers. Filled by the
 	// admin list only; a user that no longer exists shows as an id.
 	AllowedUserDetails []DomainUserRef `json:"allowed_user_details,omitempty"`
-	CreatedAt          time.Time       `json:"created_at"`
-	UpdatedAt          time.Time       `json:"updated_at"`
+	// Per-domain slug rules: MinLength/MaxLength bound a custom slug (a
+	// dedicated domain may allow as little as 1 character) and RandomLength is
+	// the length of generated slugs (0 = follow the global setting).
+	MinLength   int    `json:"min_length"`
+	MaxLength   int    `json:"max_length"`
+	RandomLength int   `json:"random_length"`
+	CreatedAt   time.Time `json:"created_at"`
+	UpdatedAt   time.Time `json:"updated_at"`
 }
 
 // DomainUserRef is the display form of one allowed user.
@@ -59,7 +65,7 @@ var (
 )
 
 // domainColumns is the projection shared by the domain queries.
-const domainColumns = `id, url, note, enabled, weight, fallback_url, allowed_users, created_at, updated_at`
+const domainColumns = `id, url, note, enabled, weight, fallback_url, allowed_users, min_length, max_length, random_length, created_at, updated_at`
 
 // ListDomains returns every managed domain, highest weight first. This is the
 // admin view: disabled entries are included so they can be toggled back on.
@@ -192,22 +198,30 @@ func EnabledDomains(ctx context.Context, dep dependency.Dep) ([]*Domain, error) 
 // EnabledDomainsForUser is EnabledDomains restricted to the caller: a domain
 // with an allowed-user list only shows up for those users. Restricted domains
 // already bound to other users keep serving their redirects regardless.
+// Domains the user is explicitly allowed on sort first (their dedicated
+// domains), the rest follows the configured weight.
 func EnabledDomainsForUser(ctx context.Context, dep dependency.Dep, userID int64) ([]*Domain, error) {
 	all, err := ListDomains(ctx, dep)
 	if err != nil {
 		return nil, err
 	}
-	out := make([]*Domain, 0, len(all))
+	dedicated := make([]*Domain, 0, len(all))
+	general := make([]*Domain, 0, len(all))
 	for _, d := range all {
 		if !d.Enabled {
 			continue
 		}
-		if len(d.AllowedUsers) > 0 && !containsUserID(d.AllowedUsers, userID) {
+		if len(d.AllowedUsers) > 0 {
+			if !containsUserID(d.AllowedUsers, userID) {
+				continue
+			}
+			// Explicitly granted: always on top of the picker.
+			dedicated = append(dedicated, d)
 			continue
 		}
-		out = append(out, d)
+		general = append(general, d)
 	}
-	return out, nil
+	return append(dedicated, general...), nil
 }
 
 func containsUserID(ids []int64, userID int64) bool {
@@ -228,6 +242,91 @@ type DomainInput struct {
 	Weight       int64
 	FallbackURL  string
 	AllowedUsers []int64
+	// Per-domain slug rules; 0 values fall back to the module defaults.
+	MinLength    int
+	MaxLength    int
+	RandomLength int
+}
+
+// resolveDomainSlugLimits normalizes the per-domain length configuration: a
+// zero value keeps the module default, min can go down to 1, max must not be
+// smaller than min, and the random length either follows the global setting
+// (0) or lands inside [min, max].
+func resolveDomainSlugLimits(in DomainInput) (int, int, int) {
+	const fallbackMin, fallbackMax = minLength, maxSlugLen
+	minLen := in.MinLength
+	if minLen <= 0 {
+		minLen = fallbackMin
+	}
+	if minLen < 1 {
+		minLen = 1
+	}
+	if minLen > maxSlugLen {
+		minLen = maxSlugLen
+	}
+	maxLen := in.MaxLength
+	if maxLen <= 0 {
+		maxLen = fallbackMax
+	}
+	if maxLen < minLen {
+		maxLen = minLen
+	}
+	if maxLen > maxSlugLen {
+		maxLen = maxSlugLen
+	}
+	randomLen := in.RandomLength
+	if randomLen < 0 {
+		randomLen = 0
+	}
+	if randomLen > 0 {
+		if randomLen < minLen {
+			randomLen = minLen
+		}
+		if randomLen > maxLen {
+			randomLen = maxLen
+		}
+	}
+	return minLen, maxLen, randomLen
+}
+
+// domainSlugLimits resolves the slug length rules of one domain scope:
+// managed domains carry their own config, the default domain uses the
+// dedicated settings, and every zero value falls back to the module defaults.
+func domainSlugLimits(ctx context.Context, dep dependency.Dep, settings Settings, domainID int) (int, int, int) {
+	if domainID <= 0 {
+		minLen := settings.DefaultMinLength
+		if minLen <= 0 {
+			minLen = minLength
+		}
+		if minLen < 1 {
+			minLen = 1
+		}
+		maxLen := settings.DefaultMaxLength
+		if maxLen <= 0 {
+			maxLen = maxSlugLen
+		}
+		if maxLen < minLen {
+			maxLen = minLen
+		}
+		if maxLen > maxSlugLen {
+			maxLen = maxSlugLen
+		}
+		return minLen, maxLen, settings.Length
+	}
+	d, err := DomainByID(ctx, dep, domainID)
+	if err != nil || d == nil {
+		// An unreadable domain must not break link creation: keep the defaults.
+		return minLength, maxSlugLen, settings.Length
+	}
+	minLen, maxLen, randomLen := resolveDomainSlugLimits(DomainInput{
+		MinLength:    d.MinLength,
+		MaxLength:    d.MaxLength,
+		RandomLength: d.RandomLength,
+	})
+	if randomLen <= 0 {
+		randomLen = settings.Length
+	}
+	return minLen, maxLen, randomLen
 }
 
 // SaveDomain creates or updates one domain (ID 0 = create). The URL is stored
@@ -284,6 +383,7 @@ func SaveDomain(ctx context.Context, dep dependency.Dep, in DomainInput) (*Domai
 	}
 
 	now := time.Now()
+	minLen, maxLen, randomLen := resolveDomainSlugLimits(in)
 	if in.ID <= 0 {
 		if count, countErr := countDomains(ctx, dep); countErr != nil {
 			return nil, countErr
@@ -293,9 +393,9 @@ func SaveDomain(ctx context.Context, dep dependency.Dep, in DomainInput) (*Domai
 
 		var res sql.Result
 		insert := rebind(drv.Dialect(), `INSERT INTO short_link_domains
-(url, note, enabled, weight, fallback_url, allowed_users, created_at, updated_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
-		if err := drv.Exec(ctx, insert, []any{normalized, note, enabled, weight, fallback, allowedUsers, now, now}, &res); err != nil {
+(url, note, enabled, weight, fallback_url, allowed_users, min_length, max_length, random_length, created_at, updated_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+		if err := drv.Exec(ctx, insert, []any{normalized, note, enabled, weight, fallback, allowedUsers, minLen, maxLen, randomLen, now, now}, &res); err != nil {
 			if isDuplicateKeyError(err) {
 				return nil, fmt.Errorf("this domain is already managed")
 			}
@@ -306,9 +406,9 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
 		// The unique key doubles as the duplicate guard on update: rewriting a
 		// row to an origin another row already uses is rejected by the index.
 		update := rebind(drv.Dialect(), `UPDATE short_link_domains
-SET url = ?, note = ?, enabled = ?, weight = ?, fallback_url = ?, allowed_users = ?, updated_at = ?
+SET url = ?, note = ?, enabled = ?, weight = ?, fallback_url = ?, allowed_users = ?, min_length = ?, max_length = ?, random_length = ?, updated_at = ?
 WHERE id = ?`)
-		if err := drv.Exec(ctx, update, []any{normalized, note, enabled, weight, fallback, allowedUsers, now, in.ID}, &res); err != nil {
+		if err := drv.Exec(ctx, update, []any{normalized, note, enabled, weight, fallback, allowedUsers, minLen, maxLen, randomLen, now, in.ID}, &res); err != nil {
 			if isDuplicateKeyError(err) {
 				return nil, fmt.Errorf("this domain is already managed")
 			}
@@ -610,7 +710,8 @@ func scanDomain(rows entsql.Rows) (*Domain, error) {
 	d := &Domain{}
 	var enabled int
 	var allowedUsers string
-	if err := rows.Scan(&d.ID, &d.URL, &d.Note, &enabled, &d.Weight, &d.FallbackURL, &allowedUsers, &d.CreatedAt, &d.UpdatedAt); err != nil {
+	if err := rows.Scan(&d.ID, &d.URL, &d.Note, &enabled, &d.Weight, &d.FallbackURL, &allowedUsers,
+		&d.MinLength, &d.MaxLength, &d.RandomLength, &d.CreatedAt, &d.UpdatedAt); err != nil {
 		return nil, fmt.Errorf("failed to scan short link domain: %w", err)
 	}
 	d.Enabled = enabled == 1

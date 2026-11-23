@@ -82,14 +82,37 @@ const ShortLinkDialog = ({ open, uri, fileName, onClose }: ShortLinkDialogProps)
   // rule the server applies, so the dialog does not send a request that can
   // only come back as an error.
   const slugInvalid = Boolean(slug.trim()) && !slugRegex.test(slug.trim());
+  // Length rules follow the selected domain: a dedicated domain may allow as
+  // little as 1 character, the default domain carries its own config.
+  const slugLimits = useMemo(() => {
+    const policyDefaults = { min: policy?.min_length ?? 4, max: policy?.max_length ?? 32 };
+    if (domainId > 0) {
+      const domain = policy?.domains?.find((d) => d.id === domainId);
+      if (domain) {
+        return {
+          min: domain.min_length && domain.min_length > 0 ? domain.min_length : policyDefaults.min,
+          max: domain.max_length && domain.max_length > 0 ? domain.max_length : policyDefaults.max,
+          random: domain.random_length && domain.random_length > 0 ? domain.random_length : 0,
+        };
+      }
+    }
+    const base = (policy as unknown as { default_domain?: { min_length: number; max_length: number; random_length: number } })
+      ?.default_domain;
+    return {
+      min: base?.min_length && base.min_length > 0 ? base.min_length : policyDefaults.min,
+      max: base?.max_length && base.max_length > 0 ? base.max_length : policyDefaults.max,
+      random: base?.random_length && base.random_length > 0 ? base.random_length : 0,
+    };
+  }, [policy, domainId]);
+
   const slugHint = useMemo(() => {
-    const min = policy?.min_length ?? 4;
-    const max = policy?.max_length ?? 32;
+    const { min, max, random } = slugLimits;
     const symbols = formatSymbols(allowedSymbols);
+    const range = random > 0 ? ` ${t("application:modals.shortLinkRandomHint", { random })}` : "";
     return symbols
-      ? t("application:modals.shortLinkSlugHintDynamic", { min, max, symbols })
-      : t("application:modals.shortLinkSlugHintPlain", { min, max });
-  }, [allowedSymbols, policy, t]);
+      ? t("application:modals.shortLinkSlugHintDynamic", { min, max, symbols }) + range
+      : t("application:modals.shortLinkSlugHintPlain", { min, max }) + range;
+  }, [allowedSymbols, policy, t, slugLimits]);
 
   // Live preview of the address the typed code will live under: it follows the
   // domain selector, so the user always sees the full URL they are about to

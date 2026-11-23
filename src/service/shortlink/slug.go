@@ -47,11 +47,23 @@ func GenerateSlug(length int) (string, error) {
 	return string(out), nil
 }
 
-// ValidateSlug checks the syntax, the reserved words and the keyword lists.
-// Existence is checked separately because it needs the database.
+// ValidateSlug checks the syntax, the reserved words and the keyword lists
+// under the historical module-wide length bounds. Existence is checked
+// separately because it needs the database.
 func ValidateSlug(ctx context.Context, dep dependency.Dep, slug string, settings Settings) error {
-	if len(slug) < minLength || len(slug) > maxSlugLen {
-		return fmt.Errorf("slug must be %d-%d characters long", minLength, maxSlugLen)
+	return validateSlugLimits(ctx, dep, slug, settings, minLength, maxSlugLen)
+}
+
+// ValidateSlugLimits is ValidateSlug with caller-chosen length bounds: a
+// managed (or the default) domain carries its own min/max, and a dedicated
+// domain may allow slugs as short as 1 character.
+func ValidateSlugLimits(ctx context.Context, dep dependency.Dep, slug string, settings Settings, minLen, maxLen int) error {
+	return validateSlugLimits(ctx, dep, slug, settings, minLen, maxLen)
+}
+
+func validateSlugLimits(ctx context.Context, dep dependency.Dep, slug string, settings Settings, minLen, maxLen int) error {
+	if len(slug) < minLen || len(slug) > maxLen {
+		return fmt.Errorf("slug must be %d-%d characters long", minLen, maxLen)
 	}
 	symbols := settings.SymbolSet()
 	for _, r := range slug {
@@ -197,15 +209,19 @@ func ValidateRemark(remark string) error {
 }
 
 // UniqueSlug returns a random slug that is not used yet inside the given
-// domain scope. A non-empty whitelist applies to generated slugs as well, so
-// one of its words is used as prefix.
-func UniqueSlug(ctx context.Context, dep dependency.Dep, settings Settings, domainID int) (string, error) {
+// domain scope, with the requested random length (<= 0 falls back to the
+// global setting). A non-empty whitelist applies to generated slugs as well,
+// so one of its words is used as prefix.
+func UniqueSlug(ctx context.Context, dep dependency.Dep, settings Settings, domainID int, randomLen int) (string, error) {
+	if randomLen <= 0 {
+		randomLen = settings.Length
+	}
 	keywords := LoadKeywords(ctx, dep)
 	// Only ASCII words can be used as a prefix: a Chinese keyword would generate
 	// a slug that ValidateSlug rejects.
 	usableWhitelist := make([]string, 0, len(keywords.White))
 	for _, word := range keywords.White {
-		if len(word) <= maxSlugLen-minLength && isASCIISlugWord(word) {
+		if len(word) <= maxSlugLen-1 && isASCIISlugWord(word) {
 			usableWhitelist = append(usableWhitelist, word)
 		}
 	}
@@ -214,15 +230,15 @@ func UniqueSlug(ctx context.Context, dep dependency.Dep, settings Settings, doma
 	}
 
 	for attempt := 0; attempt < 8; attempt++ {
-		slug, err := GenerateSlug(settings.Length)
+		slug, err := GenerateSlug(randomLen)
 		if err != nil {
 			return "", err
 		}
 		if len(usableWhitelist) > 0 {
 			word := usableWhitelist[attempt%len(usableWhitelist)]
-			suffixLen := settings.Length - len(word)
-			if suffixLen < minLength {
-				suffixLen = minLength
+			suffixLen := randomLen - len(word)
+			if suffixLen < 1 {
+				suffixLen = 1
 			}
 			if len(word)+suffixLen > maxSlugLen {
 				suffixLen = maxSlugLen - len(word)

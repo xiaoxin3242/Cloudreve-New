@@ -127,6 +127,9 @@ const ShortLinkSettingsDialog = ({ open, onClose, onSaved }: ShortLinkSettingsDi
         block_user: settings.block_user,
         hotlink_user: settings.hotlink_user,
         hotlink_admin: settings.hotlink_admin,
+        default_min_length: settings.default_min_length,
+        default_max_length: settings.default_max_length,
+        default_weight: settings.default_weight,
       }),
     )
       .then((res) => {
@@ -235,6 +238,42 @@ const ShortLinkSettingsDialog = ({ open, onClose, onSaved }: ShortLinkSettingsDi
                 onChange={(e) => patchSettings({ length: Number(e.target.value) })}
                 slotProps={{ htmlInput: { min: 4, max: 16 } }}
                 sx={{ width: { sm: 160 } }}
+              />
+            </Stack>
+
+            {/* The default domain carries its own slug rules: custom slugs may
+            be as short as 1 character and the picker weight orders it against
+            the managed domains. */}
+            <Stack direction={{ xs: "column", sm: "row" }} spacing={2}>
+              <TextField
+                size="small"
+                type="number"
+                label={t("shortlink.defaultMinLength")}
+                value={settings.default_min_length}
+                onChange={(e) => patchSettings({ default_min_length: Number(e.target.value) })}
+                helperText={t("shortlink.defaultMinLengthHint")}
+                slotProps={{ htmlInput: { min: 1, max: 32 } }}
+                sx={{ flex: 1 }}
+              />
+              <TextField
+                size="small"
+                type="number"
+                label={t("shortlink.defaultMaxLength")}
+                value={settings.default_max_length}
+                onChange={(e) => patchSettings({ default_max_length: Number(e.target.value) })}
+                helperText={t("shortlink.defaultMaxLengthHint")}
+                slotProps={{ htmlInput: { min: 1, max: 32 } }}
+                sx={{ flex: 1 }}
+              />
+              <TextField
+                size="small"
+                type="number"
+                label={t("shortlink.defaultWeight")}
+                value={settings.default_weight}
+                onChange={(e) => patchSettings({ default_weight: Number(e.target.value) })}
+                helperText={t("shortlink.defaultWeightHint")}
+                slotProps={{ htmlInput: { min: 0 } }}
+                sx={{ flex: 1 }}
               />
             </Stack>
 

@@ -1784,5 +1784,19 @@
     "reportedUserID": "ID do usuário reportado",
     "shareID": "ID compartilhado",
     "reason": "Razão"
+  },
+  "shortlink": {
+    "domainMinLength": "Comprimento mínimo do slug",
+    "domainMinLengthHint": "Comprimento mínimo de um slug personalizado neste domínio, a partir de 1; vazio = padrão (4)",
+    "domainMaxLength": "Comprimento máximo do slug",
+    "domainMaxLengthHint": "Comprimento máximo de um slug personalizado neste domínio, até 32; vazio = padrão (32)",
+    "domainRandomLength": "Comprimento dos slugs gerados",
+    "domainRandomLengthHint": "Comprimento dos slugs gerados automaticamente; vazio segue a configuração global",
+    "defaultMinLength": "Domínio padrão: comprimento mínimo",
+    "defaultMinLengthHint": "Comprimento mínimo de um slug personalizado sob o domínio padrão, a partir de 1",
+    "defaultMaxLength": "Domínio padrão: comprimento máximo",
+    "defaultMaxLengthHint": "Comprimento máximo de um slug personalizado sob o domínio padrão, até 32",
+    "defaultWeight": "Domínio padrão: peso",
+    "defaultWeightHint": "Números maiores colocam o domínio padrão antes no seletor"
   }
 }

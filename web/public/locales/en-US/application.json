@@ -953,7 +953,8 @@
     "shortLinkExpiry": "Expiry",
     "shortLinkExpiryHint": "Leave empty for a permanent link",
     "shortLinkMaxVisits": "Visit limit",
-    "shortLinkMaxVisitsHint": "Leave empty or 0 for unlimited"
+    "shortLinkMaxVisitsHint": "Leave empty or 0 for unlimited",
+    "shortLinkRandomHint": "Leave empty to generate a {{random}}-character code."
   },
   "uploader": {
     "fileCopyName": "Copy of ",

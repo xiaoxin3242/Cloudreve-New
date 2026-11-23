@@ -670,7 +670,8 @@
     "permGroupMutations": "Mutations",
     "permGroupAdvanced": "Advanced",
     "shareManagement": "Compartir",
-    "shareManagementDes": "Crear nuevos enlaces para compartir en tu nombre y establecer diferentes permisos."
+    "shareManagementDes": "Crear nuevos enlaces para compartir en tu nombre y establecer diferentes permisos.",
+    "shortLinkRandomHint": "Deje vacío para generar un código de {{random}} caracteres."
   },
   "uploader": {
     "fileCopyName": "Copia de ",

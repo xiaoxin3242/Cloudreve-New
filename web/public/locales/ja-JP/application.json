@@ -638,7 +638,8 @@
     "notSet": "未設定",
     "deleteViewSetting": "表示設定の削除",
     "shareManagement": "共有",
-    "shareManagementDes": "あなたの名前で新しい共有リンクを作成し、異なる権限を設定します。"
+    "shareManagementDes": "あなたの名前で新しい共有リンクを作成し、異なる権限を設定します。",
+    "shortLinkRandomHint": "空欄の場合、{{random}} 文字のスラッグが自動生成されます。"
   },
   "uploader": {
     "fileCopyName": "コピー_",

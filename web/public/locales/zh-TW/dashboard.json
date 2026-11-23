@@ -1789,5 +1789,19 @@
     "reportedUserID": "舉報對象使用者 ID",
     "shareID": "分享 ID",
     "reason": "原因"
+  },
+  "shortlink": {
+    "domainMinLength": "短碼最小長度",
+    "domainMinLengthHint": "該網域下自訂短碼的最小位數，最小可設為 1；留空使用預設值（4）",
+    "domainMaxLength": "短碼最大長度",
+    "domainMaxLengthHint": "該網域下自訂短碼的最大位數，最大 32；留空使用預設值（32）",
+    "domainRandomLength": "隨機產生長度",
+    "domainRandomLengthHint": "該網域下自動產生短碼的位數；留空跟隨全域設定",
+    "defaultMinLength": "預設網域短碼最小長度",
+    "defaultMinLengthHint": "預設網域下自訂短碼的最小位數，最小可設為 1",
+    "defaultMaxLength": "預設網域短碼最大長度",
+    "defaultMaxLengthHint": "預設網域下自訂短碼的最大位數，最大 32",
+    "defaultWeight": "預設網域權重",
+    "defaultWeightHint": "數字越大，預設網域在網域選擇器中的位置越靠前"
   }
 }

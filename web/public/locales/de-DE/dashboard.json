@@ -1775,5 +1775,19 @@
     "reportedUserID": "Gemeldete Benutzer-ID",
     "shareID": "Freigabe-ID",
     "reason": "Grund"
+  },
+  "shortlink": {
+    "domainMinLength": "Minimale Slug-Länge",
+    "domainMinLengthHint": "Minimale Länge eines benutzerdefinierten Slugs auf dieser Domain, ab 1; leer = Standard (4)",
+    "domainMaxLength": "Maximale Slug-Länge",
+    "domainMaxLengthHint": "Maximale Länge eines benutzerdefinierten Slugs auf dieser Domain, bis 32; leer = Standard (32)",
+    "domainRandomLength": "Länge generierter Slugs",
+    "domainRandomLengthHint": "Länge automatisch generierter Slugs; leer folgt der globalen Einstellung",
+    "defaultMinLength": "Standarddomain: minimale Slug-Länge",
+    "defaultMinLengthHint": "Minimale Länge eines benutzerdefinierten Slugs unter der Standarddomain, ab 1",
+    "defaultMaxLength": "Standarddomain: maximale Slug-Länge",
+    "defaultMaxLengthHint": "Maximale Länge eines benutzerdefinierten Slugs unter der Standarddomain, bis 32",
+    "defaultWeight": "Standarddomain: Gewicht",
+    "defaultWeightHint": "Höhere Zahlen platzieren die Standarddomain weiter oben in der Auswahl"
   }
 }

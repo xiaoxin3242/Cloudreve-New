@@ -1784,5 +1784,19 @@
     "reportedUserID": "ID de l'utilisateur signalé",
     "shareID": "ID partagé",
     "reason": "Raison"
+  },
+  "shortlink": {
+    "domainMinLength": "Longueur minimale du slug",
+    "domainMinLengthHint": "Longueur minimale d'un slug personnalisé sur ce domaine, jusqu'à 1 ; vide = défaut (4)",
+    "domainMaxLength": "Longueur maximale du slug",
+    "domainMaxLengthHint": "Longueur maximale d'un slug personnalisé sur ce domaine, jusqu'à 32 ; vide = défaut (32)",
+    "domainRandomLength": "Longueur des slugs générés",
+    "domainRandomLengthHint": "Longueur des slugs générés automatiquement ; vide suit le réglage global",
+    "defaultMinLength": "Domaine par défaut : longueur minimale",
+    "defaultMinLengthHint": "Longueur minimale d'un slug personnalisé sous le domaine par défaut, jusqu'à 1",
+    "defaultMaxLength": "Domaine par défaut : longueur maximale",
+    "defaultMaxLengthHint": "Longueur maximale d'un slug personnalisé sous le domaine par défaut, jusqu'à 32",
+    "defaultWeight": "Domaine par défaut : poids",
+    "defaultWeightHint": "Un nombre plus élevé place le domaine par défaut plus tôt dans la liste"
   }
 }
