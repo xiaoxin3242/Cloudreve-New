@@ -12,6 +12,7 @@ import {
   FormControl,
   FormControlLabel,
   InputLabel,
+  Link,
   LinearProgress,
   MenuItem,
   Paper,
@@ -33,6 +34,7 @@ import {
 import { QRCodeSVG } from "qrcode.react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { Link as RouterLink } from "react-router-dom";
 import {
   batchShortLinks,
   clearShortLinkVisits,
@@ -496,7 +498,23 @@ const ShortLinkDetailDialog = ({
                 {isAdmin && (
                   <Typography variant="body2">
                     <strong>{t("shortlink.colOwner")}:</strong>{" "}
-                    {link.owner_nick || link.owner_email || `#${link.owner_id}`}
+                    {link.owner_nick || link.owner_email ? (
+                      // Same affordance as the error log detail: tapping the
+                      // owner opens the user list pre-filtered on that account.
+                      <Link
+                        component={RouterLink}
+                        to={
+                          link.owner_nick
+                            ? `/admin/user?nick=${encodeURIComponent(link.owner_nick)}`
+                            : `/admin/user?email=${encodeURIComponent(link.owner_email ?? "")}`
+                        }
+                        underline="hover"
+                      >
+                        {link.owner_nick || link.owner_email}
+                      </Link>
+                    ) : (
+                      `#${link.owner_id}`
+                    )}
                   </Typography>
                 )}
                 <Typography variant="body2">
