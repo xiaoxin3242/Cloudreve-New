@@ -1765,3 +1765,138 @@ func TestMaskIPIPv6(t *testing.T) {
 		}
 	}
 }
+
+func TestHotlinkHostMatches(t *testing.T) {
+	domains := []string{"example.com", ".mysite.cn", "shop.example.org"}
+	if !hotlinkHostMatches(domains, "example.com") {
+		t.Fatal("exact domain must match")
+	}
+	if hotlinkHostMatches(domains, "sub.example.com") {
+		t.Fatal("exact entry must not match subdomains")
+	}
+	if !hotlinkHostMatches(domains, "a.mysite.cn") {
+		t.Fatal("dot entry must match subdomains")
+	}
+	if hotlinkHostMatches(domains, "mysite.cn") {
+		t.Fatal("dot entry must not match the bare domain")
+	}
+	if !hotlinkHostMatches(domains, "shop.example.org") {
+		t.Fatal("second exact entry must match")
+	}
+	if hotlinkHostMatches(domains, "evil.com") {
+		t.Fatal("unlisted host must not match")
+	}
+	if hotlinkHostMatches(domains, "") {
+		t.Fatal("empty host must never match")
+	}
+}
+
+func TestEvaluateBlocksOrder(t *testing.T) {
+	white := &BlockRule{Kind: BlockKindWhite, Conditions: []BlockCondition{{Field: BlockFieldReferer, Match: BlockMatchContain, Value: "mysite.cn"}}}
+	black := &BlockRule{Kind: BlockKindBlack, Conditions: []BlockCondition{{Field: BlockFieldReferer, Match: BlockMatchContain, Value: ".cn"}}}
+	rules := []*BlockRule{black, white}
+
+	// A visitor matching both rules is exempt: white wins over black.
+	if summary, blocked := evaluateBlocks(rules, "1.2.3.4", "ua", "https://www.mysite.cn/page", false); blocked {
+		t.Fatalf("white match must exempt the visitor, got %q", summary)
+	}
+	// A visitor matching only the black rule is blocked with its summary.
+	summary, blocked := evaluateBlocks(rules, "1.2.3.4", "ua", "https://other.cn/", false)
+	if !blocked || summary != "black:"+ruleSummary(black) {
+		t.Fatalf("black match must block, got blocked=%v summary=%q", blocked, summary)
+	}
+	// Default deny blocks everyone without a white match.
+	if _, blocked := evaluateBlocks(rules, "1.2.3.4", "ua", "https://allowed.example.com/", true); !blocked {
+		t.Fatal("default deny must block visitors without a white match")
+	}
+	// Default deny still respects a white match.
+	if _, blocked := evaluateBlocks(rules, "1.2.3.4", "ua", "https://www.mysite.cn/", true); blocked {
+		t.Fatal("white match must exempt under default deny")
+	}
+	// Without any matching rule and without default deny the visitor passes.
+	if _, blocked := evaluateBlocks(rules, "1.2.3.4", "ua", "https://allowed.example.com/", false); blocked {
+		t.Fatal("unmatched visitor must pass in black-list mode")
+	}
+}
+
+func TestSetHotlinkNormalizesDomains(t *testing.T) {
+	ctx := context.Background()
+	dep := newShortLinkTestDep(t)
+	InvalidateSettings()
+	InvalidateDomains()
+	defer InvalidateSettings()
+	defer InvalidateDomains()
+	if err := EnsureSchema(ctx, dep, dep.Logger()); err != nil {
+		t.Fatalf("ensure schema: %v", err)
+	}
+
+	link, err := Create(ctx, dep, CreateInput{DirectLinkID: 1, FileID: 1, FileName: "f", OwnerID: 7, CreatedBy: 7}, Settings{Enabled: true, Length: 8}, "https://pan.example.com")
+	if err != nil {
+		t.Fatalf("create: %v", err)
+	}
+
+	if err := SetHotlink(ctx, dep, link.ID, "white", "https://www.MySite.cn/page\n.MYSITE.CN\n\n", true); err != nil {
+		t.Fatalf("set hotlink: %v", err)
+	}
+	got, err := Get(ctx, dep, link.ID, "")
+	if err != nil || got == nil {
+		t.Fatalf("get: %v", err)
+	}
+	if got.HotlinkMode != "white" {
+		t.Fatalf("mode not stored: %q", got.HotlinkMode)
+	}
+	want := []string{"www.mysite.cn", ".mysite.cn"}
+	if len(got.HotlinkDomains) != len(want) {
+		t.Fatalf("domains mismatch: %v", got.HotlinkDomains)
+	}
+	for i, d := range want {
+		if got.HotlinkDomains[i] != d {
+			t.Fatalf("domain %d mismatch: got %q want %q", i, got.HotlinkDomains[i], d)
+		}
+	}
+	if !got.HotlinkAllowEmpty {
+		t.Fatal("allow empty not stored")
+	}
+
+	// An active mode without domains is rejected instead of blocking everyone.
+	if err := SetHotlink(ctx, dep, link.ID, "white", "  ", true); err == nil {
+		t.Fatal("white mode without domains must be rejected")
+	}
+	// Clearing the mode disables the guard entirely.
+	if err := SetHotlink(ctx, dep, link.ID, "", ".cn", false); err != nil {
+		t.Fatalf("clear hotlink: %v", err)
+	}
+	got, _ = Get(ctx, dep, link.ID, "")
+	if got.HotlinkMode != "" {
+		t.Fatalf("mode not cleared: %q", got.HotlinkMode)
+	}
+}
+
+func TestDenyAllScopeSwitch(t *testing.T) {
+	ctx := context.Background()
+	dep := newShortLinkTestDep(t)
+	InvalidateSettings()
+	defer InvalidateSettings()
+	if err := EnsureSchema(ctx, dep, dep.Logger()); err != nil {
+		t.Fatalf("ensure schema: %v", err)
+	}
+
+	if cachedDenyAll(ctx, dep, 42) {
+		t.Fatal("deny_all must default to false")
+	}
+	if err := SetDenyAll(ctx, dep, 42, true); err != nil {
+		t.Fatalf("set deny all: %v", err)
+	}
+	if !cachedDenyAll(ctx, dep, 42) {
+		t.Fatal("deny_all must be on after the save")
+	}
+	if cachedDenyAll(ctx, dep, 43) {
+		t.Fatal("other scopes must stay untouched")
+	}
+	if err := SetDenyAll(ctx, dep, 42, false); err != nil {
+		t.Fatalf("clear deny all: %v", err)
+	}
+	if cachedDenyAll(ctx, dep, 42) {
+		t.Fatal("deny_all must be off after the save")
+	}
+}

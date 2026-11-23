@@ -516,6 +516,7 @@ func cachedDenyAll(ctx context.Context, dep dependency.Dep, ownerID int) bool {
 
 	drv := dep.DBClient().Driver()
 	denyAll := false
+	haveValue := false
 	if drv != nil && Ready() {
 		var rows entsql.Rows
 		query := rebind(drv.Dialect(), `SELECT deny_all FROM short_link_block_modes WHERE owner_id = ? LIMIT 1`)
@@ -524,12 +525,19 @@ func cachedDenyAll(ctx context.Context, dep dependency.Dep, ownerID int) bool {
 				var v int
 				if rows.Scan(&v) == nil {
 					denyAll = v == 1
+					haveValue = true
 				}
 			}
 			rows.Close()
 		}
-		// A missing row or a failed read defaults to false; a failed read must
-		// not lock every visitor out for a whole TTL.
+		// A missing row means the switch is off; a failed read keeps the
+		// previous cached value instead of silently flipping the scope off.
+		if !haveValue {
+			blockModesMu.RLock()
+			haveValue = blockModesLoaded[ownerID]
+			denyAll = blockModesCache[ownerID]
+			blockModesMu.RUnlock()
+		}
 	}
 	blockModesMu.Lock()
 	blockModesCache[ownerID] = denyAll
