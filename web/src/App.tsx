@@ -314,6 +314,7 @@ export const App = () => {
         message: i18next.t("common:newVersionRefresh"),
         variant: "default",
         persist: true,
+        anchorOrigin: { vertical: "bottom", horizontal: "center" },
         action: ServiceWorkerUpdateAction(reloadToNewVersion),
       });
     };

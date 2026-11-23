@@ -272,7 +272,9 @@ export const ViewTaskAction =
 export const ServiceWorkerUpdateAction = (updateServiceWorker: () => void) => (snackbarId: SnackbarKey | undefined) => {
   const { t } = useTranslation();
 
-  const Close = DefaultCloseAction(snackbarId);
+  const handleLater = useCallback(() => {
+    closeSnackbar(snackbarId);
+  }, [snackbarId]);
 
   const handleUpdate = useCallback(() => {
     // 不在这里关闭提示：刷新可能被上传任务的确认框取消，
@@ -282,10 +284,12 @@ export const ServiceWorkerUpdateAction = (updateServiceWorker: () => void) => (s
 
   return (
     <>
-      <Button onClick={handleUpdate} color="inherit" size="small">
-        {t("common:update")}
+      <Button onClick={handleLater} color="inherit" size="small">
+        {t("common:later")}
       </Button>
-      {Close}
+      <Button onClick={handleUpdate} color="inherit" size="small">
+        {t("common:updateNow")}
+      </Button>
     </>
   );
 };
