@@ -65,10 +65,13 @@ func Create(ctx context.Context, dep dependency.Dep, in CreateInput, settings Se
 	}
 
 	now := time.Now()
+	// The hotlink columns are always written explicitly: hotlink_domains is a
+	// TEXT column without a DEFAULT (MySQL strict mode rejects one), so an
+	// INSERT that skips it would fail.
 	insert := rebind(drv.Dialect(), `INSERT INTO short_links
 (created_at, updated_at, slug, direct_link_id, file_id, file_name, owner_id, created_by, remark,
-force_download, enabled, invalidated, hits, domain_id, expires_at, max_visits)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 0, 0, ?, ?, ?)`)
+force_download, enabled, invalidated, hits, domain_id, expires_at, max_visits, hotlink_mode, hotlink_domains, hotlink_allow_empty)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 0, 0, ?, ?, ?, '', '', 1)`)
 
 	force := 0
 	if in.ForceDownload {

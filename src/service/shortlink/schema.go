@@ -47,7 +47,9 @@ func EnsureSchema(ctx context.Context, dep dependency.Dep, l logging.Logger) err
 				"`expires_at` datetime NULL," +
 				"`max_visits` bigint NOT NULL DEFAULT 0," +
 				"`hotlink_mode` varchar(8) COLLATE utf8mb4_bin NOT NULL DEFAULT ''," +
-				"`hotlink_domains` text NOT NULL DEFAULT ''," +
+				// TEXT columns cannot carry a DEFAULT in MySQL's strict mode:
+				// Create always writes the column explicitly instead.
+				"`hotlink_domains` text NOT NULL," +
 				"`hotlink_allow_empty` tinyint NOT NULL DEFAULT 1," +
 				"PRIMARY KEY (`id`)," +
 				"UNIQUE KEY `short_links_slug` (`slug`)," +
@@ -134,7 +136,7 @@ func EnsureSchema(ctx context.Context, dep dependency.Dep, l logging.Logger) err
 			"ALTER TABLE `short_links` ADD COLUMN `expires_at` datetime NULL",
 			"ALTER TABLE `short_links` ADD COLUMN `max_visits` bigint NOT NULL DEFAULT 0",
 			"ALTER TABLE `short_links` ADD COLUMN `hotlink_mode` varchar(8) NOT NULL DEFAULT ''",
-			"ALTER TABLE `short_links` ADD COLUMN `hotlink_domains` text NOT NULL DEFAULT ''",
+			"ALTER TABLE `short_links` ADD COLUMN `hotlink_domains` text NOT NULL",
 			"ALTER TABLE `short_links` ADD COLUMN `hotlink_allow_empty` tinyint NOT NULL DEFAULT 1",
 			"ALTER TABLE `short_link_blocks` ADD COLUMN `kind` varchar(8) NOT NULL DEFAULT 'black'",
 
