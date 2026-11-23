@@ -1593,6 +1593,13 @@ func AdminShortLinkSaveSettings(c *gin.Context) {
 					"the short link domain is not a valid URL", err)))
 				return
 			}
+			// Only http(s) can serve the redirect: anything else ("ftp://")
+			// would silently flow into every generated link.
+			if parsed.Scheme != "http" && parsed.Scheme != "https" {
+				c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeParamErr,
+					"the short link domain must use http or https", nil)))
+				return
+			}
 			domain = strings.TrimRight(parsed.String(), "/")
 		}
 		updates[shortlink.SettingDomain] = domain

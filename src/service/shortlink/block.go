@@ -251,6 +251,17 @@ func SaveBlock(ctx context.Context, dep dependency.Dep, ownerID int, id int, in 
 	}
 
 	now := time.Now()
+	// Idempotent save: an identical rule (same kind, logic and conditions) is
+	// echoed back instead of duplicated by a double click.
+	existingRules, listErr := ListBlocks(ctx, dep, ownerID)
+	if listErr == nil {
+		serialized := encodeConditions(in.Conditions)
+		for _, r := range existingRules {
+			if r.Kind == kind && r.Logic == logic && encodeConditions(r.Conditions) == serialized {
+				return r, nil
+			}
+		}
+	}
 	if id <= 0 {
 		if count, countErr := countBlocks(ctx, dep, ownerID); countErr != nil {
 			return nil, countErr
