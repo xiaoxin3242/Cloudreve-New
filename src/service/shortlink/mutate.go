@@ -250,6 +250,68 @@ func SetLinkLimits(ctx context.Context, dep dependency.Dep, id int, expiresAt *t
 	return nil
 }
 
+// Hotlink protection modes of a single link.
+const (
+	hotlinkModeOff    = ""
+	hotlinkModeWhite  = "white"
+	hotlinkModeBlack  = "black"
+	maxHotlinkDomains = 50
+)
+
+// SetHotlink stores the per-link referer allow/deny configuration. An empty
+// mode disables the protection; the domain list is normalized to one
+// lower-cased host per line (scheme/path stripped, 50 lines max). The empty
+// list with an active mode is rejected: a white list without entries would
+// block every referrer by accident.
+func SetHotlink(ctx context.Context, dep dependency.Dep, id int, mode, domains string, allowEmpty bool) error {
+	drv := dep.DBClient().Driver()
+	if drv == nil {
+		return fmt.Errorf("database driver is unavailable")
+	}
+	mode = strings.ToLower(strings.TrimSpace(mode))
+	if mode != hotlinkModeWhite && mode != hotlinkModeBlack {
+		mode = hotlinkModeOff
+	}
+	var lines []string
+	for _, line := range strings.Split(domains, "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+		// Tolerate pasted URLs: "https://www.example.com/page" keeps the host.
+		if !strings.HasPrefix(line, ".") {
+			if i := strings.Index(line, "://"); i >= 0 {
+				line = line[i+3:]
+			}
+			if i := strings.IndexAny(line, "/?#"); i >= 0 {
+				line = line[:i]
+			}
+		}
+		line = strings.ToLower(strings.TrimSuffix(line, "."))
+		if len(line) > 255 {
+			line = line[:255]
+		}
+		if line == "" {
+			continue
+		}
+		lines = append(lines, line)
+		if len(lines) >= maxHotlinkDomains {
+			break
+		}
+	}
+	if mode != hotlinkModeOff && len(lines) == 0 {
+		return fmt.Errorf("a hotlink rule needs at least one domain")
+	}
+
+	var res sql.Result
+	query := rebind(drv.Dialect(), `UPDATE short_links SET hotlink_mode = ?, hotlink_domains = ?, hotlink_allow_empty = ?, updated_at = ? WHERE id = ?`)
+	if err := drv.Exec(ctx, query, []any{mode, strings.Join(lines, "\n"), allowEmpty, time.Now(), id}, &res); err != nil {
+		return fmt.Errorf("failed to update the hotlink settings: %w", err)
+	}
+	InvalidateSlugCache()
+	return nil
+}
+
 // SetEnabled enables or disables a batch of links.
 func SetEnabled(ctx context.Context, dep dependency.Dep, ids []int, enabled bool) (int64, error) {
 	drv := dep.DBClient().Driver()

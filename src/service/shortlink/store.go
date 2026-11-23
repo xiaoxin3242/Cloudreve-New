@@ -52,6 +52,10 @@ type Link struct {
 	// after that many hits (0 = unlimited). Both are owner/admin adjustable.
 	ExpiresAt *time.Time `json:"expires_at,omitempty"`
 	MaxVisits int64      `json:"max_visits"`
+	// Per-link hotlink guard: "" = off, "white"/"black" with the domain list.
+	HotlinkMode       string   `json:"hotlink_mode"`
+	HotlinkDomains    []string `json:"hotlink_domains"`
+	HotlinkAllowEmpty bool     `json:"hotlink_allow_empty"`
 }
 
 // Filter narrows the short link list.
@@ -118,7 +122,7 @@ const linkColumns = `s.id, s.slug, s.direct_link_id, s.file_id, s.file_name, s.o
 s.force_download, s.enabled, s.invalidated, s.hits, s.last_access_at, s.last_ip,
 s.last_user_agent, s.last_referer, s.created_at, s.updated_at,
 COALESCE(d.name, ''), COALESCE(u.nick, ''), COALESCE(u.email, ''), s.remark, s.domain_id,
-s.expires_at, s.max_visits`
+s.expires_at, s.max_visits, s.hotlink_mode, s.hotlink_domains, s.hotlink_allow_empty`
 
 const linkFrom = ` FROM short_links s
 LEFT JOIN direct_links d ON d.id = s.direct_link_id
@@ -330,12 +334,14 @@ func scanLink(rows entsql.Rows, settings Settings, siteBase string, dep dependen
 	var forceDownload, enabled, invalidated int
 	var lastAccess, expiresAt sql.NullTime
 	var maxVisits int64
+	var hotlinkDomains string
+	var hotlinkAllowEmpty int
 
 	if err := rows.Scan(&link.ID, &link.Slug, &link.DirectLinkID, &link.FileID, &link.FileName,
 		&link.OwnerID, &link.CreatedBy, &forceDownload, &enabled, &invalidated, &link.Hits,
 		&lastAccess, &link.LastIP, &link.LastUserAgent, &link.LastReferer, &link.CreatedAt, &link.UpdatedAt,
 		&link.FileNameLive, &link.OwnerNick, &link.OwnerEmail, &link.Remark, &link.DomainID,
-		&expiresAt, &maxVisits); err != nil {
+		&expiresAt, &maxVisits, &link.HotlinkMode, &hotlinkDomains, &hotlinkAllowEmpty); err != nil {
 		return nil, fmt.Errorf("failed to scan short link row: %w", err)
 	}
 
@@ -351,6 +357,12 @@ func scanLink(rows entsql.Rows, settings Settings, siteBase string, dep dependen
 		link.ExpiresAt = &t
 	}
 	link.MaxVisits = maxVisits
+	if link.HotlinkMode != "" && hotlinkDomains != "" {
+		link.HotlinkDomains = strings.Split(hotlinkDomains, "\n")
+	} else {
+		link.HotlinkDomains = []string{}
+	}
+	link.HotlinkAllowEmpty = hotlinkAllowEmpty == 1
 
 	// The public URL is resolved by resolveLinkURLs AFTER the result set has
 	// been released: it may need the domains table, and a nested query on the

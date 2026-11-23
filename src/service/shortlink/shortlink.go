@@ -42,6 +42,10 @@ const (
 	SettingBlockAdmin = "shortlink_block_admin"
 	// SettingBlockUser enables per-user block rules over the user's own links.
 	SettingBlockUser = "shortlink_block_user"
+	// SettingHotlinkUser lets users configure hotlink protection on their own
+	// links. SettingHotlinkAdmin lets the admin manage it on any link.
+	SettingHotlinkUser  = "shortlink_hotlink_user"
+	SettingHotlinkAdmin = "shortlink_hotlink_admin"
 )
 
 // defaultDomainHint is returned when the admin has never saved a hint or saved
@@ -113,6 +117,10 @@ type Settings struct {
 	// BlockAdmin / BlockUser switch the two block rule scopes on or off.
 	BlockAdmin bool
 	BlockUser  bool
+	// HotlinkUser lets users configure referer allow/deny lists on their own
+	// links; HotlinkAdmin lets the admin manage it on any link.
+	HotlinkUser  bool
+	HotlinkAdmin bool
 }
 
 // SymbolSet returns the configured punctuation as one string, for messages.
@@ -241,10 +249,12 @@ func readSettings(ctx context.Context, dep dependency.Dep) Settings {
 		DomainHint: get(SettingDomainHint, defaultDomainHint),
 		// Privacy and feature switches; the defaults keep the historical
 		// behaviour (masked IPs, no search, admin blocks on, user blocks off).
-		MaskIP:      get(SettingMaskIP, "1") == "1",
-		VisitSearch: get(SettingVisitSearch, "0") == "1",
-		BlockAdmin:  get(SettingBlockAdmin, "1") == "1",
-		BlockUser:   get(SettingBlockUser, "0") == "1",
+		MaskIP:       get(SettingMaskIP, "1") == "1",
+		VisitSearch:  get(SettingVisitSearch, "0") == "1",
+		BlockAdmin:   get(SettingBlockAdmin, "1") == "1",
+		BlockUser:    get(SettingBlockUser, "0") == "1",
+		HotlinkUser:  get(SettingHotlinkUser, "0") == "1",
+		HotlinkAdmin: get(SettingHotlinkAdmin, "1") == "1",
 	}
 	s.Length = atoi(SettingLength, defaultLength, minLength, maxLength)
 	s.RetentionDays = atoi(SettingVisitRetentionDays, defaultRetentionDays, 31, 365)

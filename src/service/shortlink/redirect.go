@@ -33,6 +33,11 @@ type redirectRecord struct {
 	// OwnerID drives which user block rules apply to this link; the admin
 	// rules (owner 0) apply to every link.
 	OwnerID int
+	// Hotlink guard: "" = off, "white"/"black" with the domain list and the
+	// empty-referer switch.
+	HotlinkMode       string
+	HotlinkDomains    []string
+	HotlinkAllowEmpty bool
 	// Hits is the counter snapshot the lookup was built from: the real counter
 	// is folded in by the background writer every ten seconds, so a visit limit
 	// can be exceeded by the traffic of one flush interval. ExpiresAt nil means
@@ -153,6 +158,35 @@ func TryServe(c *gin.Context, dep dependency.Dep) bool {
 				CreatedAt:   time.Now(),
 			})
 			blockedPage(c, dep)
+			return true
+		}
+	}
+	// Hotlink protection: per-link referer allow/deny list. The check rides the
+	// cached redirect record; a hit lands in the blocked-access log with a
+	// hotlink marker instead of a rule id.
+	if rec.HotlinkMode != "" {
+		ref := refererHost(c)
+		blocked := false
+		if ref == "" {
+			blocked = !rec.HotlinkAllowEmpty
+		} else {
+			matched := hotlinkHostMatches(rec.HotlinkDomains, ref)
+			blocked = (rec.HotlinkMode == "white" && !matched) || (rec.HotlinkMode == "black" && matched)
+		}
+		if blocked {
+			dep.Logger().Debug("Short link %q blocked by hotlink protection (mode %s)", slug, rec.HotlinkMode)
+			recordBlockHit(dep, &BlockHit{
+				OwnerID:     rec.OwnerID,
+				RuleID:      0,
+				RuleSummary: "hotlink:" + rec.HotlinkMode,
+				Slug:        slug,
+				ShortLinkID: rec.ID,
+				IP:          clientIP(c),
+				UserAgent:   truncate(c.Request.UserAgent(), 512),
+				Referer:     ref,
+				CreatedAt:   time.Now(),
+			})
+			hotlinkPage(c, dep)
 			return true
 		}
 	}
@@ -340,7 +374,7 @@ func lookupRecord(ctx context.Context, dep dependency.Dep, domainID int, slug st
 	// strings by bytes, so a link created as "ABC" would otherwise be unreachable
 	// as "abc" while SlugTaken already refused the second spelling. The scope is
 	// the domain the request arrived on; the default domain is scope 0.
-	query := rebind(drv.Dialect(), `SELECT id, direct_link_id, enabled, invalidated, force_download, file_name, owner_id, hits, expires_at, max_visits
+	query := rebind(drv.Dialect(), `SELECT id, direct_link_id, enabled, invalidated, force_download, file_name, owner_id, hits, expires_at, max_visits, hotlink_mode, hotlink_domains, hotlink_allow_empty
 FROM short_links WHERE LOWER(slug) = LOWER(?) AND domain_id = ? LIMIT 1`)
 	var rows entsql.Rows
 	if err := drv.Query(ctx, query, []any{slug, domainID}, &rows); err != nil {
@@ -360,9 +394,18 @@ FROM short_links WHERE LOWER(slug) = LOWER(?) AND domain_id = ? LIMIT 1`)
 	var rec redirectRecord
 	var enabled, invalidated, forceDownload int
 	var expiresAt sql.NullTime
+	var hotlinkDomains string
+	var hotlinkAllowEmpty int
 	if err := rows.Scan(&rec.ID, &rec.DirectLinkID, &enabled, &invalidated, &forceDownload, &rec.FileName,
-		&rec.OwnerID, &rec.Hits, &expiresAt, &rec.MaxVisits); err != nil {
+		&rec.OwnerID, &rec.Hits, &expiresAt, &rec.MaxVisits, &rec.HotlinkMode, &hotlinkDomains, &hotlinkAllowEmpty); err != nil {
 		return nil, fmt.Errorf("failed to scan short link: %w", err)
+	}
+	rec.Enabled = enabled == 1
+	rec.Invalidated = invalidated == 1
+	rec.ForceDownload = forceDownload == 1
+	rec.HotlinkAllowEmpty = hotlinkAllowEmpty == 1
+	if rec.HotlinkMode != "" && hotlinkDomains != "" {
+		rec.HotlinkDomains = strings.Split(hotlinkDomains, "\n")
 	}
 	rec.Enabled = enabled == 1
 	rec.Invalidated = invalidated == 1
@@ -448,6 +491,14 @@ func blockedPage(c *gin.Context, dep dependency.Dep) {
 	writeHintPage(c, 403, dep,
 		"访问被拒绝 / Access denied",
 		"您的访问被该短链接的访问规则拦截。 / Your access was blocked by the rules of this short link.")
+}
+
+// hotlinkPage tells the visitor that the referring page is not on the allowed
+// list of this link.
+func hotlinkPage(c *gin.Context, dep dependency.Dep) {
+	writeHintPage(c, 403, dep,
+		"来源受限 / Hot link protected",
+		"该短链接仅允许在指定来源的页面中访问。 / This short link can only be accessed from the allowed referring pages.")
 }
 
 func writeHintPage(c *gin.Context, status int, dep dependency.Dep, title, message string) {
@@ -674,6 +725,30 @@ func maskIP(ip string) string {
 // masks on output while the stored value stays complete.
 func MaskIPString(ip string) string {
 	return maskIP(ip)
+}
+
+// hotlinkHostMatches checks the referer host against the configured list:
+// exact entries match themselves, entries starting with a dot match any
+// subdomain of that domain (".example.com" matches "a.example.com" but not the
+// bare "example.com", which needs its own line).
+func hotlinkHostMatches(domains []string, host string) bool {
+	host = strings.ToLower(host)
+	for _, d := range domains {
+		d = strings.ToLower(strings.TrimSpace(d))
+		if d == "" {
+			continue
+		}
+		if strings.HasPrefix(d, ".") {
+			if strings.HasSuffix(host, d) {
+				return true
+			}
+			continue
+		}
+		if host == d {
+			return true
+		}
+	}
+	return false
 }
 
 func refererHost(c *gin.Context) string {

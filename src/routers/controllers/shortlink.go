@@ -135,9 +135,11 @@ func UserShortLinkPolicy(c *gin.Context) {
 		VisitSearch   bool            `json:"visit_search"`
 		BlockAdmin    bool            `json:"block_admin"`
 		BlockUser     bool            `json:"block_user"`
+		HotlinkUser   bool            `json:"hotlink_user"`
+		HotlinkAdmin  bool            `json:"hotlink_admin"`
 	}{s.Enabled && shortlink.Ready(), s.AllowCustom, s.SymbolSet(), shortlink.SlugMinLen, shortlink.SlugMaxLen, shortlink.RemarkMaxLen, s.ForceDownload, payload, s.DomainHint,
 		s.Prefix, shortlink.DomainBase(c, dep, s, dep.SettingProvider().SiteURL(c).String(), 0),
-		s.MaskIP, s.VisitSearch, s.BlockAdmin, s.BlockUser}})
+		s.MaskIP, s.VisitSearch, s.BlockAdmin, s.BlockUser, s.HotlinkUser, s.HotlinkAdmin}})
 }
 
 // UserCreateShortLink creates a short link for one of the current user's files.
@@ -406,6 +408,11 @@ func UserUpdateShortLink(c *gin.Context) {
 		// unchanged, 0/negative = unlimited.
 		ExpiresAt *string `json:"expires_at"`
 		MaxVisits *int64  `json:"max_visits"`
+		// Hotlink guard: nil = leave unchanged, "" = off; domains are one host
+		// per line.
+		HotlinkMode       *string `json:"hotlink_mode"`
+		HotlinkDomains    *string `json:"hotlink_domains"`
+		HotlinkAllowEmpty *bool   `json:"hotlink_allow_empty"`
 	}
 	if err := c.ShouldBindJSON(&s); err != nil {
 		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeParamErr, "invalid request", err)))
@@ -413,6 +420,10 @@ func UserUpdateShortLink(c *gin.Context) {
 	}
 
 	settings := shortlink.LoadSettings(c, dep)
+	if s.HotlinkMode != nil && !settings.HotlinkUser && !isAdmin(user) {
+		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeGroupNotAllowed, "the hotlink feature is disabled", nil)))
+		return
+	}
 
 	// Resolve and validate everything before the first write. These writes are
 	// separate statements, so the most likely failure (an unreachable target
@@ -534,6 +545,20 @@ func UserUpdateShortLink(c *gin.Context) {
 		}
 		if err := shortlink.SetLinkLimits(c, dep, id, expiresAt, maxVisits); err != nil {
 			c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeDBError, err.Error(), err)))
+			return
+		}
+	}
+	if s.HotlinkMode != nil {
+		domains := ""
+		if s.HotlinkDomains != nil {
+			domains = *s.HotlinkDomains
+		}
+		allowEmpty := link.HotlinkAllowEmpty
+		if s.HotlinkAllowEmpty != nil {
+			allowEmpty = *s.HotlinkAllowEmpty
+		}
+		if err := shortlink.SetHotlink(c, dep, id, *s.HotlinkMode, domains, allowEmpty); err != nil {
+			c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeParamErr, err.Error(), err)))
 			return
 		}
 	}
@@ -952,6 +977,11 @@ func AdminShortLinkUpdate(c *gin.Context) {
 		// Same semantics as the user update: nil leaves the value untouched.
 		ExpiresAt *string `json:"expires_at"`
 		MaxVisits *int64  `json:"max_visits"`
+		// Hotlink guard, same semantics; the admin can manage it on any link
+		// when the switch allows, otherwise only on their own links.
+		HotlinkMode       *string `json:"hotlink_mode"`
+		HotlinkDomains    *string `json:"hotlink_domains"`
+		HotlinkAllowEmpty *bool   `json:"hotlink_allow_empty"`
 	}
 	if err := c.ShouldBindJSON(&s); err != nil {
 		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeParamErr, "invalid request", err)))
@@ -1043,6 +1073,25 @@ func AdminShortLinkUpdate(c *gin.Context) {
 		}
 		if err := shortlink.SetLinkLimits(c, dep, id, expiresAt, maxVisits); err != nil {
 			c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeDBError, err.Error(), err)))
+			return
+		}
+	}
+	if s.HotlinkMode != nil {
+		// hotlink_admin governs links the admin did not create themselves.
+		if !settings.HotlinkAdmin && current.CreatedBy != adminCallerID(c) {
+			c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeGroupNotAllowed, "the hotlink feature is disabled", nil)))
+			return
+		}
+		domains := ""
+		if s.HotlinkDomains != nil {
+			domains = *s.HotlinkDomains
+		}
+		allowEmpty := current.HotlinkAllowEmpty
+		if s.HotlinkAllowEmpty != nil {
+			allowEmpty = *s.HotlinkAllowEmpty
+		}
+		if err := shortlink.SetHotlink(c, dep, id, *s.HotlinkMode, domains, allowEmpty); err != nil {
+			c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeParamErr, err.Error(), err)))
 			return
 		}
 	}
@@ -1403,6 +1452,14 @@ func isAdmin(user *ent.User) bool {
 		user.Edges.Group.Permissions.Enabled(int(types.GroupPermissionIsAdmin))
 }
 
+// adminCallerID returns the admin's own id, 0 when unavailable.
+func adminCallerID(c *gin.Context) int {
+	if u := inventory.UserFromContext(c); u != nil {
+		return u.ID
+	}
+	return 0
+}
+
 // canAccessFile reports whether the user may manage the given file.
 func canAccessFile(user *ent.User, ownerID int) bool {
 	return user != nil && (user.ID == ownerID || isAdmin(user))
@@ -1436,6 +1493,8 @@ type shortLinkSettingsView struct {
 	VisitSearch   bool   `json:"visit_search"`
 	BlockAdmin    bool   `json:"block_admin"`
 	BlockUser     bool   `json:"block_user"`
+	HotlinkUser   bool   `json:"hotlink_user"`
+	HotlinkAdmin  bool   `json:"hotlink_admin"`
 	Ready         bool   `json:"ready"`
 }
 
@@ -1466,6 +1525,8 @@ func AdminShortLinkSettings(c *gin.Context) {
 		VisitSearch:   s.VisitSearch,
 		BlockAdmin:    s.BlockAdmin,
 		BlockUser:     s.BlockUser,
+		HotlinkUser:   s.HotlinkUser,
+		HotlinkAdmin:  s.HotlinkAdmin,
 		Ready:         shortlink.Ready(),
 	}})
 }
@@ -1492,6 +1553,8 @@ func AdminShortLinkSaveSettings(c *gin.Context) {
 		VisitSearch   *bool   `json:"visit_search"`
 		BlockAdmin    *bool   `json:"block_admin"`
 		BlockUser     *bool   `json:"block_user"`
+		HotlinkUser   *bool   `json:"hotlink_user"`
+		HotlinkAdmin  *bool   `json:"hotlink_admin"`
 	}
 	if err := c.ShouldBindJSON(&s); err != nil {
 		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeParamErr, "invalid request", err)))
@@ -1571,6 +1634,12 @@ func AdminShortLinkSaveSettings(c *gin.Context) {
 	}
 	if s.BlockUser != nil {
 		updates[shortlink.SettingBlockUser] = boolString(*s.BlockUser)
+	}
+	if s.HotlinkUser != nil {
+		updates[shortlink.SettingHotlinkUser] = boolString(*s.HotlinkUser)
+	}
+	if s.HotlinkAdmin != nil {
+		updates[shortlink.SettingHotlinkAdmin] = boolString(*s.HotlinkAdmin)
 	}
 
 	if len(updates) == 0 {

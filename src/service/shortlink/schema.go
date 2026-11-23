@@ -46,6 +46,9 @@ func EnsureSchema(ctx context.Context, dep dependency.Dep, l logging.Logger) err
 				"`domain_id` bigint NOT NULL DEFAULT 0," +
 				"`expires_at` datetime NULL," +
 				"`max_visits` bigint NOT NULL DEFAULT 0," +
+				"`hotlink_mode` varchar(8) COLLATE utf8mb4_bin NOT NULL DEFAULT ''," +
+				"`hotlink_domains` text NOT NULL DEFAULT ''," +
+				"`hotlink_allow_empty` tinyint NOT NULL DEFAULT 1," +
 				"PRIMARY KEY (`id`)," +
 				"UNIQUE KEY `short_links_slug` (`slug`)," +
 				"KEY `short_links_direct_link` (`direct_link_id`)," +
@@ -124,6 +127,9 @@ func EnsureSchema(ctx context.Context, dep dependency.Dep, l logging.Logger) err
 			"ALTER TABLE `short_link_domains` ADD COLUMN `allowed_users` varchar(512) NOT NULL DEFAULT ''",
 			"ALTER TABLE `short_links` ADD COLUMN `expires_at` datetime NULL",
 			"ALTER TABLE `short_links` ADD COLUMN `max_visits` bigint NOT NULL DEFAULT 0",
+			"ALTER TABLE `short_links` ADD COLUMN `hotlink_mode` varchar(8) NOT NULL DEFAULT ''",
+			"ALTER TABLE `short_links` ADD COLUMN `hotlink_domains` text NOT NULL DEFAULT ''",
+			"ALTER TABLE `short_links` ADD COLUMN `hotlink_allow_empty` tinyint NOT NULL DEFAULT 1",
 
 			// MySQL has no CREATE INDEX IF NOT EXISTS: an installation created
 			// before an index was added keeps skipping the CREATE TABLE above, so
@@ -167,7 +173,10 @@ func EnsureSchema(ctx context.Context, dep dependency.Dep, l logging.Logger) err
   "last_referer" varchar(512) NOT NULL DEFAULT '',
   "domain_id" bigint NOT NULL DEFAULT 0,
   "expires_at" timestamp NULL,
-  "max_visits" bigint NOT NULL DEFAULT 0
+  "max_visits" bigint NOT NULL DEFAULT 0,
+  "hotlink_mode" varchar(8) NOT NULL DEFAULT '',
+  "hotlink_domains" text NOT NULL DEFAULT '',
+  "hotlink_allow_empty" smallint NOT NULL DEFAULT 1
 )`,
 			// Column patches before the index patches, same reason as MySQL
 			// above (Postgres tolerates any order thanks to IF NOT EXISTS).
@@ -176,6 +185,9 @@ func EnsureSchema(ctx context.Context, dep dependency.Dep, l logging.Logger) err
 			`ALTER TABLE "short_link_domains" ADD COLUMN IF NOT EXISTS "allowed_users" varchar(512) NOT NULL DEFAULT ''`,
 			`ALTER TABLE "short_links" ADD COLUMN IF NOT EXISTS "expires_at" timestamp NULL`,
 			`ALTER TABLE "short_links" ADD COLUMN IF NOT EXISTS "max_visits" bigint NOT NULL DEFAULT 0`,
+			`ALTER TABLE "short_links" ADD COLUMN IF NOT EXISTS "hotlink_mode" varchar(8) NOT NULL DEFAULT ''`,
+			`ALTER TABLE "short_links" ADD COLUMN IF NOT EXISTS "hotlink_domains" text NOT NULL DEFAULT ''`,
+			`ALTER TABLE "short_links" ADD COLUMN IF NOT EXISTS "hotlink_allow_empty" smallint NOT NULL DEFAULT 1`,
 			// Slug uniqueness is per domain: the old unique slug index is dropped
 			// first (existing installations still carry it), a plain index serves
 			// the lookup and the case-insensitive composite unique keeps one slug
@@ -271,7 +283,10 @@ func EnsureSchema(ctx context.Context, dep dependency.Dep, l logging.Logger) err
   "last_referer" varchar(512) NOT NULL DEFAULT '',
   "domain_id" bigint NOT NULL DEFAULT 0,
   "expires_at" datetime NULL,
-  "max_visits" bigint NOT NULL DEFAULT 0
+  "max_visits" bigint NOT NULL DEFAULT 0,
+  "hotlink_mode" varchar(8) NOT NULL DEFAULT '',
+  "hotlink_domains" text NOT NULL DEFAULT '',
+  "hotlink_allow_empty" smallint NOT NULL DEFAULT 1
 )`,
 			// Column patches before the index patches, same reason as MySQL:
 			// lower(slug), domain_id) needs the domain_id column to exist.
@@ -280,6 +295,9 @@ func EnsureSchema(ctx context.Context, dep dependency.Dep, l logging.Logger) err
 			`ALTER TABLE short_link_domains ADD COLUMN allowed_users varchar(512) NOT NULL DEFAULT ''`,
 			`ALTER TABLE short_links ADD COLUMN expires_at datetime NULL`,
 			`ALTER TABLE short_links ADD COLUMN max_visits bigint NOT NULL DEFAULT 0`,
+			`ALTER TABLE short_links ADD COLUMN hotlink_mode varchar(8) NOT NULL DEFAULT ''`,
+			`ALTER TABLE short_links ADD COLUMN hotlink_domains text NOT NULL DEFAULT ''`,
+			`ALTER TABLE short_links ADD COLUMN hotlink_allow_empty smallint NOT NULL DEFAULT 1`,
 			// Slug uniqueness is per domain, same as PostgreSQL above: drop the
 			// old unique slug index, add a plain lookup index and the composite
 			// case-insensitive unique.
