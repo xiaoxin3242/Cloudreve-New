@@ -339,8 +339,10 @@ const ShortLinkList = () => {
           {blockEnabled && <Tab label={t("shortlink.pageTabBlocks")} />}
         </Tabs>
         {pageTab === 1 && blockEnabled && <ShortLinkBlockManager admin />}
-        {pageTab === 0 && (
-        <Box>
+        {/* The dialogs at the end of this container must stay mounted on the
+        block tab as well (they render through a portal, the box itself is
+        just hidden): unmounting them broke the header "settings" button. */}
+        <Box sx={{ display: pageTab === 0 ? "block" : "none" }}>
         {error && (
           <Alert severity="error" sx={{ mb: 2 }} onClose={() => setError("")}>
             {error}
@@ -949,7 +951,6 @@ const ShortLinkList = () => {
           </DialogActions>
         </Dialog>
         </Box>
-        )}
       </Container>
     </PageContainer>
   );
