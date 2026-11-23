@@ -11,6 +11,7 @@ import {
   InputAdornment,
   InputLabel,
   MenuItem,
+  Paper,
   Select,
   Stack,
   TextField,
@@ -30,6 +31,8 @@ import {
 import { useAppDispatch } from "../../../../redux/hooks.ts";
 import { copyToClipboard } from "../../../../util/index.ts";
 import { buildSlugRegex, clampRemark, formatSymbols } from "../../../../util/shortlink.ts";
+import { FileType } from "../../../../api/explorer.ts";
+import FileIcon from "../../Explorer/FileIcon.tsx";
 import { StyledCheckbox } from "../../../Common/StyledComponents.tsx";
 import DraggableDialog from "../../../Dialogs/DraggableDialog.tsx";
 
@@ -213,9 +216,25 @@ const ShortLinkDialog = ({ open, uri, fileName, onClose }: ShortLinkDialogProps)
         <DialogContent>
           <Stack spacing={2}>
             {fileName && (
-              <Typography variant="body2" color="text.secondary" noWrap>
-                {fileName}
-              </Typography>
+              // Same bound-file card as the admin detail dialog, minus the
+              // edit affordance: the picker dialog is opened separately.
+              <Paper variant="outlined" sx={{ borderRadius: 1 }}>
+                <Stack direction="row" alignItems="center" spacing={1.5} sx={{ width: "100%", p: 1.5 }}>
+                  <FileIcon
+                    file={{ type: FileType.file, name: fileName }}
+                    iconProps={{ fontSize: "medium" }}
+                    sx={{ flexShrink: 0 }}
+                  />
+                  <Box sx={{ minWidth: 0 }}>
+                    <Typography variant="body2" noWrap>
+                      {fileName}
+                    </Typography>
+                    <Typography variant="caption" color="text.secondary" noWrap sx={{ display: "block" }}>
+                      {t("application:shortlink.boundFile")}
+                    </Typography>
+                  </Box>
+                </Stack>
+              </Paper>
             )}
             <Typography variant="body2" color="text.secondary">
               {t("application:modals.shortLinkHint")}
