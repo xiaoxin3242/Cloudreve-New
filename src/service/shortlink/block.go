@@ -274,6 +274,12 @@ func SaveBlock(ctx context.Context, dep dependency.Dep, ownerID int, id int, in 
 		if err := drv.Exec(ctx, insert, []any{ownerID, kind, name, logic, encodeConditions(in.Conditions), now, now}, &res); err != nil {
 			return nil, fmt.Errorf("failed to save block rule: %w", err)
 		}
+		// A new rule has no id yet: read back the auto-increment id so the
+		// final BlockByID loads the freshly inserted row instead of returning
+		// nil (id <= 0 short-circuits there).
+		if lastID, lastErr := res.LastInsertId(); lastErr == nil && lastID > 0 {
+			id = int(lastID)
+		}
 	} else {
 		var res sql.Result
 		update := rebind(drv.Dialect(), `UPDATE short_link_blocks

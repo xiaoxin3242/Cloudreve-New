@@ -1899,6 +1899,12 @@ func UserShortLinkBlockSave(c *gin.Context) {
 		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeParamErr, err.Error(), err)))
 		return
 	}
+	if rule == nil {
+		// Defensive: a nil rule must never reach blockRuleView, which would
+		// dereference it and panic the whole request.
+		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeParamErr, "block rule not found", nil)))
+		return
+	}
 	c.JSON(200, serializer.Response{Data: blockRuleView(rule)})
 }
 
@@ -2018,6 +2024,11 @@ func AdminShortLinkBlockSave(c *gin.Context) {
 	rule, err := shortlink.SaveBlock(c, dep, 0, id, in)
 	if err != nil {
 		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeParamErr, err.Error(), err)))
+		return
+	}
+	if rule == nil {
+		// Same nil guard as the user-side save: never dereference a nil rule.
+		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeParamErr, "block rule not found", nil)))
 		return
 	}
 	c.JSON(200, serializer.Response{Data: blockRuleView(rule)})
