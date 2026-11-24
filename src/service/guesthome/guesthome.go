@@ -148,7 +148,11 @@ func TryServe(c *gin.Context, dep dependency.Dep) bool {
 	}
 
 	settings := LoadSettings(c.Request.Context(), dep)
-	if !settings.Enabled {
+	// The admin preview renders the page even while the switch is off: the
+	// natural workflow is to draft the page, preview it, and only then
+	// enable it for visitors.
+	preview := c.Query(PreviewQuery) == "guest_home"
+	if !settings.Enabled && !preview {
 		return false
 	}
 
@@ -157,10 +161,6 @@ func TryServe(c *gin.Context, dep dependency.Dep) bool {
 	if _, ok := shortlink.FallbackForHost(c.Request.Context(), dep, c.Request.Host); ok {
 		return false
 	}
-
-	// The admin preview bypasses the session check so the operator can see
-	// the page without logging out.
-	preview := c.Query(PreviewQuery) == "guest_home"
 
 	// A browser holding a session cookie is (very likely) logged in: serve
 	// the SPA instead. Expired cookies fall through to the SPA's own login

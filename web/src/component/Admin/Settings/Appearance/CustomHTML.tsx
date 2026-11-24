@@ -17,6 +17,7 @@ import {
   Table,
   TableBody,
   TableCell,
+  TableContainer,
   TableRow,
   Typography,
   useTheme,
@@ -270,20 +271,22 @@ const CustomHTML = ({}: CustomHTMLProps) => {
                     <Typography variant="body2">{t("settings.guestHomeVarsTitle")}</Typography>
                   </AccordionSummary>
                   <AccordionDetails>
-                    <Table size="small">
-                      <TableBody>
-                        {GUEST_HOME_VARIABLES.map((v) => (
-                          <TableRow key={v.name}>
-                            <TableCell sx={{ fontFamily: "monospace", fontSize: "12px", whiteSpace: "nowrap" }}>
-                              {v.name}
-                            </TableCell>
-                            <TableCell sx={{ fontSize: "12px" }}>
-                              {t(`settings.guestHomeVar_${v.name.slice(1, -1)}`, { defaultValue: v.en })}
-                            </TableCell>
-                          </TableRow>
-                        ))}
-                      </TableBody>
-                    </Table>
+                    <TableContainer sx={{ overflowX: "auto" }}>
+                      <Table size="small">
+                        <TableBody>
+                          {GUEST_HOME_VARIABLES.map((v) => (
+                            <TableRow key={v.name}>
+                              <TableCell sx={{ fontFamily: "monospace", fontSize: "12px", whiteSpace: "nowrap" }}>
+                                {v.name}
+                              </TableCell>
+                              <TableCell sx={{ fontSize: "12px", wordBreak: "break-word" }}>
+                                {t(`settings.guestHomeVar_${v.name.slice(1, -1)}`, { defaultValue: v.en })}
+                              </TableCell>
+                            </TableRow>
+                          ))}
+                        </TableBody>
+                      </Table>
+                    </TableContainer>
                     <Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: 1, whiteSpace: "pre-line" }}>
                       {t("settings.guestHomeVarsHint")}
                     </Typography>
