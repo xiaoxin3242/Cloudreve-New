@@ -1,4 +1,4 @@
-package explorer
+﻿package explorer
 
 import (
 	"context"
@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"strings"
 
+	htmlpkg "golang.org/x/net/html"
 	"github.com/russross/blackfriday/v2"
 
 	"github.com/cloudreve/Cloudreve/v4/application/dependency"
@@ -91,7 +92,7 @@ h1{font-size:20px;font-weight:600;margin:0 0 4px;word-break:break-all}
 <body>
 <div class="wrap">
    <h1>{{.Folder}}</h1>
-  <div class="meta">{{.SiteName}} &middot; {{len .Entries}} 个文件 / items</div>
+  <div class="meta">{{.SiteName}} &middot; {{len .Entries}} 涓枃浠?/ items</div>
   {{if .Readme}}<div class="readme">{{.Readme}}</div>{{end}}
   <div class="list">
     {{if .HasUp}}<a class="row" href="{{.Parent}}"><span class="icon folder">..</span><span class="name">..</span></a>{{end}}
@@ -103,7 +104,7 @@ h1{font-size:20px;font-weight:600;margin:0 0 4px;word-break:break-all}
       <span class="updated">{{.Updated}}</span>
     </a>
     {{else}}
-    <div class="empty">此文件夹为空 / This folder is empty.</div>
+    <div class="empty">姝ゆ枃浠跺す涓虹┖ / This folder is empty.</div>
     {{end}}
   </div>
 </div>
@@ -334,9 +335,93 @@ func fetchFolderReadme(ctx context.Context, m manager.FileManager, entries []man
 			Flags: blackfriday.SkipHTML,
 		})
 		rendered := blackfriday.Run(raw, blackfriday.WithRenderer(renderer))
+		rendered = []byte(sanitizeReadmeHTML(string(rendered)))
 		return template.HTML(rendered)
 	}
 	return ""
+}
+
+// sanitizeReadmeHTML removes event handlers, dangerous URL schemes and
+// script-class elements from the rendered announcement. The markdown
+// renderer already strips raw HTML, but it does NOT validate the link
+// scheme: a README could otherwise embed javascript: links that execute in
+// the site origin for anonymous visitors.
+func sanitizeReadmeHTML(rendered string) string {
+	doc, err := htmlpkg.Parse(strings.NewReader(rendered))
+	if err != nil {
+		return ""
+	}
+	sanitizeReadmeNode(doc)
+
+	var body *htmlpkg.Node
+	var findBody func(*htmlpkg.Node)
+	findBody = func(n *htmlpkg.Node) {
+		if body != nil {
+			return
+		}
+		if n.Type == htmlpkg.ElementNode && n.Data == "body" {
+			body = n
+			return
+		}
+		for child := n.FirstChild; child != nil; child = child.NextSibling {
+			findBody(child)
+		}
+	}
+	findBody(doc)
+	if body == nil {
+		return ""
+	}
+
+	var buf strings.Builder
+	for child := body.FirstChild; child != nil; child = child.NextSibling {
+		if err := htmlpkg.Render(&buf, child); err != nil {
+			return ""
+		}
+	}
+	return buf.String()
+}
+
+func sanitizeReadmeNode(n *htmlpkg.Node) {
+	kept := n.Attr[:0]
+	for _, a := range n.Attr {
+		key := strings.ToLower(a.Key)
+		// Event handlers and dangerous URL schemes are never safe here.
+		if strings.HasPrefix(key, "on") {
+			continue
+		}
+		if (key == "href" || key == "src") && !isSafeReadmeURL(a.Val) {
+			continue
+		}
+		kept = append(kept, a)
+	}
+	n.Attr = kept
+
+	for child := n.FirstChild; child != nil; {
+		next := child.NextSibling
+		if child.Type == htmlpkg.ElementNode {
+			switch strings.ToLower(child.Data) {
+			case "script", "iframe", "object", "embed":
+				n.RemoveChild(child)
+				child = next
+				continue
+			}
+		}
+		sanitizeReadmeNode(child)
+		child = next
+	}
+}
+
+// isSafeReadmeURL allows relative links and safe absolute schemes; data: is
+// restricted to images (inline base64 assets).
+func isSafeReadmeURL(v string) bool {
+	t := strings.TrimSpace(strings.ToLower(v))
+	if strings.HasPrefix(t, "javascript:") || strings.HasPrefix(t, "vbscript:") {
+		return false
+	}
+	if strings.HasPrefix(t, "data:") && !strings.HasPrefix(t, "data:image/") {
+		return false
+	}
+	return true
 }
 
 func formatDirectLinkSize(file fs.File, folder bool) string {
