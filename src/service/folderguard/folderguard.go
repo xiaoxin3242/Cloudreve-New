@@ -164,8 +164,11 @@ func renderForm(c *gin.Context, dep dependency.Dep, message string) {
 	c.Header("X-Robots-Tag", "noindex, nofollow")
 	c.Header("Content-Type", "text/html; charset=utf-8")
 	c.Status(http.StatusUnauthorized)
+	// html/template escapes the value inside the quoted attribute; the
+	// escaped PATH form additionally keeps "#" and "?" in file names from
+	// truncating the form target.
 	_ = passwordTemplate.Execute(c.Writer, map[string]string{
 		"Message": message,
-		"Action":  c.Request.URL.Path,
+		"Action":  c.Request.URL.EscapedPath(),
 	})
 }
