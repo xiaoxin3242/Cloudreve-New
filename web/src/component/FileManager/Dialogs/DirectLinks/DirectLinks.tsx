@@ -258,9 +258,17 @@ const DirectLinks = () => {
         onClose={() => setPasswordTarget(null)}
         fullWidth
         maxWidth="xs"
+        slotProps={{
+          paper: {
+            // Cap the dialog so the 3 radio options + hint + buttons fit on
+            // small screens; the content scrolls instead of overflowing the
+            // viewport and hiding the save button.
+            sx: { maxHeight: "90vh", display: "flex", flexDirection: "column" },
+          },
+        }}
       >
         <DialogTitle>{t("application:modals.folderLinkPasswordPrompt")}</DialogTitle>
-        <DialogContent>
+        <DialogContent dividers sx={{ overflowY: "auto", flex: 1, minHeight: 0 }}>
           <Stack spacing={1.5}>
             <Typography variant="caption" color="text.secondary" sx={{ whiteSpace: "pre-line" }}>
               {t("application:modals.folderLinkPasswordHint")}
