@@ -715,6 +715,47 @@ func EnsureProColumns(ctx context.Context, client *ent.Client, l logging.Logger)
 		l.Warning("Failed to backfill share price: %s", err)
 	}
 
+	// The custom guest home page can easily exceed 64 KB; MySQL TEXT columns
+	// would reject or silently truncate it.
+	if err := ensureSettingsValueCapacity(ctx, client, l); err != nil && l != nil {
+		l.Warning("Failed to widen settings.value: %s", err)
+	}
+
+	return nil
+}
+
+// ensureSettingsValueCapacity upgrades the settings value column from TEXT
+// (64 KB in MySQL) to MEDIUMTEXT so large custom guest home pages fit.
+// SQLite and Postgres TEXT columns are unlimited already.
+func ensureSettingsValueCapacity(ctx context.Context, client *ent.Client, l logging.Logger) error {
+	drv := client.Driver()
+	if drv.Dialect() != dialect.MySQL {
+		return nil
+	}
+
+	rows := new(entsql.Rows)
+	query := "SELECT data_type FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'settings' AND column_name = 'value'"
+	if err := drv.Query(ctx, query, []any{}, rows); err != nil {
+		return err
+	}
+	defer rows.Close()
+	if !rows.Next() {
+		return rows.Err()
+	}
+	var dataType string
+	if err := rows.Scan(&dataType); err != nil {
+		return err
+	}
+	if dataType != "text" {
+		return nil
+	}
+
+	if err := drv.Exec(ctx, "ALTER TABLE `settings` MODIFY `value` MEDIUMTEXT NOT NULL", nil, new(sql.Result)); err != nil {
+		return err
+	}
+	if l != nil {
+		l.Info("settings.value widened to MEDIUMTEXT")
+	}
 	return nil
 }
 
