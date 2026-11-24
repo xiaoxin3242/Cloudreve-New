@@ -604,7 +604,20 @@
     "saved": "تم الحفظ",
     "notSet": "لم يتم تعيينه",
     "deleteViewSetting": "حذف اعدادات العرض",
-    "shortLinkRandomHint": "اتركه فارغًا لإنشاء رمز من {{random}} حرفًا."
+    "shortLinkRandomHint": "اتركه فارغًا لإنشاء رمز من {{random}} حرفًا.",
+    "folderLinkTutorialTitle": "دليل روابط المجلدات المباشرة",
+    "folderLinkTutorialBody": "1. أضف اسم الملف في نهاية رابط المجلد لتنزيله مباشرة، مثال:\n{الرابط}/1.bin\n2. اضغط أيقونة القفل بجانب رابط المجلد لحماية القائمة بكلمة مرور (اختياري).\n3. ملف README.md في جذر المجلد يظهر تلقائياً كإعلان (يدعم Markdown).\n4. يمكن للمدير تشغيل هاتين الميزتين أو إيقافهما من الإعدادات.",
+    "folderLinkPasswordSetup": "حماية بكلمة مرور (معطلة)",
+    "folderLinkPasswordProtected": "محمي بكلمة مرور",
+    "folderLinkPasswordPrompt": "كلمة مرور رابط المجلد",
+    "folderLinkPasswordHint": "اختياري: سيُطلب من الزوار إدخال كلمة المرور لفتح القائمة. \"مسح\" يزيل الحماية.",
+    "folderLinkPasswordPlaceholder": "كلمة مرور جديدة (4-72 حرفاً)",
+    "folderLinkPasswordSave": "حفظ",
+    "folderLinkPasswordClear": "مسح",
+    "folderLinkPasswordSaved": "تم تفعيل الحماية بكلمة مرور",
+    "folderLinkPasswordCleared": "تم إزالة الحماية بكلمة مرور",
+    "folderLinkPasswordFailed": "فشل حفظ كلمة مرور المجلد",
+    "folderLinkPasswordInvalid": "يجب أن تتكون كلمة المرور من 4 إلى 72 حرفاً"
   },
   "uploader": {
     "fileCopyName": "نسخة من ",
@@ -1001,6 +1014,8 @@
     "fulfilling": "جارٍ التنفيذ"
   },
   "shortlink": {
-    "fileOwnedBy": "الملف المرتبط ملك لـ: {{owner}}"
+    "fileOwnedBy": "الملف المرتبط ملك لـ: {{owner}}",
+    "folderLinkPasswordSetting": "حماية روابط المجلدات بكلمة مرور",
+    "folderLinkReadmeSetting": "إعلان README.md لروابط المجلدات"
   }
 }

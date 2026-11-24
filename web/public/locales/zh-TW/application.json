@@ -694,7 +694,20 @@
     "searchGroupUser": "搜尋使用者或使用者組...",
     "setPermission": "設定許可權",
     "usedBy": "使用者",
-    "shortLinkRandomHint": "留空則隨機產生 {{random}} 位短碼。"
+    "shortLinkRandomHint": "留空則隨機產生 {{random}} 位短碼。",
+    "folderLinkTutorialTitle": "資料夾直連使用教學",
+    "folderLinkTutorialBody": "1. 在資料夾直連後面直接拼接檔名即可下載，例如：\n{資料夾直連}/1.bin\n2. 點擊資料夾直連旁的鎖圖示，可為列表頁設定存取密碼（可選），設定後訪客需輸入密碼才能瀏覽。\n3. 在資料夾根目錄上傳一個 README.md，列表頁會自動把它渲染為公告（支援 Markdown 語法）。\n4. 管理員可在後台設定中開關這兩個功能。",
+    "folderLinkPasswordSetup": "設定存取密碼",
+    "folderLinkPasswordProtected": "已設定存取密碼",
+    "folderLinkPasswordPrompt": "資料夾直連存取密碼",
+    "folderLinkPasswordHint": "可選功能：設定後訪客開啟資料夾列表頁需輸入密碼。點擊「清除密碼」可隨時取消保護。",
+    "folderLinkPasswordPlaceholder": "輸入新密碼（4-72 位）",
+    "folderLinkPasswordSave": "儲存密碼",
+    "folderLinkPasswordClear": "清除密碼",
+    "folderLinkPasswordSaved": "已開啟密碼保護",
+    "folderLinkPasswordCleared": "已清除密碼保護",
+    "folderLinkPasswordFailed": "資料夾密碼儲存失敗",
+    "folderLinkPasswordInvalid": "密碼長度需為 4-72 位"
   },
   "uploader": {
     "fileCopyName": "副本_",
@@ -1227,6 +1240,8 @@
     "fulfilling": "履行中"
   },
   "shortlink": {
-    "fileOwnedBy": "綁定檔案屬於：{{owner}}"
+    "fileOwnedBy": "綁定檔案屬於：{{owner}}",
+    "folderLinkPasswordSetting": "資料夾直連密碼保護",
+    "folderLinkReadmeSetting": "資料夾直連 README.md 公告"
   }
 }

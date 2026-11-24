@@ -127,6 +127,8 @@ const ShortLinkSettingsDialog = ({ open, onClose, onSaved }: ShortLinkSettingsDi
         block_user: settings.block_user,
         hotlink_user: settings.hotlink_user,
         hotlink_admin: settings.hotlink_admin,
+        folder_link_password: settings.folder_link_password,
+        folder_link_readme: settings.folder_link_readme,
         default_min_length: settings.default_min_length,
         default_max_length: settings.default_max_length,
         default_weight: settings.default_weight,
@@ -366,6 +368,24 @@ const ShortLinkSettingsDialog = ({ open, onClose, onSaved }: ShortLinkSettingsDi
                     <Switch checked={settings.hotlink_admin} onChange={(e) => patchSettings({ hotlink_admin: e.target.checked })} />
                   }
                   label={t("shortlink.hotlinkAdminSetting")}
+                />
+                <FormControlLabel
+                  control={
+                    <Switch
+                      checked={settings.folder_link_password}
+                      onChange={(e) => patchSettings({ folder_link_password: e.target.checked })}
+                    />
+                  }
+                  label={t("shortlink.folderLinkPasswordSetting")}
+                />
+                <FormControlLabel
+                  control={
+                    <Switch
+                      checked={settings.folder_link_readme}
+                      onChange={(e) => patchSettings({ folder_link_readme: e.target.checked })}
+                    />
+                  }
+                  label={t("shortlink.folderLinkReadmeSetting")}
                 />
               </Stack>
               <Typography variant="caption" color="text.secondary" sx={{ display: "block" }}>

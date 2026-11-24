@@ -124,6 +124,10 @@ export interface ShortLinkSettings {
   hotlink_user: boolean;
   /** The admin may manage hotlink protection on any link. */
   hotlink_admin: boolean;
+  /** Users may set the optional password protection of folder direct links. */
+  folder_link_password: boolean;
+  /** Folder direct link listings render the README.md announcement. */
+  folder_link_readme: boolean;
   /** The default domain's own slug rules and picker weight. */
   default_min_length: number;
   default_max_length: number;
@@ -473,6 +477,22 @@ export function listFileShortLinks(uri: string): ThunkResponse<ShortLink[]> {
   return async (dispatch) =>
     await dispatch(
       send("/file/shortlink", { method: "GET", params: { uri } }, { ...defaultOpts, bypassSnackbar: () => true }),
+    );
+}
+
+/**
+ * Sets or clears the OPTIONAL password protection of a folder direct link.
+ * An empty password clears it; links without protection keep working as
+ * before. Fails when the admin switched the feature off.
+ */
+export function setFolderLinkPassword(directLinkID: string, password: string): ThunkResponse<{ protected: boolean }> {
+  return async (dispatch) =>
+    await dispatch(
+      send(
+        "/file/shortlink/folder/password",
+        { method: "POST", data: { direct_link_id: directLinkID, password } },
+        { ...defaultOpts, bypassSnackbar: () => true },
+      ),
     );
 }
 

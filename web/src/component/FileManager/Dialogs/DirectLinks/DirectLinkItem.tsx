@@ -5,6 +5,8 @@ import { DirectLink, FileType } from "../../../../api/explorer.ts";
 import { copyToClipboard } from "../../../../util/index.ts";
 import CopyOutlined from "../../../Icons/CopyOutlined.tsx";
 import FileIcon from "../../Explorer/FileIcon.tsx";
+import LockClosedOutlined from "../../../Icons/LockClosedOutlined.tsx";
+import LockClosed from "../../../Icons/LockClosed.tsx";
 
 interface DirectLinkItemProps {
   target: DirectLink;
@@ -14,10 +16,11 @@ interface DirectLinkItemProps {
   showDisplayName: boolean;
   relativePathPlaceholder: string;
   onShortLink?: (target: DirectLink) => void;
+  onPassword?: (target: DirectLink) => void;
 }
 
 const DirectLinkItem = memo(
-  ({ target, displayLink, displayName, showDisplayName, onShortLink }: DirectLinkItemProps) => {
+  ({ target, displayLink, displayName, showDisplayName, onShortLink, onPassword }: DirectLinkItemProps) => {
     const { t } = useTranslation();
     const handleCopy = useCallback(() => {
       copyToClipboard(displayLink);
@@ -76,6 +79,19 @@ const DirectLinkItem = memo(
           >
             {t("application:fileManager.shortLinkCreate")}
           </Button>
+        )}
+        {onPassword && target.is_folder && (
+          <Tooltip
+            title={t(
+              target.password_protected
+                ? "application:modals.folderLinkPasswordProtected"
+                : "application:modals.folderLinkPasswordSetup",
+            )}
+          >
+            <IconButton size="small" onClick={() => onPassword(target)} sx={{ flexShrink: 0 }}>
+              {target.password_protected ? <LockClosed fontSize="small" /> : <LockClosedOutlined fontSize="small" />}
+            </IconButton>
+          </Tooltip>
         )}
         <Tooltip title={t("application:fileManager.copy")}>
           <IconButton size="small" onClick={handleCopy} sx={{ flexShrink: 0 }}>

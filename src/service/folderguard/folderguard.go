@@ -1,0 +1,144 @@
+package folderguard
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"net/http"
+	"sync"
+	"time"
+
+	"github.com/cloudreve/Cloudreve/v4/application/dependency"
+	"github.com/cloudreve/Cloudreve/v4/pkg/hashid"
+	"github.com/gin-gonic/gin"
+	"golang.org/x/crypto/bcrypt"
+)
+
+// Package folderguard implements the OPTIONAL password protection of folder
+// direct link listings. A link without a stored hash is never guarded: the
+// feature is opt-in per link, and the admin switch only gates whether users
+// may set new passwords, never whether existing ones stay enforced.
+
+const (
+	// cookieTTL keeps an unlocked browser session valid for two weeks.
+	cookieTTL = 14 * 24 * time.Hour
+	// maxFailures / lockTTL throttle brute-force attempts per visitor IP.
+	maxFailures = 5
+	lockTTL     = 15 * time.Minute
+)
+
+// Ensure returns true when the request may proceed: either the link has no
+// password, or a valid unlock cookie is present. Otherwise it writes the
+// response (the password page, or the redirect after a successful unlock)
+// and returns false. Callers answer the visitor only when this returns true.
+//
+// linkID is the raw direct link id; hash is its bcrypt password hash, empty
+// when no password is set.
+func Ensure(c *gin.Context, dep dependency.Dep, linkID int, hash string) bool {
+	if hash == "" {
+		return true
+	}
+
+	name := cookieName(dep, linkID)
+	if v, err := c.Cookie(name); err == nil && v == derive(hash) {
+		return true
+	}
+
+	// The visitor submitted a password: verify it, set the unlock cookie on
+	// success and bounce back to the original address, or re-render the form
+	// with an error.
+	if c.Request.Method == http.MethodPost {
+		password := c.PostForm("password")
+		if !throttle(c.ClientIP()) {
+			renderLocked(c, dep)
+			return false
+		}
+		if password != "" && bcrypt.CompareHashAndPassword([]byte(hash), []byte(password)) == nil {
+			resetFailures(c.ClientIP())
+			c.SetCookie(name, derive(hash), int(cookieTTL.Seconds()), "/", "", false, true)
+			c.Header("Cache-Control", "no-store")
+			c.Redirect(http.StatusSeeOther, c.Request.URL.Path)
+			return false
+		}
+		recordFailure(c.ClientIP())
+		renderForm(c, dep, "Incorrect password, please try again.")
+		return false
+	}
+
+	renderForm(c, dep, "")
+	return false
+}
+
+// derive turns the stored bcrypt hash into the cookie value. The hash itself
+// is a random salted string, so hashing it again yields a stable token that
+// automatically invalidates whenever the password changes.
+func derive(hash string) string {
+	sum := sha256.Sum256([]byte("cloudreve-folder-link:" + hash))
+	return hex.EncodeToString(sum[:])
+}
+
+func cookieName(dep dependency.Dep, linkID int) string {
+	// The escaped link id keeps the cookie meaningless outside this instance.
+	return "fldr_" + hashid.EncodeSourceLinkID(dep.HashIDEncoder(), linkID)
+}
+
+// brute-force throttling: a small in-memory per-IP failure counter.
+var (
+	throttleMu sync.Mutex
+	failures   = map[string]*attempt{}
+)
+
+type attempt struct {
+	count       int
+	lastFailure time.Time
+}
+
+func throttle(ip string) bool {
+	throttleMu.Lock()
+	defer throttleMu.Unlock()
+	a, ok := failures[ip]
+	if !ok {
+		return true
+	}
+	if a.count >= maxFailures && time.Since(a.lastFailure) < lockTTL {
+		return false
+	}
+	// The lock expired or the counter is stale: start over.
+	if time.Since(a.lastFailure) >= lockTTL {
+		delete(failures, ip)
+	}
+	return true
+}
+
+func recordFailure(ip string) {
+	throttleMu.Lock()
+	defer throttleMu.Unlock()
+	a, ok := failures[ip]
+	if !ok {
+		a = &attempt{}
+		failures[ip] = a
+	}
+	a.count++
+	a.lastFailure = time.Now()
+}
+
+func resetFailures(ip string) {
+	throttleMu.Lock()
+	defer throttleMu.Unlock()
+	delete(failures, ip)
+}
+
+func renderLocked(c *gin.Context, dep dependency.Dep) {
+	c.Header("Cache-Control", "no-store")
+	c.String(http.StatusTooManyRequests, "Too many attempts, please try again later.")
+}
+
+func renderForm(c *gin.Context, dep dependency.Dep, message string) {
+	c.Header("Cache-Control", "no-store")
+	c.Header("X-Robots-Tag", "noindex, nofollow")
+	c.Header("Content-Type", "text/html; charset=utf-8")
+	c.Status(http.StatusUnauthorized)
+	_ = passwordTemplate.Execute(c.Writer, map[string]string{
+		"Message": message,
+		"Action":  c.Request.URL.Path,
+	})
+}

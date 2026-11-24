@@ -61,6 +61,9 @@ type (
 		File   fs.File
 		Url    string
 		Folder bool
+		// PasswordProtected is true when the OPTIONAL password protection is
+		// enabled on the folder direct link (folder links only).
+		PasswordProtected bool
 	}
 
 	// DirectLinkReuseCtx asks GetDirectLink to reuse an existing direct link
@@ -146,10 +149,17 @@ func (m *manager) GetDirectLink(ctx context.Context, urls ...*fs.URI) ([]DirectL
 			}
 
 			linkHashID := hashid.EncodeSourceLinkID(m.hasher, link.ID)
+			// Report the optional password protection state so the dialog can
+			// show a "protected" badge next to the folder link.
+			protected := false
+			if hash, hashErr := m.dep.DirectLinkClient().GetPasswordHash(ctx, link.ID); hashErr == nil {
+				protected = hash != ""
+			}
 			res = append(res, DirectLink{
-				File:   file,
-				Url:    routes.MasterFolderDirectLink(siteUrl, linkHashID, link.Name).String(),
-				Folder: true,
+				File:              file,
+				Url:               routes.MasterFolderDirectLink(siteUrl, linkHashID, link.Name).String(),
+				Folder:            true,
+				PasswordProtected: protected,
 			})
 			audit.Record(ctx, audit.EventGetDirectLink, &audit.LogEntry{
 				Name:         link.Name,

@@ -741,7 +741,9 @@
     "blockKindWhite": "白名单",
     "blockKindBlackHint": "命中该规则的访问者将被拦截",
     "blockKindWhiteHint": "命中该规则的访问者被放行，且优先于黑名单规则和默认拒绝生效",
-    "fileOwnedBy": "绑定文件属于：{{owner}}"
+    "fileOwnedBy": "绑定文件属于：{{owner}}",
+    "folderLinkPasswordSetting": "文件夹直链密码保护",
+    "folderLinkReadmeSetting": "文件夹直链 README.md 公告"
   },
   "modals": {
     "includePasswordInShareLink": "在链接中包含密码",
@@ -955,7 +957,20 @@
     "shortLinkExpiryHint": "留空表示永久有效",
     "shortLinkMaxVisits": "访问次数上限",
     "shortLinkMaxVisitsHint": "留空或 0 表示不限制",
-    "shortLinkRandomHint": "留空则随机生成 {{random}} 位短码。"
+    "shortLinkRandomHint": "留空则随机生成 {{random}} 位短码。",
+    "folderLinkTutorialTitle": "文件夹直链使用教程",
+    "folderLinkTutorialBody": "1. 在文件夹直链后面直接拼接文件名即可下载，例如：\n{文件夹直链}/1.bin\n2. 点击文件夹直链旁的锁图标，可为列表页设置访问密码（可选），设置后访客需输入密码才能浏览。\n3. 在文件夹根目录上传一个 README.md，列表页会自动把它渲染为公告（支持 Markdown 语法）。\n4. 管理员可在后台设置中开关这两个功能。",
+    "folderLinkPasswordSetup": "设置访问密码",
+    "folderLinkPasswordProtected": "已设置访问密码",
+    "folderLinkPasswordPrompt": "文件夹直链访问密码",
+    "folderLinkPasswordHint": "可选功能：设置后访客打开文件夹列表页需输入密码。点击「清除密码」可随时取消保护。",
+    "folderLinkPasswordPlaceholder": "输入新密码（4-72 位）",
+    "folderLinkPasswordSave": "保存密码",
+    "folderLinkPasswordClear": "清除密码",
+    "folderLinkPasswordSaved": "已开启密码保护",
+    "folderLinkPasswordCleared": "已清除密码保护",
+    "folderLinkPasswordFailed": "文件夹密码保存失败",
+    "folderLinkPasswordInvalid": "密码长度需为 4-72 位"
   },
   "uploader": {
     "fileCopyName": "副本_",

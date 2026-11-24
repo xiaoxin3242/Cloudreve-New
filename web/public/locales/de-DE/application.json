@@ -675,7 +675,20 @@
     "permGroupAdvanced": "Advanced",
     "shareManagement": "Teilen",
     "shareManagementDes": "Neue Freigabelinks in Ihrem Namen erstellen und verschiedene Berechtigungen festlegen.",
-    "shortLinkRandomHint": "Leer lassen, um einen {{random}}-stelligen Code zu erzeugen."
+    "shortLinkRandomHint": "Leer lassen, um einen {{random}}-stelligen Code zu erzeugen.",
+    "folderLinkTutorialTitle": "Anleitung für Ordner-Direktlinks",
+    "folderLinkTutorialBody": "1. Hängen Sie einen Dateinamen an den Ordnerlink an, um die Datei direkt herunterzuladen, z. B.:\n{Link}/1.bin\n2. Über das Schloss-Symbol neben einem Ordnerlink lässt sich optional ein Passwortschutz für die Liste aktivieren.\n3. Eine README.md im Ordnerstamm wird automatisch als Ankündigung gerendert (Markdown unterstützt).\n4. Der Administrator kann diese Funktionen in den Einstellungen ein- und ausschalten.",
+    "folderLinkPasswordSetup": "Passwortschutz (aus)",
+    "folderLinkPasswordProtected": "Passwortschutz aktiv",
+    "folderLinkPasswordPrompt": "Ordnerlink-Passwort",
+    "folderLinkPasswordHint": "Optional: Besucher müssen dieses Passwort eingeben, um die Liste zu öffnen. \"Löschen\" entfernt den Schutz.",
+    "folderLinkPasswordPlaceholder": "Neues Passwort (4-72 Zeichen)",
+    "folderLinkPasswordSave": "Speichern",
+    "folderLinkPasswordClear": "Löschen",
+    "folderLinkPasswordSaved": "Passwortschutz aktiviert",
+    "folderLinkPasswordCleared": "Passwortschutz entfernt",
+    "folderLinkPasswordFailed": "Speichern des Ordner-Passworts fehlgeschlagen",
+    "folderLinkPasswordInvalid": "Das Passwort muss 4-72 Zeichen lang sein"
   },
   "uploader": {
     "fileCopyName": "Kopie_",
@@ -1206,6 +1219,8 @@
     "fulfilling": "Wird erfüllt"
   },
   "shortlink": {
-    "fileOwnedBy": "Gebundene Datei gehört: {{owner}}"
+    "fileOwnedBy": "Gebundene Datei gehört: {{owner}}",
+    "folderLinkPasswordSetting": "Passwortschutz für Ordnerlinks",
+    "folderLinkReadmeSetting": "README.md-Ankündigung für Ordnerlinks"
   }
 }

@@ -20,6 +20,7 @@ import (
 	"github.com/cloudreve/Cloudreve/v4/pkg/filemanager/fs"
 	"github.com/cloudreve/Cloudreve/v4/pkg/filemanager/manager"
 	"github.com/cloudreve/Cloudreve/v4/pkg/hashid"
+	"github.com/cloudreve/Cloudreve/v4/service/folderguard"
 	"github.com/gin-gonic/gin"
 )
 
@@ -318,6 +319,13 @@ func TryServe(c *gin.Context, dep dependency.Dep) bool {
 		listingTarget := routes.MasterFolderDirectLink(dep.SettingProvider().SiteURL(c),
 			hashid.EncodeSourceLinkID(hasher, dl.ID), name).String()
 		if sub != "" {
+			// The optional per-link password gate applies here too: without
+			// it the short link would leak children of a protected folder.
+			if hash, hashErr := dep.DirectLinkClient().GetPasswordHash(c.Request.Context(), dl.ID); hashErr == nil {
+				if !folderguard.Ensure(c, dep, dl.ID, hash) {
+					return true
+				}
+			}
 			m := manager.NewFileManager(dep, dl.Edges.File.Edges.Owner)
 			defer m.Recycle()
 			child, childErr := m.GetFolderDirectLinkChild(loadCtx, dl, sub)

@@ -639,7 +639,20 @@
     "deleteViewSetting": "表示設定の削除",
     "shareManagement": "共有",
     "shareManagementDes": "あなたの名前で新しい共有リンクを作成し、異なる権限を設定します。",
-    "shortLinkRandomHint": "空欄の場合、{{random}} 文字のスラッグが自動生成されます。"
+    "shortLinkRandomHint": "空欄の場合、{{random}} 文字のスラッグが自動生成されます。",
+    "folderLinkTutorialTitle": "フォルダーダイレクトリンクの使い方",
+    "folderLinkTutorialBody": "1. フォルダーリンクの後ろにファイル名を付けるだけでダウンロードできます。例：\n{リンク}/1.bin\n2. フォルダーリンクの鍵アイコンからリストページのパスワード保護（任意）を設定できます。\n3. フォルダーのルートに README.md を置くと、リストページに告知として自動表示されます（Markdown 対応）。\n4. これらの機能は管理者が設定でオン/オフできます。",
+    "folderLinkPasswordSetup": "アクセスパスワードを設定",
+    "folderLinkPasswordProtected": "パスワード保護が有効",
+    "folderLinkPasswordPrompt": "フォルダーリンクのパスワード",
+    "folderLinkPasswordHint": "任意：設定するとリストページの閲覧にパスワードが必要になります。「クリア」で保護を解除できます。",
+    "folderLinkPasswordPlaceholder": "新しいパスワード（4-72 文字）",
+    "folderLinkPasswordSave": "保存",
+    "folderLinkPasswordClear": "クリア",
+    "folderLinkPasswordSaved": "パスワード保護を有効にしました",
+    "folderLinkPasswordCleared": "パスワード保護を解除しました",
+    "folderLinkPasswordFailed": "パスワードの保存に失敗しました",
+    "folderLinkPasswordInvalid": "パスワードは 4〜72 文字で入力してください"
   },
   "uploader": {
     "fileCopyName": "コピー_",
@@ -1041,6 +1054,8 @@
     "fulfilling": "履行中"
   },
   "shortlink": {
-    "fileOwnedBy": "バインドファイルの所有者：{{owner}}"
+    "fileOwnedBy": "バインドファイルの所有者：{{owner}}",
+    "folderLinkPasswordSetting": "フォルダーリンクのパスワード保護",
+    "folderLinkReadmeSetting": "フォルダーリンクの README.md 告知"
   }
 }

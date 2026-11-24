@@ -772,6 +772,11 @@ func initMasterRouter(dep dependency.Dep) *gin.Engine {
 				middleware.RequiredScopes(types.ScopeFilesRead),
 				controllers.UserShortLinkPolicy,
 			)
+			// Optional password protection of a folder direct link listing.
+			file.POST("shortlink/folder/password",
+				middleware.RequiredScopes(types.ScopeFilesRead),
+				controllers.UserFolderLinkPassword,
+			)
 			file.PATCH("shortlink/:id",
 				middleware.RequiredScopes(types.ScopeFilesRead),
 				controllers.UserUpdateShortLink,

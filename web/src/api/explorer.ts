@@ -615,6 +615,8 @@ export interface DirectLink {
   file_url: string;
   link: string;
   is_folder?: boolean;
+  /** Optional password protection of the folder direct link listing. */
+  password_protected?: boolean;
 }
 
 export interface PatchViewSyncService {

@@ -1,8 +1,15 @@
 import {
+  Accordion,
+  AccordionDetails,
+  AccordionSummary,
   Box,
+  Button,
+  Dialog,
   DialogContent,
+  DialogTitle,
   FormControlLabel,
   Stack,
+  TextField,
   ToggleButton,
   ToggleButtonGroup,
   Typography,
@@ -11,7 +18,9 @@ import {
 } from "@mui/material";
 import { useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { enqueueSnackbar } from "notistack";
 import { DirectLink } from "../../../../api/explorer.ts";
+import { setFolderLinkPassword } from "../../../../api/shortlink.ts";
 import { closeDirectLinkDialog } from "../../../../redux/globalStateSlice.ts";
 import { useAppDispatch, useAppSelector } from "../../../../redux/hooks.ts";
 import CrUri from "../../../../util/uri.ts";
@@ -35,6 +44,10 @@ const DirectLinks = () => {
   const [forceDownload, setForceDownload] = useState(false);
   const [copiedAll, setCopiedAll] = useState(false);
   const [shortLinkTarget, setShortLinkTarget] = useState<{ uri: string; name: string } | null>(null);
+  // Optional password protection of a folder direct link.
+  const [passwordTarget, setPasswordTarget] = useState<DirectLink | null>(null);
+  const [passwordValue, setPasswordValue] = useState("");
+  const [passwordBusy, setPasswordBusy] = useState(false);
 
   const open = useAppSelector((state) => state.globalState.directLinkDialogOpen);
   const targets = useAppSelector((state) => state.globalState.directLinkRes);
@@ -74,6 +87,50 @@ const DirectLinks = () => {
   const onClose = useCallback(() => {
     dispatch(closeDirectLinkDialog());
   }, [dispatch]);
+
+  // The password API addresses the link by the hash segment of its URL
+  // (/f/{hash}/{name} -> {hash}).
+  const handlePasswordSave = useCallback(
+    async (clear: boolean) => {
+      if (!passwordTarget) return;
+      let linkID = "";
+      try {
+        linkID = new URL(passwordTarget.link).pathname.split("/")[2] ?? "";
+      } catch {
+        linkID = "";
+      }
+      if (!linkID) {
+        enqueueSnackbar(t("application:modals.folderLinkPasswordFailed"), { variant: "error" });
+        return;
+      }
+      const value = clear ? "" : passwordValue;
+      if (!clear && (value.length < 4 || value.length > 72)) {
+        enqueueSnackbar(t("application:modals.folderLinkPasswordInvalid"), { variant: "error" });
+        return;
+      }
+      setPasswordBusy(true);
+      try {
+        const res = await dispatch(setFolderLinkPassword(linkID, value));
+        if (res && res.protected !== undefined) {
+          enqueueSnackbar(t(clear ? "application:modals.folderLinkPasswordCleared" : "application:modals.folderLinkPasswordSaved"), {
+            variant: "success",
+          });
+          setPasswordTarget(null);
+          setPasswordValue("");
+          dispatch(closeDirectLinkDialog());
+        } else {
+          enqueueSnackbar(t("application:modals.folderLinkPasswordFailed"), { variant: "error" });
+        }
+      } catch (e) {
+        enqueueSnackbar(e instanceof Error ? e.message : t("application:modals.folderLinkPasswordFailed"), {
+          variant: "error",
+        });
+      } finally {
+        setPasswordBusy(false);
+      }
+    },
+    [dispatch, passwordTarget, passwordValue, t],
+  );
 
   const handleViewModeChange = useCallback((_: React.MouseEvent, newMode: ViewMode | null) => {
     if (newMode !== null) {
@@ -155,6 +212,10 @@ const DirectLinks = () => {
                       setShortLinkTarget({ uri: target.file_url, name: getDisplayName(target.file_url) })
                   : undefined
               }
+              onPassword={(target) => {
+                setPasswordTarget(target);
+                setPasswordValue("");
+              }}
             />
           ) : (
             <NoLabelFilledTextField
@@ -171,6 +232,60 @@ const DirectLinks = () => {
           )}
         </DialogContent>
       </DraggableDialog>
+      {targets?.some((target) => target.is_folder) && (
+        <Accordion sx={{ mt: -1, mb: 1 }} defaultExpanded={false}>
+          <AccordionSummary sx={{ minHeight: 40, "& .MuiAccordionSummary-content": { my: 0 } }}>
+            <Typography variant="body2">{t("application:modals.folderLinkTutorialTitle")}</Typography>
+          </AccordionSummary>
+          <AccordionDetails sx={{ pt: 0 }}>
+            <Typography variant="caption" sx={{ whiteSpace: "pre-line", display: "block" }}>
+              {t("application:modals.folderLinkTutorialBody")}
+            </Typography>
+          </AccordionDetails>
+        </Accordion>
+      )}
+      <Dialog
+        open={Boolean(passwordTarget)}
+        onClose={() => setPasswordTarget(null)}
+        fullWidth
+        maxWidth="xs"
+      >
+        <DialogTitle>{t("application:modals.folderLinkPasswordPrompt")}</DialogTitle>
+        <DialogContent>
+          <Stack spacing={1.5}>
+            <Typography variant="caption" color="text.secondary" sx={{ whiteSpace: "pre-line" }}>
+              {t("application:modals.folderLinkPasswordHint")}
+            </Typography>
+            <TextField
+              autoFocus
+              type="password"
+              size="small"
+              fullWidth
+              value={passwordValue}
+              placeholder={t("application:modals.folderLinkPasswordPlaceholder")}
+              onChange={(e) => setPasswordValue(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && !passwordBusy) handlePasswordSave(false);
+              }}
+            />
+            <Stack direction="row" spacing={1} justifyContent="flex-end">
+              {passwordTarget?.password_protected && (
+                <Button size="small" disabled={passwordBusy} onClick={() => handlePasswordSave(true)}>
+                  {t("application:modals.folderLinkPasswordClear")}
+                </Button>
+              )}
+              <Button
+                size="small"
+                variant="contained"
+                disabled={passwordBusy || passwordValue.length === 0}
+                onClick={() => handlePasswordSave(false)}
+              >
+                {t("application:modals.folderLinkPasswordSave")}
+              </Button>
+            </Stack>
+          </Stack>
+        </DialogContent>
+      </Dialog>
       <ShortLinkDialog
         open={Boolean(shortLinkTarget)}
         uri={shortLinkTarget?.uri}
@@ -188,6 +303,7 @@ interface DirectLinkListProps {
   getDisplayName: (fileUrl: string) => string;
   relativePathPlaceholder: string;
   onShortLink?: (target: DirectLink) => void;
+  onPassword?: (target: DirectLink) => void;
 }
 
 const DirectLinkList = ({
@@ -197,6 +313,7 @@ const DirectLinkList = ({
   getDisplayName,
   relativePathPlaceholder,
   onShortLink,
+  onPassword,
 }: DirectLinkListProps) => {
   return (
     <Box sx={{ maxHeight: 400, overflow: "auto" }}>
@@ -211,6 +328,7 @@ const DirectLinkList = ({
             displayName={getDisplayName(target.file_url)}
             relativePathPlaceholder={relativePathPlaceholder}
             onShortLink={onShortLink ? () => onShortLink(target) : undefined}
+            onPassword={onPassword ? () => onPassword(target) : undefined}
           />
         ))}
       </Stack>

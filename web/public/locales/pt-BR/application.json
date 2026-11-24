@@ -675,7 +675,20 @@
     "permGroupAdvanced": "Advanced",
     "shareManagement": "Compartilhar",
     "shareManagementDes": "Criar novos links de compartilhamento em seu nome e definir diferentes permissões.",
-    "shortLinkRandomHint": "Deixe vazio para gerar um código de {{random}} caracteres."
+    "shortLinkRandomHint": "Deixe vazio para gerar um código de {{random}} caracteres.",
+    "folderLinkTutorialTitle": "Guia de links diretos de pasta",
+    "folderLinkTutorialBody": "1. Adicione um nome de arquivo ao final do link da pasta para baixá-lo diretamente, ex.:\n{link}/1.bin\n2. Clique no ícone de cadeado ao lado de um link de pasta para proteger opcionalmente a listagem com senha.\n3. Um README.md na raiz da pasta é exibido automaticamente como anúncio (suporta Markdown).\n4. O administrador pode ligar ou desligar esses recursos nas configurações.",
+    "folderLinkPasswordSetup": "Proteção por senha (desativada)",
+    "folderLinkPasswordProtected": "Protegido por senha",
+    "folderLinkPasswordPrompt": "Senha do link da pasta",
+    "folderLinkPasswordHint": "Opcional: os visitantes deverão digitar esta senha para abrir a listagem. \"Limpar\" remove a proteção.",
+    "folderLinkPasswordPlaceholder": "Nova senha (4-72 caracteres)",
+    "folderLinkPasswordSave": "Salvar",
+    "folderLinkPasswordClear": "Limpar",
+    "folderLinkPasswordSaved": "Proteção por senha ativada",
+    "folderLinkPasswordCleared": "Proteção por senha removida",
+    "folderLinkPasswordFailed": "Falha ao salvar a senha da pasta",
+    "folderLinkPasswordInvalid": "A senha deve ter entre 4 e 72 caracteres"
   },
   "uploader": {
     "fileCopyName": "Cópia de ",
@@ -1208,6 +1221,8 @@
     "fulfilling": "Cumprindo"
   },
   "shortlink": {
-    "fileOwnedBy": "O arquivo vinculado pertence a: {{owner}}"
+    "fileOwnedBy": "O arquivo vinculado pertence a: {{owner}}",
+    "folderLinkPasswordSetting": "Proteção por senha de links de pasta",
+    "folderLinkReadmeSetting": "Anúncio README.md de links de pasta"
   }
 }

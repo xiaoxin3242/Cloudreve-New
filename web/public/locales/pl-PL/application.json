@@ -618,7 +618,20 @@
     "deleteViewSetting": "Usuń ustawienia widoku",
     "shareManagement": "Udostępnij",
     "shareManagementDes": "Twórz nowe linki udostępniania w Twoim imieniu i ustawiaj różne uprawnienia.",
-    "shortLinkRandomHint": "Pozostaw puste, aby wygenerować kod o długości {{random}} znaków."
+    "shortLinkRandomHint": "Pozostaw puste, aby wygenerować kod o długości {{random}} znaków.",
+    "folderLinkTutorialTitle": "Poradnik linków bezpośrednich folderów",
+    "folderLinkTutorialBody": "1. Dopisz nazwę pliku na końcu linku folderu, aby pobrać go bezpośrednio, np.:\n{link}/1.bin\n2. Kliknij ikonę kłódki obok linku folderu, aby opcjonalnie chronić listę hasłem.\n3. README.md w katalogu głównym folderu jest automatycznie wyświetlane jako ogłoszenie (obsługa Markdown).\n4. Administrator może włączyć lub wyłączyć te funkcje w ustawieniach.",
+    "folderLinkPasswordSetup": "Ochrona hasłem (wyłączona)",
+    "folderLinkPasswordProtected": "Chronione hasłem",
+    "folderLinkPasswordPrompt": "Hasło linku folderu",
+    "folderLinkPasswordHint": "Opcjonalnie: odwiedzający będą musieli podać to hasło, aby otworzyć listę. \"Usuń\" wyłącza ochronę.",
+    "folderLinkPasswordPlaceholder": "Nowe hasło (4-72 znaków)",
+    "folderLinkPasswordSave": "Zapisz",
+    "folderLinkPasswordClear": "Usuń",
+    "folderLinkPasswordSaved": "Ochrona hasłem włączona",
+    "folderLinkPasswordCleared": "Ochrona hasłem usunięta",
+    "folderLinkPasswordFailed": "Nie udało się zapisać hasła folderu",
+    "folderLinkPasswordInvalid": "Hasło musi mieć od 4 do 72 znaków"
   },
   "uploader": {
     "fileCopyName": "Kopia ",
@@ -1018,6 +1031,8 @@
     "fulfilling": "W trakcie realizacji"
   },
   "shortlink": {
-    "fileOwnedBy": "Plik powiązany należy do: {{owner}}"
+    "fileOwnedBy": "Plik powiązany należy do: {{owner}}",
+    "folderLinkPasswordSetting": "Ochrona hasłem linków folderów",
+    "folderLinkReadmeSetting": "Ogłoszenie README.md linków folderów"
   }
 }

@@ -675,7 +675,20 @@
     "permGroupAdvanced": "Advanced",
     "shareManagement": "Поделиться",
     "shareManagementDes": "Создавать новые ссылки для обмена от вашего имени и устанавливать различные разрешения.",
-    "shortLinkRandomHint": "Оставьте пустым, чтобы сгенерировать код из {{random}} символов."
+    "shortLinkRandomHint": "Оставьте пустым, чтобы сгенерировать код из {{random}} символов.",
+    "folderLinkTutorialTitle": "Руководство по прямым ссылкам на папки",
+    "folderLinkTutorialBody": "1. Добавьте имя файла в конец ссылки на папку, чтобы скачать его напрямую, напр.:\n{ссылка}/1.bin\n2. Нажмите на значок замка рядом со ссылкой на папку, чтобы по желанию защитить список паролем.\n3. README.md в корне папки автоматически показывается как объявление (поддерживается Markdown).\n4. Администратор может включать и выключать эти функции в настройках.",
+    "folderLinkPasswordSetup": "Защита паролем (выключена)",
+    "folderLinkPasswordProtected": "Защищено паролем",
+    "folderLinkPasswordPrompt": "Пароль ссылки на папку",
+    "folderLinkPasswordHint": "Необязательно: посетителям потребуется ввести этот пароль для открытия списка. \"Удалить\" снимает защиту.",
+    "folderLinkPasswordPlaceholder": "Новый пароль (4-72 символа)",
+    "folderLinkPasswordSave": "Сохранить",
+    "folderLinkPasswordClear": "Удалить",
+    "folderLinkPasswordSaved": "Защита паролем включена",
+    "folderLinkPasswordCleared": "Защита паролем снята",
+    "folderLinkPasswordFailed": "Не удалось сохранить пароль папки",
+    "folderLinkPasswordInvalid": "Пароль должен содержать от 4 до 72 символов"
   },
   "uploader": {
     "fileCopyName": "Копия_",
@@ -1208,6 +1221,8 @@
     "fulfilling": "Выполняется"
   },
   "shortlink": {
-    "fileOwnedBy": "Привязанный файл принадлежит: {{owner}}"
+    "fileOwnedBy": "Привязанный файл принадлежит: {{owner}}",
+    "folderLinkPasswordSetting": "Защита паролем ссылок на папки",
+    "folderLinkReadmeSetting": "Объявление README.md для ссылок на папки"
   }
 }

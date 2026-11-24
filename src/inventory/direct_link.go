@@ -30,6 +30,13 @@ type (
 		GetType(ctx context.Context, id int) (int, error)
 		// SetType sets the type of direct link
 		SetType(ctx context.Context, id int, linkType int) error
+		// GetPasswordHash returns the bcrypt hash of the folder direct link
+		// password; an empty string means no password is set (the optional
+		// protection is off for that link).
+		GetPasswordHash(ctx context.Context, id int) (string, error)
+		// SetPasswordHash stores or clears (empty string) the folder direct
+		// link password.
+		SetPasswordHash(ctx context.Context, id int, hash string) error
 		// Delete delete direct link by id
 		Delete(ctx context.Context, id int) error
 	}
@@ -116,6 +123,45 @@ func (d *directLinkClient) SetType(ctx context.Context, id int, linkType int) er
 
 	if err := d.client.Driver().Exec(ctx, query, args, new(sql.Result)); err != nil {
 		return fmt.Errorf("failed to update direct link type: %w", err)
+	}
+	return nil
+}
+
+// GetPasswordHash reads the optional folder direct link password hash. Like
+// GetType it is kept out of the generated ent model so schema generation
+// stays untouched. An empty hash means the protection is not enabled.
+func (d *directLinkClient) GetPasswordHash(ctx context.Context, id int) (string, error) {
+	query := "SELECT password_hash FROM direct_links WHERE id = ?"
+	if d.client.Driver().Dialect() == dialect.Postgres {
+		query = "SELECT password_hash FROM direct_links WHERE id = $1"
+	}
+
+	rows := new(entsql.Rows)
+	if err := d.client.Driver().Query(ctx, query, []any{id}, rows); err != nil {
+		return "", err
+	}
+	defer rows.Close()
+
+	if !rows.Next() {
+		return "", sql.ErrNoRows
+	}
+
+	var hash sql.NullString
+	if err := rows.Scan(&hash); err != nil {
+		return "", err
+	}
+	return hash.String, rows.Err()
+}
+
+func (d *directLinkClient) SetPasswordHash(ctx context.Context, id int, hash string) error {
+	query := "UPDATE direct_links SET password_hash = ? WHERE id = ?"
+	args := []any{hash, id}
+	if d.client.Driver().Dialect() == dialect.Postgres {
+		query = "UPDATE direct_links SET password_hash = $1 WHERE id = $2"
+	}
+
+	if err := d.client.Driver().Exec(ctx, query, args, new(sql.Result)); err != nil {
+		return fmt.Errorf("failed to update direct link password: %w", err)
 	}
 	return nil
 }

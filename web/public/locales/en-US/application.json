@@ -741,7 +741,9 @@
     "blockKindWhite": "White list",
     "blockKindBlackHint": "Visitors matching this rule are blocked",
     "blockKindWhiteHint": "Visitors matching this rule are exempt, with priority over black rules and the default deny",
-    "fileOwnedBy": "Bound file belongs to: {{owner}}"
+    "fileOwnedBy": "Bound file belongs to: {{owner}}",
+    "folderLinkPasswordSetting": "Folder link password protection",
+    "folderLinkReadmeSetting": "Folder link README.md announcement"
   },
   "modals": {
     "includePasswordInShareLink": "Include password in share link",
@@ -955,7 +957,20 @@
     "shortLinkExpiryHint": "Leave empty for a permanent link",
     "shortLinkMaxVisits": "Visit limit",
     "shortLinkMaxVisitsHint": "Leave empty or 0 for unlimited",
-    "shortLinkRandomHint": "Leave empty to generate a {{random}}-character code."
+    "shortLinkRandomHint": "Leave empty to generate a {{random}}-character code.",
+    "folderLinkTutorialTitle": "Folder direct link tutorial",
+    "folderLinkTutorialBody": "1. Append a file name to the folder link to download it directly, e.g.:\n{folderLink}/1.bin\n2. Click the lock icon next to a folder link to optionally protect its listing with a password; visitors then need the password to browse.\n3. Upload a README.md into the folder root and the listing page renders it as an announcement (Markdown supported).\n4. The admin can switch these features on or off in the settings.",
+    "folderLinkPasswordSetup": "Password protection (off)",
+    "folderLinkPasswordProtected": "Password protected",
+    "folderLinkPasswordPrompt": "Folder link password",
+    "folderLinkPasswordHint": "Optional: visitors will be asked for this password when opening the folder listing. Leave it empty and use \"Clear\" to remove the protection.",
+    "folderLinkPasswordPlaceholder": "New password (4-72 characters)",
+    "folderLinkPasswordSave": "Save",
+    "folderLinkPasswordClear": "Clear",
+    "folderLinkPasswordSaved": "Password protection enabled",
+    "folderLinkPasswordCleared": "Password protection removed",
+    "folderLinkPasswordFailed": "Failed to update the folder password",
+    "folderLinkPasswordInvalid": "Password must be 4-72 characters"
   },
   "uploader": {
     "fileCopyName": "Copy of ",

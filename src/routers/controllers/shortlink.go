@@ -20,6 +20,7 @@ import (
 	"github.com/cloudreve/Cloudreve/v4/service/explorer"
 	"github.com/cloudreve/Cloudreve/v4/service/shortlink"
 	"github.com/gin-gonic/gin"
+	"golang.org/x/crypto/bcrypt"
 )
 
 const maxBatchIDs = 200
@@ -157,6 +158,9 @@ func UserShortLinkPolicy(c *gin.Context) {
 		BlockUser   bool `json:"block_user"`
 		HotlinkUser bool `json:"hotlink_user"`
 		HotlinkAdmin bool `json:"hotlink_admin"`
+		// Optional folder direct link features: the dialogs hide the
+		// controls when the admin switched them off.
+		FolderLinkPassword bool `json:"folder_link_password"`
 	}{s.Enabled && shortlink.Ready(), s.AllowCustom, s.SymbolSet(), shortlink.SlugMinLen, shortlink.SlugMaxLen, shortlink.RemarkMaxLen, s.ForceDownload, payload, s.DomainHint,
 		s.Prefix, shortlink.DomainBase(c, dep, s, dep.SettingProvider().SiteURL(c).String(), 0),
 		struct {
@@ -165,7 +169,7 @@ func UserShortLinkPolicy(c *gin.Context) {
 			RandomLength int   `json:"random_length"`
 			Weight       int64 `json:"weight"`
 		}{s.DefaultMinLength, s.DefaultMaxLength, s.Length, s.DefaultWeight},
-		s.MaskIP, s.VisitSearch, s.BlockAdmin, s.BlockUser, s.HotlinkUser, s.HotlinkAdmin}})
+		s.MaskIP, s.VisitSearch, s.BlockAdmin, s.BlockUser, s.HotlinkUser, s.HotlinkAdmin, s.FolderLinkPassword}})
 }
 
 // UserCreateShortLink creates a short link for one of the current user's files.
@@ -1521,6 +1525,81 @@ func adminCallerID(c *gin.Context) int {
 	return 0
 }
 
+// UserFolderLinkPassword sets or clears the OPTIONAL password protection of a
+// folder direct link. Links without a stored hash stay open to everyone: the
+// feature is opt-in per link, and the admin switch only gates whether users
+// may set new passwords.
+func UserFolderLinkPassword(c *gin.Context) {
+	dep := dependency.FromContext(c)
+	user := inventory.UserFromContext(c)
+	if user == nil {
+		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeNotFound, "user not found", nil)))
+		return
+	}
+
+	settings := shortlink.LoadSettings(c, dep)
+	if !settings.FolderLinkPassword {
+		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeGroupNotAllowed,
+			"folder link password protection is disabled by the admin", nil)))
+		return
+	}
+
+	var s struct {
+		DirectLinkID string `json:"direct_link_id"`
+		Password     string `json:"password"`
+	}
+	if err := c.ShouldBindJSON(&s); err != nil {
+		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeParamErr, "invalid request", err)))
+		return
+	}
+
+	id, _, err := resolveDirectLinkByID(c, dep, s.DirectLinkID)
+	if err != nil {
+		c.JSON(200, serializer.Err(c, err))
+		return
+	}
+	// Load the file edge for the ownership check, same as short link creation.
+	dlCtx := context.WithValue(c, inventory.LoadDirectLinkFile{}, true)
+	dl, dlErr := dep.DirectLinkClient().GetByID(dlCtx, id)
+	if dlErr != nil || dl == nil || dl.Edges.File == nil {
+		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeNotFound, "direct link not found", dlErr)))
+		return
+	}
+	if !canAccessFile(user, dl.Edges.File.OwnerID) {
+		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeNotFound, "direct link not found", nil)))
+		return
+	}
+	if linkType, typeErr := dep.DirectLinkClient().GetType(c, id); typeErr != nil || linkType != inventory.DirectLinkTypeFolder {
+		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeParamErr, "password protection only applies to folder direct links", nil)))
+		return
+	}
+
+	// An empty password clears the protection entirely.
+	if strings.TrimSpace(s.Password) == "" {
+		if err := dep.DirectLinkClient().SetPasswordHash(c, id, ""); err != nil {
+			c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeDBError, "failed to clear the password", err)))
+			return
+		}
+		c.JSON(200, serializer.Response{Data: gin.H{"protected": false}})
+		return
+	}
+	if len(s.Password) > 72 || len(s.Password) < 4 {
+		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeParamErr, "password must be 4-72 characters", nil)))
+		return
+	}
+
+	hash, err := bcrypt.GenerateFromPassword([]byte(s.Password), bcrypt.DefaultCost)
+	if err != nil {
+		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeDBError, "failed to hash the password", err)))
+		return
+	}
+	if err := dep.DirectLinkClient().SetPasswordHash(c, id, string(hash)); err != nil {
+		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeDBError, "failed to save the password", err)))
+		return
+	}
+	c.JSON(200, serializer.Response{Data: gin.H{"protected": true}})
+}
+
 // canAccessFile reports whether the user may manage the given file.
 func canAccessFile(user *ent.User, ownerID int) bool {
 	return user != nil && (user.ID == ownerID || isAdmin(user))
@@ -1560,7 +1639,10 @@ type shortLinkSettingsView struct {
 	DefaultMinLength int  `json:"default_min_length"`
 	DefaultMaxLength int  `json:"default_max_length"`
 	DefaultWeight    int64 `json:"default_weight"`
-	Ready            bool `json:"ready"`
+	// Optional folder direct link feature switches.
+	FolderLinkPassword bool `json:"folder_link_password"`
+	FolderLinkReadme   bool `json:"folder_link_readme"`
+	Ready              bool `json:"ready"`
 }
 
 // AdminShortLinkSettings returns the module configuration.
@@ -1595,6 +1677,8 @@ func AdminShortLinkSettings(c *gin.Context) {
 		DefaultMinLength: s.DefaultMinLength,
 		DefaultMaxLength: s.DefaultMaxLength,
 		DefaultWeight:    s.DefaultWeight,
+		FolderLinkPassword: s.FolderLinkPassword,
+		FolderLinkReadme:   s.FolderLinkReadme,
 		Ready:         shortlink.Ready(),
 	}})
 }
@@ -1627,6 +1711,9 @@ func AdminShortLinkSaveSettings(c *gin.Context) {
 		DefaultMinLength *int   `json:"default_min_length"`
 		DefaultMaxLength *int   `json:"default_max_length"`
 		DefaultWeight    *int64 `json:"default_weight"`
+		// Optional folder direct link feature switches.
+		FolderLinkPassword *bool `json:"folder_link_password"`
+		FolderLinkReadme   *bool `json:"folder_link_readme"`
 	}
 	if err := c.ShouldBindJSON(&s); err != nil {
 		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeParamErr, "invalid request", err)))
@@ -1729,6 +1816,13 @@ func AdminShortLinkSaveSettings(c *gin.Context) {
 	}
 	if s.DefaultWeight != nil {
 		updates[shortlink.SettingDefaultWeight] = strconv.FormatInt(clamp64(*s.DefaultWeight, 0, 1000000), 10)
+	}
+
+	if s.FolderLinkPassword != nil {
+		updates[shortlink.SettingFolderLinkPassword] = boolString(*s.FolderLinkPassword)
+	}
+	if s.FolderLinkReadme != nil {
+		updates[shortlink.SettingFolderLinkReadme] = boolString(*s.FolderLinkReadme)
 	}
 
 	if len(updates) == 0 {

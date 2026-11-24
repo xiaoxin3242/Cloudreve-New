@@ -67,6 +67,8 @@ type DirectLinkResponse struct {
 	Link     string `json:"link"`
 	FileUrl  string `json:"file_url"`
 	IsFolder bool   `json:"is_folder,omitempty"`
+	// PasswordProtected reports the optional folder link password gate.
+	PasswordProtected bool `json:"password_protected,omitempty"`
 }
 
 func BuildDirectLinkResponse(links []manager.DirectLink) []DirectLinkResponse {
@@ -77,9 +79,10 @@ func BuildDirectLinkResponse(links []manager.DirectLink) []DirectLinkResponse {
 	var res []DirectLinkResponse
 	for _, link := range links {
 		res = append(res, DirectLinkResponse{
-			Link:     link.Url,
-			FileUrl:  link.File.Uri(false).String(),
-			IsFolder: link.Folder,
+			Link:              link.Url,
+			FileUrl:           link.File.Uri(false).String(),
+			IsFolder:          link.Folder,
+			PasswordProtected: link.PasswordProtected,
 		})
 	}
 	return res

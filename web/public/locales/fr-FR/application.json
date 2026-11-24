@@ -675,7 +675,20 @@
     "permGroupAdvanced": "Advanced",
     "shareManagement": "Partager",
     "shareManagementDes": "Créer de nouveaux liens de partage en votre nom et définir différentes permissions.",
-    "shortLinkRandomHint": "Laissez vide pour générer un code de {{random}} caractères."
+    "shortLinkRandomHint": "Laissez vide pour générer un code de {{random}} caractères.",
+    "folderLinkTutorialTitle": "Guide des liens directs de dossier",
+    "folderLinkTutorialBody": "1. Ajoutez un nom de fichier à la fin du lien du dossier pour le télécharger directement, ex. :\n{lien}/1.bin\n2. Cliquez sur l'icône cadenas à côté d'un lien de dossier pour protéger sa liste par un mot de passe (facultatif).\n3. Un README.md à la racine du dossier est automatiquement affiché comme annonce (Markdown pris en charge).\n4. L'administrateur peut activer ou désactiver ces fonctions dans les réglages.",
+    "folderLinkPasswordSetup": "Protection par mot de passe (inactive)",
+    "folderLinkPasswordProtected": "Protégé par mot de passe",
+    "folderLinkPasswordPrompt": "Mot de passe du lien de dossier",
+    "folderLinkPasswordHint": "Facultatif : les visiteurs devront saisir ce mot de passe pour ouvrir la liste. \"Effacer\" retire la protection.",
+    "folderLinkPasswordPlaceholder": "Nouveau mot de passe (4-72 caractères)",
+    "folderLinkPasswordSave": "Enregistrer",
+    "folderLinkPasswordClear": "Effacer",
+    "folderLinkPasswordSaved": "Protection par mot de passe activée",
+    "folderLinkPasswordCleared": "Protection par mot de passe retirée",
+    "folderLinkPasswordFailed": "Échec de l'enregistrement du mot de passe",
+    "folderLinkPasswordInvalid": "Le mot de passe doit contenir 4 à 72 caractères"
   },
   "uploader": {
     "fileCopyName": "Copie de ",
@@ -1208,6 +1221,8 @@
     "fulfilling": "En cours d'exécution"
   },
   "shortlink": {
-    "fileOwnedBy": "Le fichier lié appartient à : {{owner}}"
+    "fileOwnedBy": "Le fichier lié appartient à : {{owner}}",
+    "folderLinkPasswordSetting": "Protection par mot de passe des liens de dossier",
+    "folderLinkReadmeSetting": "Annonce README.md des liens de dossier"
   }
 }

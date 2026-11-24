@@ -5,8 +5,11 @@ import (
 	"errors"
 	"fmt"
 	"html/template"
+	"io"
 	"net/http"
 	"strings"
+
+	"github.com/russross/blackfriday/v2"
 
 	"github.com/cloudreve/Cloudreve/v4/application/dependency"
 	"github.com/cloudreve/Cloudreve/v4/inventory"
@@ -17,6 +20,8 @@ import (
 	"github.com/cloudreve/Cloudreve/v4/pkg/hashid"
 	"github.com/cloudreve/Cloudreve/v4/pkg/serializer"
 	diag "github.com/cloudreve/Cloudreve/v4/service/diagnostics"
+	"github.com/cloudreve/Cloudreve/v4/service/folderguard"
+	"github.com/cloudreve/Cloudreve/v4/service/shortlink"
 	"github.com/gin-gonic/gin"
 )
 
@@ -26,6 +31,10 @@ type folderDirectLinkPage struct {
 	Parent   string
 	HasUp    bool
 	Entries  []folderDirectLinkPageEntry
+	// Readme is the sanitized HTML of the folder's README.md announcement;
+	// empty when absent or when the feature is switched off. Rendered as
+	// template.HTML because the markdown pipeline strips raw HTML.
+	Readme template.HTML
 }
 
 type folderDirectLinkPageEntry struct {
@@ -63,12 +72,26 @@ h1{font-size:20px;font-weight:600;margin:0 0 4px;word-break:break-all}
 .updated{color:var(--muted);font-size:12px;white-space:nowrap;width:150px;text-align:right}
 @media (max-width:640px){.updated{display:none}.wrap{padding-top:18px}}
 .empty{padding:36px 16px;text-align:center;color:var(--muted)}
+.readme{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px 18px;margin-bottom:14px;max-height:480px;overflow:auto;font-size:13px}
+.readme h1,.readme h2,.readme h3{font-size:15px;margin:10px 0 6px}
+.readme h1:first-child,.readme h2:first-child,.readme h3:first-child{margin-top:0}
+.readme p{margin:6px 0}
+.readme ul,.readme ol{margin:6px 0;padding-left:22px}
+.readme code{background:rgba(127,127,127,.14);border-radius:4px;padding:1px 5px;font-family:ui-monospace,Consolas,monospace;font-size:12px}
+.readme pre{background:rgba(127,127,127,.14);border-radius:8px;padding:10px 12px;overflow:auto}
+.readme pre code{background:none;padding:0}
+.readme table{border-collapse:collapse}
+.readme td,.readme th{border:1px solid var(--line);padding:4px 10px}
+.readme a{color:var(--accent)}
+.readme img{max-width:100%}
+.readme blockquote{border-left:3px solid var(--line);margin:6px 0;padding:2px 12px;color:var(--muted)}
 </style>
 </head>
 <body>
 <div class="wrap">
-  <h1>{{.Folder}}</h1>
+   <h1>{{.Folder}}</h1>
   <div class="meta">{{.SiteName}} &middot; {{len .Entries}} item(s)</div>
+  {{if .Readme}}<div class="readme">{{.Readme}}</div>{{end}}
   <div class="list">
     {{if .HasUp}}<a class="row" href="{{.Parent}}"><span class="icon folder">..</span><span class="name">..</span></a>{{end}}
     {{range .Entries}}
@@ -113,6 +136,17 @@ func RedirectFolderDirectLink(c *gin.Context, name string) error {
 	m := manager.NewFileManager(dep, dl.Edges.File.Edges.Owner)
 	defer m.Recycle()
 
+	// Optional password protection (opt-in per link): an empty hash passes
+	// straight through, a protected link renders the unlock form until a
+	// valid cookie is present.
+	if hash, hashErr := dep.DirectLinkClient().GetPasswordHash(ctx, dl.ID); hashErr == nil {
+		if !folderguard.Ensure(c, dep, dl.ID, hash) {
+			return nil
+		}
+	} else {
+		return serializer.NewError(serializer.CodeNotFound, "direct link not found", hashErr)
+	}
+
 	// The listing needs entity policy information to build child download URLs.
 	managerCtx := context.WithValue(ctx, inventory.LoadFileEntity{}, true)
 	listing, err := m.GetFolderDirectLinkEntries(managerCtx, dl)
@@ -123,6 +157,11 @@ func RedirectFolderDirectLink(c *gin.Context, name string) error {
 	page := folderDirectLinkPage{
 		SiteName: firstNonEmpty(settings.SiteBasic(c).Name, "Cloudreve"),
 		Folder:   listing.Folder.Name(),
+	}
+	// Optional README.md announcement (opt-in per folder: the file must exist,
+	// and the admin switch only gates whether the feature is available at all).
+	if shortlink.LoadSettings(c, dep).FolderLinkReadme {
+		page.Readme = fetchFolderReadme(managerCtx, m, listing.Entries)
 	}
 	// Uri() is guaranteed non-nil here (GetFolderDirectLinkEntries rejects
 	// otherwise), but DirUri is still called defensively.
@@ -198,6 +237,16 @@ func RedirectFolderSubLink(c *gin.Context, name, subpath string) error {
 		return serializer.NewError(serializer.CodeNotFound, "direct link is not a folder", nil)
 	}
 
+	// Same optional password gate as the listing page: a protected folder
+	// never resolves children without a valid unlock cookie.
+	if hash, hashErr := dep.DirectLinkClient().GetPasswordHash(ctx, dl.ID); hashErr == nil {
+		if !folderguard.Ensure(c, dep, dl.ID, hash) {
+			return nil
+		}
+	} else {
+		return serializer.NewError(serializer.CodeNotFound, "direct link not found", hashErr)
+	}
+
 	owner := dl.Edges.File.Edges.Owner
 	m := manager.NewFileManager(dep, owner)
 	defer m.Recycle()
@@ -245,6 +294,43 @@ func firstNonEmpty(values ...string) string {
 		if v != "" {
 			return v
 		}
+	}
+	return ""
+}
+
+// maxReadmeSize bounds the README.md announcement; larger files are ignored.
+const maxReadmeSize = 256 * 1024
+
+// fetchFolderReadme reads the README.md of the linked folder and renders it
+// as the listing announcement. The feature is entirely optional and must
+// never break the listing: a missing README, an oversize file or any read
+// failure simply yields an empty announcement. Raw HTML inside the markdown
+// is stripped by the renderer (HTMLSkipHTML), so the output is safe to
+// embed without an additional sanitizer.
+func fetchFolderReadme(ctx context.Context, m manager.FileManager, entries []manager.FolderDirectLinkEntry) template.HTML {
+	for _, entry := range entries {
+		if entry.Folder || entry.File.Name() != "README.md" {
+			continue
+		}
+		if entry.File.Size() > maxReadmeSize {
+			return ""
+		}
+
+		es, err := m.GetEntitySource(ctx, entry.File.PrimaryEntityID())
+		if err != nil {
+			return ""
+		}
+		raw, readErr := io.ReadAll(io.LimitReader(es, maxReadmeSize+1))
+		_ = es.Close()
+		if readErr != nil || len(raw) > maxReadmeSize || len(raw) == 0 {
+			return ""
+		}
+
+		renderer := blackfriday.NewHTMLRenderer(blackfriday.HTMLRendererParameters{
+			Flags: blackfriday.SkipHTML,
+		})
+		rendered := blackfriday.Run(raw, blackfriday.WithRenderer(renderer))
+		return template.HTML(rendered)
 	}
 	return ""
 }

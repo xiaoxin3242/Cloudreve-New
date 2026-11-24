@@ -671,7 +671,20 @@
     "permGroupAdvanced": "Advanced",
     "shareManagement": "Condividi",
     "shareManagementDes": "Creare nuovi link di condivisione a tuo nome e impostare permessi diversi.",
-    "shortLinkRandomHint": "Lascia vuoto per generare un codice di {{random}} caratteri."
+    "shortLinkRandomHint": "Lascia vuoto per generare un codice di {{random}} caratteri.",
+    "folderLinkTutorialTitle": "Guida ai link diretti delle cartelle",
+    "folderLinkTutorialBody": "1. Aggiungi un nome file alla fine del link della cartella per scaricarlo direttamente, es.:\n{link}/1.bin\n2. Fai clic sull'icona del lucchetto accanto a un link di cartella per proteggere facoltativamente l'elenco con una password.\n3. Un README.md nella radice della cartella viene mostrato automaticamente come annuncio (supporto Markdown).\n4. L'amministratore può attivare o disattivare queste funzioni nelle impostazioni.",
+    "folderLinkPasswordSetup": "Protezione con password (disattiva)",
+    "folderLinkPasswordProtected": "Protetto da password",
+    "folderLinkPasswordPrompt": "Password del link cartella",
+    "folderLinkPasswordHint": "Facoltativo: i visitatori dovranno inserire questa password per aprire l'elenco. \"Rimuovi\" toglie la protezione.",
+    "folderLinkPasswordPlaceholder": "Nuova password (4-72 caratteri)",
+    "folderLinkPasswordSave": "Salva",
+    "folderLinkPasswordClear": "Rimuovi",
+    "folderLinkPasswordSaved": "Protezione con password attivata",
+    "folderLinkPasswordCleared": "Protezione con password rimossa",
+    "folderLinkPasswordFailed": "Impossibile salvare la password della cartella",
+    "folderLinkPasswordInvalid": "La password deve avere 4-72 caratteri"
   },
   "uploader": {
     "fileCopyName": "Copia di ",
@@ -1202,6 +1215,8 @@
     "fulfilling": "In esecuzione"
   },
   "shortlink": {
-    "fileOwnedBy": "Il file collegato appartiene a: {{owner}}"
+    "fileOwnedBy": "Il file collegato appartiene a: {{owner}}",
+    "folderLinkPasswordSetting": "Protezione con password dei link cartella",
+    "folderLinkReadmeSetting": "Annuncio README.md dei link cartella"
   }
 }

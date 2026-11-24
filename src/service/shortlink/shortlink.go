@@ -17,6 +17,10 @@ import (
 const (
 	SettingEnabled            = "shortlink_enabled"
 	SettingPrefix             = "shortlink_prefix"
+	// Folder-level optional features: both default to on and only gate the
+	// ability to USE them - nothing is enforced on links that opt out.
+	SettingFolderLinkPassword = "shortlink_folder_password"
+	SettingFolderLinkReadme   = "shortlink_folder_readme"
 	SettingAllowCustom        = "shortlink_allow_custom"
 	SettingLength             = "shortlink_length"
 	SettingDomain             = "shortlink_domain"
@@ -131,6 +135,13 @@ type Settings struct {
 	DefaultMinLength int
 	DefaultMaxLength int
 	DefaultWeight    int64
+	// FolderLinkPassword gates the OPTIONAL password protection of folder
+	// direct link listings; FolderLinkReadme gates the OPTIONAL README.md
+	// announcement. Both only control whether users may use the feature -
+	// links without a password keep working exactly as before, and folders
+	// without a README.md render the plain listing.
+	FolderLinkPassword bool
+	FolderLinkReadme   bool
 }
 
 // SymbolSet returns the configured punctuation as one string, for messages.
@@ -257,6 +268,10 @@ func readSettings(ctx context.Context, dep dependency.Dep) Settings {
 		// An empty save is read back as the built-in pitch: the selector always
 		// carries a text instead of a blank spot.
 		DomainHint: get(SettingDomainHint, defaultDomainHint),
+		// Both folder link features default to on: they are opt-in per link,
+		// so nothing changes for existing folders until the owner acts.
+		FolderLinkPassword: get(SettingFolderLinkPassword, "1") == "1",
+		FolderLinkReadme:   get(SettingFolderLinkReadme, "1") == "1",
 		// Privacy and feature switches; the defaults keep the historical
 		// behaviour (masked IPs, no search, admin blocks on, user blocks off).
 		MaskIP:       get(SettingMaskIP, "1") == "1",
