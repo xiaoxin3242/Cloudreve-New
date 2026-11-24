@@ -71,6 +71,7 @@ h1{font-size:20px;font-weight:600;margin:0 0 4px;word-break:break-all}
 .size{color:var(--muted);font-size:12px;white-space:nowrap}
 .updated{color:var(--muted);font-size:12px;white-space:nowrap;width:150px;text-align:right}
 @media (max-width:640px){.updated{display:none}.wrap{padding-top:18px}}
+@media (max-width:400px){.size{display:none}}
 .empty{padding:36px 16px;text-align:center;color:var(--muted)}
 .readme{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px 18px;margin-bottom:14px;max-height:480px;overflow:auto;font-size:13px}
 .readme h1,.readme h2,.readme h3{font-size:15px;margin:10px 0 6px}
@@ -90,7 +91,7 @@ h1{font-size:20px;font-weight:600;margin:0 0 4px;word-break:break-all}
 <body>
 <div class="wrap">
    <h1>{{.Folder}}</h1>
-  <div class="meta">{{.SiteName}} &middot; {{len .Entries}} item(s)</div>
+  <div class="meta">{{.SiteName}} &middot; {{len .Entries}} 个文件 / items</div>
   {{if .Readme}}<div class="readme">{{.Readme}}</div>{{end}}
   <div class="list">
     {{if .HasUp}}<a class="row" href="{{.Parent}}"><span class="icon folder">..</span><span class="name">..</span></a>{{end}}
@@ -102,7 +103,7 @@ h1{font-size:20px;font-weight:600;margin:0 0 4px;word-break:break-all}
       <span class="updated">{{.Updated}}</span>
     </a>
     {{else}}
-    <div class="empty">This folder is empty.</div>
+    <div class="empty">此文件夹为空 / This folder is empty.</div>
     {{end}}
   </div>
 </div>
@@ -312,7 +313,7 @@ const maxReadmeSize = 256 * 1024
 // embed without an additional sanitizer.
 func fetchFolderReadme(ctx context.Context, m manager.FileManager, entries []manager.FolderDirectLinkEntry) template.HTML {
 	for _, entry := range entries {
-		if entry.Folder || entry.File.Name() != "README.md" {
+		if entry.Folder || !strings.EqualFold(entry.File.Name(), "README.md") {
 			continue
 		}
 		if entry.File.Size() > maxReadmeSize {

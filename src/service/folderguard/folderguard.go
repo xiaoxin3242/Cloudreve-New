@@ -65,7 +65,7 @@ func Ensure(c *gin.Context, dep dependency.Dep, linkID int, hash string) bool {
 			return false
 		}
 		recordFailure(c.ClientIP())
-		renderForm(c, dep, "Incorrect password, please try again.")
+		renderForm(c, dep, "密码错误，请重试。 / Incorrect password, please try again.")
 		return false
 	}
 
@@ -117,6 +117,16 @@ func throttle(ip string) bool {
 func recordFailure(ip string) {
 	throttleMu.Lock()
 	defer throttleMu.Unlock()
+	// Lazy cleanup: keep the map bounded by dropping stale entries once it
+	// grows past a generous ceiling.
+	if len(failures) > 10000 {
+		now := time.Now()
+		for k, a := range failures {
+			if now.Sub(a.lastFailure) >= lockTTL {
+				delete(failures, k)
+			}
+		}
+	}
 	a, ok := failures[ip]
 	if !ok {
 		a = &attempt{}
@@ -134,7 +144,7 @@ func resetFailures(ip string) {
 
 func renderLocked(c *gin.Context, dep dependency.Dep) {
 	c.Header("Cache-Control", "no-store")
-	c.String(http.StatusTooManyRequests, "Too many attempts, please try again later.")
+	c.String(http.StatusTooManyRequests, "尝试次数过多，请稍后再试。 / Too many attempts, please try again later.")
 }
 
 func renderForm(c *gin.Context, dep dependency.Dep, message string) {
