@@ -17,7 +17,7 @@ if /i "%TARGET_OS%"=="linux" (
     set "BIN=cloudreve.exe"
 )
 
-set "VERSION=4.21.34"
+set "VERSION=4.21.35"
 set "ROOT=%cd%"
 set "WEB=%ROOT%\web"
 set "SRC=%ROOT%\src"
