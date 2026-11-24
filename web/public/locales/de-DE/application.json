@@ -691,7 +691,9 @@
     "folderLinkPasswordInvalid": "Das Passwort muss 4-72 Zeichen lang sein",
     "folderLinkPasswordModeFull": "Vollständiger Schutz (Liste + alle Dateipfade)",
     "folderLinkPasswordModeListing": "Nur Listenseite",
-    "folderLinkPasswordModeListingDes": "Das Durchsuchen der Dateiliste erfordert das Passwort; direkte Dateipfade (z. B. /1.bin) bleiben offen. Der Dateiname ist das Zugriffstoken."
+    "folderLinkPasswordModeListingDes": "Das Durchsuchen der Dateiliste erfordert das Passwort; direkte Dateipfade (z. B. /1.bin) bleiben offen. Der Dateiname ist das Zugriffstoken.",
+    "folderLinkPasswordModeDownload": "Nur Downloads",
+    "folderLinkPasswordModeDownloadDes": "Die Dateiliste kann frei durchsucht werden; das Herunterladen einer Datei (Klick auf eine Zeile oder Anhängen eines Pfads) erfordert das Passwort."
   },
   "uploader": {
     "fileCopyName": "Kopie_",

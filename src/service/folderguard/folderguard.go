@@ -73,6 +73,18 @@ func Ensure(c *gin.Context, dep dependency.Dep, linkID int, hash string) bool {
 	return false
 }
 
+// Unlocked reports whether the request carries a valid unlock cookie for
+// the given link, without rendering anything. Callers use it to decide
+// between "open" and "guarded" presentations (e.g. the download-only scope
+// renders the listing but swaps the download links).
+func Unlocked(c *gin.Context, dep dependency.Dep, linkID int, hash string) bool {
+	if hash == "" {
+		return true
+	}
+	v, err := c.Cookie(cookieName(dep, linkID))
+	return err == nil && v == derive(hash)
+}
+
 // derive turns the stored bcrypt hash into the cookie value. The hash itself
 // is a random salted string, so hashing it again yields a stable token that
 // automatically invalidates whenever the password changes.

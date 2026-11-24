@@ -7,6 +7,7 @@ import (
 	"html/template"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 
 	htmlpkg "golang.org/x/net/html"
@@ -142,10 +143,14 @@ func RedirectFolderDirectLink(c *gin.Context, name string) error {
 	// straight through, a protected link renders the unlock form until a
 	// valid cookie is present. A failed hash lookup (e.g. the column not
 	// migrated yet) degrades to "no password" with a warning instead of
-	// turning every folder link into a 404.
+	// turning every folder link into a 404. The "download only" scope leaves
+	// the browsing page open on purpose.
 	if hash, hashErr := dep.DirectLinkClient().GetPasswordHash(ctx, dl.ID); hashErr == nil {
-		if !folderguard.Ensure(c, dep, dl.ID, hash) {
-			return nil
+		scope, scopeErr := dep.DirectLinkClient().GetPasswordScope(ctx, dl.ID)
+		if scopeErr != nil || (scope != inventory.PasswordScopeListingOnly && scope != inventory.PasswordScopeDownloadOnly) {
+			if !folderguard.Ensure(c, dep, dl.ID, hash) {
+				return nil
+			}
 		}
 	} else {
 		dep.Logger().Warning("Failed to read the folder link password (id %d): %s", dl.ID, hashErr)
@@ -157,6 +162,19 @@ func RedirectFolderDirectLink(c *gin.Context, name string) error {
 	if err != nil {
 		return err
 	}
+
+	// Download-only scope: the visitor may browse the listing, but the row
+	// links must not hand out the direct child URLs - point them at the
+	// guarded sub-path instead, so clicking a file leads through the
+	// password gate (unlock bounces straight to the download).
+	downloadOnlyLocked := false
+	if hash, hashErr := dep.DirectLinkClient().GetPasswordHash(ctx, dl.ID); hashErr == nil && hash != "" {
+		if scope, scopeErr := dep.DirectLinkClient().GetPasswordScope(ctx, dl.ID); scopeErr == nil &&
+			scope == inventory.PasswordScopeDownloadOnly && !folderguard.Unlocked(c, dep, dl.ID, hash) {
+			downloadOnlyLocked = true
+		}
+	}
+	listingBase := c.Request.URL.EscapedPath()
 
 	page := folderDirectLinkPage{
 		SiteName: firstNonEmpty(settings.SiteBasic(c).Name, "Cloudreve"),
@@ -195,9 +213,14 @@ func RedirectFolderDirectLink(c *gin.Context, name string) error {
 			icon = "DIR"
 		}
 
+		entryURL := entry.Url
+		if downloadOnlyLocked {
+			// Same guarded path form the sub-link route understands.
+			entryURL = listingBase + "/" + url.PathEscape(entry.File.Name())
+		}
 		page.Entries = append(page.Entries, folderDirectLinkPageEntry{
 			Name:     entry.File.Name(),
-			Url:      entry.Url,
+			Url:      entryURL,
 			Size:     formatDirectLinkSize(entry.File, entry.Folder),
 			Folder:   entry.Folder,
 			Updated:  entry.File.UpdatedAt().Local().Format("2006-01-02 15:04"),

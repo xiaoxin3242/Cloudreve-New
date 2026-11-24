@@ -687,7 +687,9 @@
     "folderLinkPasswordInvalid": "La contraseña debe tener entre 4 y 72 caracteres",
     "folderLinkPasswordModeFull": "Protección completa (lista + todas las rutas)",
     "folderLinkPasswordModeListing": "Solo la página de lista",
-    "folderLinkPasswordModeListingDes": "Ver la lista requiere la contraseña; las rutas directas (p. ej. /1.bin) quedan abiertas. El nombre del archivo actúa como credencial."
+    "folderLinkPasswordModeListingDes": "Ver la lista requiere la contraseña; las rutas directas (p. ej. /1.bin) quedan abiertas. El nombre del archivo actúa como credencial.",
+    "folderLinkPasswordModeDownload": "Solo descargas",
+    "folderLinkPasswordModeDownloadDes": "La lista puede navegarse libremente; descargar un archivo (pulsar una fila o añadir una ruta) requiere la contraseña."
   },
   "uploader": {
     "fileCopyName": "Copia de ",

@@ -634,7 +634,9 @@
     "folderLinkPasswordInvalid": "Hasło musi mieć od 4 do 72 znaków",
     "folderLinkPasswordModeFull": "Pełna ochrona (lista + wszystkie ścieżki)",
     "folderLinkPasswordModeListing": "Tylko strona listy",
-    "folderLinkPasswordModeListingDes": "Przeglądanie listy wymaga hasła; bezpośrednie ścieżki (np. /1.bin) pozostają otwarte. Nazwa pliku jest tokenem dostępu."
+    "folderLinkPasswordModeListingDes": "Przeglądanie listy wymaga hasła; bezpośrednie ścieżki (np. /1.bin) pozostają otwarte. Nazwa pliku jest tokenem dostępu.",
+    "folderLinkPasswordModeDownload": "Tylko pobieranie",
+    "folderLinkPasswordModeDownloadDes": "Listę plików można przeglądać swobodnie; pobranie pliku (kliknięcie wiersza lub dopisanie ścieżki) wymaga hasła."
   },
   "uploader": {
     "fileCopyName": "Kopia ",

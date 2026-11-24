@@ -219,9 +219,11 @@ const DirectLinks = () => {
               onPassword={(target) => {
                 setPasswordTarget(target);
                 setPasswordValue("");
-                // Echo the stored mode: opening an existing "listing only"
-                // protection must preselect that option, not the default.
-                setPasswordMode(target.password_scope === 1 ? 1 : 0);
+                // Echo the stored mode: opening an existing scoped protection
+                // must preselect that option, not the default.
+                setPasswordMode(
+                  target.password_scope === 1 || target.password_scope === 2 ? target.password_scope : 0,
+                );
               }}
             />
           ) : (
@@ -299,6 +301,20 @@ const DirectLinks = () => {
                     </Typography>
                     <Typography variant="caption" color="text.secondary">
                       {t("application:modals.folderLinkPasswordModeListingDes")}
+                    </Typography>
+                  </Stack>
+                }
+              />
+              <FormControlLabel
+                value={2}
+                control={<Radio size="small" />}
+                label={
+                  <Stack>
+                    <Typography variant="body2">
+                      {t("application:modals.folderLinkPasswordModeDownload")}
+                    </Typography>
+                    <Typography variant="caption" color="text.secondary">
+                      {t("application:modals.folderLinkPasswordModeDownloadDes")}
                     </Typography>
                   </Stack>
                 }

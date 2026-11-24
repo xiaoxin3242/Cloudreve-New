@@ -687,7 +687,9 @@
     "folderLinkPasswordInvalid": "La password deve avere 4-72 caratteri",
     "folderLinkPasswordModeFull": "Protezione completa (elenco + tutti i percorsi)",
     "folderLinkPasswordModeListing": "Solo la pagina elenco",
-    "folderLinkPasswordModeListingDes": "La consultazione richiede la password; i percorsi diretti (es. /1.bin) restano aperti. Il nome del file è il token di accesso."
+    "folderLinkPasswordModeListingDes": "La consultazione richiede la password; i percorsi diretti (es. /1.bin) restano aperti. Il nome del file è il token di accesso.",
+    "folderLinkPasswordModeDownload": "Solo download",
+    "folderLinkPasswordModeDownloadDes": "L'elenco può essere sfogliato liberamente; scaricare un file (clic su una riga o aggiunta di un percorso) richiede la password."
   },
   "uploader": {
     "fileCopyName": "Copia di ",

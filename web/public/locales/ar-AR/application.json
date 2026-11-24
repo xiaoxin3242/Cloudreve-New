@@ -620,7 +620,9 @@
     "folderLinkPasswordInvalid": "يجب أن تتكون كلمة المرور من 4 إلى 72 حرفاً",
     "folderLinkPasswordModeFull": "حماية كاملة (القائمة + جميع مسارات الملفات)",
     "folderLinkPasswordModeListing": "صفحة القائمة فقط",
-    "folderLinkPasswordModeListingDes": "تصفح القائمة يتطلب كلمة المرور؛ المسارات المباشرة (مثل /1.bin) تبقى مفتوحة. اسم الملف نفسه هو رمز الوصول."
+    "folderLinkPasswordModeListingDes": "تصفح القائمة يتطلب كلمة المرور؛ المسارات المباشرة (مثل /1.bin) تبقى مفتوحة. اسم الملف نفسه هو رمز الوصول.",
+    "folderLinkPasswordModeDownload": "التنزيلات فقط",
+    "folderLinkPasswordModeDownloadDes": "يمكن تصفح قائمة الملفات بحرية؛ تنزيل أي ملف (النقر على صف أو إضافة مسار) يتطلب كلمة المرور."
   },
   "uploader": {
     "fileCopyName": "نسخة من ",

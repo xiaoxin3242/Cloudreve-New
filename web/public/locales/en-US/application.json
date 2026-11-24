@@ -973,7 +973,9 @@
     "folderLinkPasswordInvalid": "Password must be 4-72 characters",
     "folderLinkPasswordModeFull": "Full protection (listing + all file paths)",
     "folderLinkPasswordModeListing": "Listing page only",
-    "folderLinkPasswordModeListingDes": "Browsing the file list requires the password; direct file paths (e.g. /1.bin appended to the link) stay open. The file name itself acts as the access token."
+    "folderLinkPasswordModeListingDes": "Browsing the file list requires the password; direct file paths (e.g. /1.bin appended to the link) stay open. The file name itself acts as the access token.",
+    "folderLinkPasswordModeDownload": "Downloads only",
+    "folderLinkPasswordModeDownloadDes": "The file list can be browsed freely; downloading any file (clicking a row or appending a path) requires the password."
   },
   "uploader": {
     "fileCopyName": "Copy of ",

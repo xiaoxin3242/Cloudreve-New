@@ -1607,8 +1607,13 @@ func UserFolderLinkPassword(c *gin.Context) {
 	}
 	// Persist the protection scope alongside the hash (default full).
 	scope := inventory.PasswordScopeFull
-	if s.Mode != nil && *s.Mode == inventory.PasswordScopeListingOnly {
-		scope = inventory.PasswordScopeListingOnly
+	if s.Mode != nil {
+		switch *s.Mode {
+		case inventory.PasswordScopeListingOnly:
+			scope = inventory.PasswordScopeListingOnly
+		case inventory.PasswordScopeDownloadOnly:
+			scope = inventory.PasswordScopeDownloadOnly
+		}
 	}
 	if err := dep.DirectLinkClient().SetPasswordScope(c, id, scope); err != nil {
 		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeDBError, "failed to save the password scope", err)))

@@ -691,7 +691,9 @@
     "folderLinkPasswordInvalid": "Пароль должен содержать от 4 до 72 символов",
     "folderLinkPasswordModeFull": "Полная защита (список + все пути)",
     "folderLinkPasswordModeListing": "Только страница списка",
-    "folderLinkPasswordModeListingDes": "Просмотр списка требует пароля; прямые пути (напр. /1.bin) остаются открытыми. Имя файла служит токеном доступа."
+    "folderLinkPasswordModeListingDes": "Просмотр списка требует пароля; прямые пути (напр. /1.bin) остаются открытыми. Имя файла служит токеном доступа.",
+    "folderLinkPasswordModeDownload": "Только загрузки",
+    "folderLinkPasswordModeDownloadDes": "Список файлов можно свободно просматривать; скачивание файла (клик по строке или добавление пути) требует пароль."
   },
   "uploader": {
     "fileCopyName": "Копия_",

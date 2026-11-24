@@ -691,7 +691,9 @@
     "folderLinkPasswordInvalid": "A senha deve ter entre 4 e 72 caracteres",
     "folderLinkPasswordModeFull": "Proteção completa (lista + todos os caminhos)",
     "folderLinkPasswordModeListing": "Apenas a página de lista",
-    "folderLinkPasswordModeListingDes": "Ver a lista exige a senha; caminhos diretos (ex. /1.bin) permanecem abertos. O nome do arquivo é o token de acesso."
+    "folderLinkPasswordModeListingDes": "Ver a lista exige a senha; caminhos diretos (ex. /1.bin) permanecem abertos. O nome do arquivo é o token de acesso.",
+    "folderLinkPasswordModeDownload": "Apenas downloads",
+    "folderLinkPasswordModeDownloadDes": "A lista pode ser navegada livremente; baixar um arquivo (clicar numa linha ou acrescentar um caminho) exige a senha."
   },
   "uploader": {
     "fileCopyName": "Cópia de ",

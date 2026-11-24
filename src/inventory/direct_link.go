@@ -20,9 +20,12 @@ const (
 
 	// Password scopes for folder direct links: full protection guards the
 	// listing AND every child path; listing-only guards the browsing page
-	// while direct child paths stay open (the file name acts as the token).
-	PasswordScopeFull      = 0
+	// while direct child paths stay open (the file name acts as the token);
+	// download-only leaves the browsing page open but guards every child
+	// path (visitors see what is inside, downloading needs the password).
+	PasswordScopeFull        = 0
 	PasswordScopeListingOnly = 1
+	PasswordScopeDownloadOnly = 2
 )
 
 type (

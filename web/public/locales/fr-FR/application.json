@@ -691,7 +691,9 @@
     "folderLinkPasswordInvalid": "Le mot de passe doit contenir 4 à 72 caractères",
     "folderLinkPasswordModeFull": "Protection complète (liste + tous les chemins)",
     "folderLinkPasswordModeListing": "Page de liste uniquement",
-    "folderLinkPasswordModeListingDes": "La navigation nécessite le mot de passe ; les chemins directs (ex. /1.bin) restent ouverts. Le nom de fichier sert de jeton d'accès."
+    "folderLinkPasswordModeListingDes": "La navigation nécessite le mot de passe ; les chemins directs (ex. /1.bin) restent ouverts. Le nom de fichier sert de jeton d'accès.",
+    "folderLinkPasswordModeDownload": "Téléchargements uniquement",
+    "folderLinkPasswordModeDownloadDes": "La liste peut être parcourue librement ; le téléchargement d'un fichier (clic sur une ligne ou ajout d'un chemin) demande le mot de passe."
   },
   "uploader": {
     "fileCopyName": "Copie de ",
