@@ -182,8 +182,15 @@ func RedirectFolderDirectLink(c *gin.Context, name string) error {
 	}
 	// Optional README.md announcement (opt-in per folder: the file must exist,
 	// and the admin switch only gates whether the feature is available at all).
+	// While a download-only lock is active the announcement must resolve
+	// relative references to the guarded path too, or it would hand out the
+	// direct download URLs for free.
+	readmeGuardBase := ""
+	if downloadOnlyLocked {
+		readmeGuardBase = listingBase
+	}
 	if shortlink.LoadSettings(c, dep).FolderLinkReadme {
-		page.Readme = fetchFolderReadme(managerCtx, m, listing.Entries)
+		page.Readme = fetchFolderReadme(managerCtx, m, listing.Entries, readmeGuardBase)
 	}
 	// Uri() is guaranteed non-nil here (GetFolderDirectLinkEntries rejects
 	// otherwise), but DirUri is still called defensively.
@@ -342,11 +349,18 @@ const maxReadmeSize = 256 * 1024
 // failure simply yields an empty announcement. Raw HTML inside the markdown
 // is stripped by the renderer (SkipHTML) and the output additionally passes
 // an attribute sanitizer, so it is safe to embed. Relative image/link
-// references resolve to the direct link of the matching child entry.
-func fetchFolderReadme(ctx context.Context, m manager.FileManager, entries []manager.FolderDirectLinkEntry) template.HTML {
+// references resolve to the direct link of the matching child entry - unless
+// guardedBase is set (download-only scope, not yet unlocked), in which case
+// they resolve to the password-guarded sub-path so the announcement cannot
+// leak download URLs.
+func fetchFolderReadme(ctx context.Context, m manager.FileManager, entries []manager.FolderDirectLinkEntry, guardedBase string) template.HTML {
 	links := make(map[string]string, len(entries))
 	for _, entry := range entries {
-		links[entry.File.Name()] = entry.Url
+		if guardedBase != "" {
+			links[entry.File.Name()] = guardedBase + "/" + url.PathEscape(entry.File.Name())
+		} else {
+			links[entry.File.Name()] = entry.Url
+		}
 	}
 	for _, entry := range entries {
 		if entry.Folder || !strings.EqualFold(entry.File.Name(), "README.md") {
