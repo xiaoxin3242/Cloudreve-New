@@ -40,6 +40,8 @@ $:
             echo "building binaries for version: $VERSION (commit $SHA7)"
             apt-get update -qq && apt-get install -y -qq zip >/dev/null
             export GOPROXY="${GOPROXY:-https://goproxy.cn,direct}"
+            ROOT="$(pwd)"
+            DIST="$ROOT/dist"
             cd src
             go mod download
             LDFLAGS="-s -w \
@@ -49,7 +51,7 @@ $:
 
             # 目标矩阵与 src/.goreleaser.yaml 保持一致（含其 ignore 规则）。
             # 注意：CNB 的 script 用 POSIX sh 执行，禁用 bash 数组。
-            rm -rf ../dist && mkdir -p ../dist
+            rm -rf "$DIST" /tmp/pkg && mkdir -p "$DIST" /tmp/pkg
             for t in "linux amd64 -" "linux arm64 -" "linux loong64 -" \
                      "linux arm 5" "linux arm 6" "linux arm 7" \
                      "windows amd64 -" "windows arm64 -" \
@@ -72,18 +74,18 @@ $:
               cp LICENSE NOTICE /tmp/pkg/
               if [ "$os" = "windows" ]; then
                 mv /tmp/pkg/cloudreve /tmp/pkg/cloudreve.exe
-                (cd /tmp/pkg && zip -q -r "../dist/${name}.zip" cloudreve.exe LICENSE NOTICE)
+                (cd /tmp/pkg && zip -q -r "$DIST/${name}.zip" cloudreve.exe LICENSE NOTICE)
               else
-                (cd /tmp/pkg && tar --owner=0 --group=0 -czf "../dist/${name}.tar.gz" cloudreve LICENSE NOTICE)
+                (cd /tmp/pkg && tar --owner=0 --group=0 -czf "$DIST/${name}.tar.gz" cloudreve LICENSE NOTICE)
               fi
             done
 
             # 校验和 + 发行说明（CHANGELOG 首个版本段落）
-            (cd ../dist && sha256sum -- * > checksums.txt)
-            cd ..
+            (cd "$DIST" && sha256sum -- * > checksums.txt)
+            cd "$ROOT"
             awk '/^## /{n++} n==1' CHANGELOG.md > release-notes.md
             echo "--- artifacts ---"
-            ls -l dist/
+            ls -l "$DIST"
             echo "--- release notes ---"
             head -5 release-notes.md
 
