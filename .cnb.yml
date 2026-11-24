@@ -1,0 +1,109 @@
+# CNB（cnb.cool）发布流水线 —— 复刻 .github/workflows/release.yml 的 binaries job。
+# 仅在推送 v* 标签时触发；构建前端并嵌入、交叉编译全平台二进制、生成校验和，
+# 通过 git:release 创建 Release，并用 attachments 插件把产物上传为 Release 附件。
+# 代码版本取自 Tag 本身（tag_push 事件的代码版本为当前 Tag），因此本文件必须
+# 包含在被打的 Tag 里才会生效。
+
+$:
+  tag_push:
+    - name: release
+      runner:
+        cpus: 8
+      stages:
+        # ---------- 1. 前端构建 + 资产嵌入（node 环境） ----------
+        - name: build-frontend
+          image: node:22
+          script: |
+            set -e
+            VERSION="${CNB_BRANCH#v}"
+            echo "building frontend for version: $VERSION"
+            apt-get update -qq && apt-get install -y -qq zip unzip >/dev/null
+            corepack enable
+            cd src
+            ./.build/build-assets.sh "$VERSION"
+            # 校验嵌入的版本号
+            python3 - <<'PY'
+            import json, zipfile
+            z = zipfile.ZipFile("application/statics/assets.zip")
+            names = z.namelist()
+            assert any(n == "assets/build/index.html" for n in names), "index.html missing"
+            print("embedded version.json:", z.read("assets/build/version.json"))
+            PY
+
+        # ---------- 2. 交叉编译全平台二进制（go 环境） ----------
+        - name: build-binaries
+          image: golang:1.26
+          script: |
+            set -e
+            VERSION="${CNB_BRANCH#v}"
+            SHA7="$(git rev-parse --short HEAD)"
+            echo "building binaries for version: $VERSION (commit $SHA7)"
+            apt-get update -qq && apt-get install -y -qq zip >/dev/null
+            export GOPROXY="${GOPROXY:-https://goproxy.cn,direct}"
+            cd src
+            go mod download
+            LDFLAGS="-s -w \
+              -X github.com/cloudreve/Cloudreve/v4/application/constants.BackendVersion=$VERSION \
+              -X github.com/cloudreve/Cloudreve/v4/application/constants.LastCommit=$SHA7 \
+              -X github.com/cloudreve/Cloudreve/v4/application/constants.IsPro=false"
+
+            # 目标矩阵与 src/.goreleaser.yaml 保持一致（含其 ignore 规则）
+            TARGETS=(
+              "linux amd64 -"
+              "linux arm64 -"
+              "linux loong64 -"
+              "linux arm 5"
+              "linux arm 6"
+              "linux arm 7"
+              "windows amd64 -"
+              "windows arm64 -"
+              "darwin amd64 -"
+              "darwin arm64 -"
+              "freebsd amd64 -"
+              "freebsd arm64 -"
+            )
+
+            rm -rf ../dist && mkdir -p ../dist
+            for t in "${TARGETS[@]}"; do
+              set -- $t
+              os="$1"; arch="$2"; arm="$3"
+              suffix=""
+              [ "$arch" = "arm" ] && suffix="v$arm"
+              name="cloudreve_${VERSION}_${os}_${arch}${suffix}"
+              echo "== building $name"
+              rm -rf /tmp/pkg && mkdir -p /tmp/pkg
+              goarm_env=()
+              [ "$arch" = "arm" ] && goarm_env=("GOARM=$arm")
+              env GOOS="$os" GOARCH="$arch" CGO_ENABLED=0 "${goarm_env[@]}" \
+                go build -trimpath -ldflags "$LDFLAGS" -o /tmp/pkg/cloudreve .
+              cp LICENSE NOTICE /tmp/pkg/
+              if [ "$os" = "windows" ]; then
+                mv /tmp/pkg/cloudreve /tmp/pkg/cloudreve.exe
+                (cd /tmp/pkg && zip -q -r "../dist/${name}.zip" cloudreve.exe LICENSE NOTICE)
+              else
+                (cd /tmp/pkg && tar --owner=0 --group=0 -czf "../dist/${name}.tar.gz" cloudreve LICENSE NOTICE)
+              fi
+            done
+
+            # 校验和 + 发行说明（CHANGELOG 首个版本段落）
+            (cd ../dist && sha256sum -- * > checksums.txt)
+            cd ..
+            awk '/^## /{n++} n==1' CHANGELOG.md > release-notes.md
+            echo "--- artifacts ---"
+            ls -l dist/
+            echo "--- release notes ---"
+            head -5 release-notes.md
+
+        # ---------- 3. 创建 Release ----------
+        - name: create-release
+          type: git:release
+          options:
+            title: Cloudreve-New ${CNB_BRANCH}
+            descriptionFromFile: release-notes.md
+
+        # ---------- 4. 上传产物到 Release 附件 ----------
+        - name: upload-artifacts
+          image: cnbcool/attachments:latest
+          settings:
+            attachments:
+              - dist/*
