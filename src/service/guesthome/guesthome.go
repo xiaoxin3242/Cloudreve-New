@@ -10,6 +10,7 @@ import (
 	"github.com/cloudreve/Cloudreve/v4/application/constants"
 	"github.com/cloudreve/Cloudreve/v4/application/dependency"
 	"github.com/cloudreve/Cloudreve/v4/pkg/serializer"
+	"github.com/cloudreve/Cloudreve/v4/service/shortlink"
 	"github.com/gin-gonic/gin"
 )
 
@@ -148,6 +149,12 @@ func TryServe(c *gin.Context, dep dependency.Dep) bool {
 
 	settings := LoadSettings(c.Request.Context(), dep)
 	if !settings.Enabled {
+		return false
+	}
+
+	// A host configured as "short links only" keeps its dedicated behaviour:
+	// its own 302 fallback must win over the guest landing page.
+	if _, ok := shortlink.FallbackForHost(c.Request.Context(), dep, c.Request.Host); ok {
 		return false
 	}
 

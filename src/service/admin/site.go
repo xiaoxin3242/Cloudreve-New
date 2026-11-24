@@ -19,6 +19,7 @@ import (
 	"github.com/cloudreve/Cloudreve/v4/pkg/setting"
 	"github.com/cloudreve/Cloudreve/v4/pkg/thumb"
 	"github.com/cloudreve/Cloudreve/v4/pkg/util"
+	"github.com/cloudreve/Cloudreve/v4/service/guesthome"
 	"github.com/gin-gonic/gin"
 	"github.com/samber/lo"
 )
@@ -284,6 +285,10 @@ var (
 		"fts_tika_endpoint":                          tikaPostProcessor,
 		"fts_tika_exts":                              tikaPostProcessor,
 		"fts_tika_max_file_size":                     tikaPostProcessor,
+		// Drop the guest home render cache so the admin preview right after a
+		// save shows the fresh content.
+		"guest_home_enabled":                         guestHomeInvalidatePostProcessor,
+		"guest_home_html":                            guestHomeInvalidatePostProcessor,
 	}
 )
 
@@ -346,6 +351,13 @@ func (s *SetSettingService) SetSetting(c *gin.Context) (map[string]string, error
 	}
 
 	return s.Settings, nil
+}
+
+// guestHomeInvalidatePostProcessor drops the guest home render cache after a
+// save, so the admin preview immediately reflects the new content.
+func guestHomeInvalidatePostProcessor(ctx context.Context, settings map[string]string) error {
+	guesthome.InvalidateSettings()
+	return nil
 }
 
 func siteUrlPreProcessor(ctx context.Context, settings map[string]string) error {
