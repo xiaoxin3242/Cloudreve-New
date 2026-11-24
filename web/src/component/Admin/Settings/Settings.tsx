@@ -366,6 +366,8 @@ const Settings = () => {
                     "headless_footer_html",
                     "headless_bottom_html",
                     "sidebar_bottom_html",
+                    "guest_home_enabled",
+                    "guest_home_html",
                   ]}
                 >
                   <Appearance />

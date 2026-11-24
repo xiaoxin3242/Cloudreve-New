@@ -732,6 +732,8 @@ var DefaultSettings = map[string]string{
 	"headless_footer_html":                       "",
 	"headless_bottom_html":                       "",
 	"sidebar_bottom_html":                        "",
+	"guest_home_enabled":                         "0",
+	"guest_home_html":                            "",
 	"encrypt_master_key":                         "",
 	"encrypt_master_key_vault":                   "setting",
 	"encrypt_master_key_file":                    "",

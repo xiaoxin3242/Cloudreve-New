@@ -839,7 +839,14 @@
     "sharedWithMeLinkMode": "Baseado em links",
     "sharedWithMeAclMode": "Baseado em permissões",
     "sharedWithMeAclDes": "O modo baseado em links mostra apenas os atalhos de compartilhamento salvos nos arquivos do usuário. O modo baseado em permissões lista todos os links de compartilhamento válidos acessíveis pelas permissões do usuário atual, incluindo links compartilhados com todos.",
-    "ssoIconDes": "Nome do ícone <0>Iconify</0> ou URL da imagem, deixe vazio para usar o ícone padrão."
+    "ssoIconDes": "Nome do ícone <0>Iconify</0> ou URL da imagem, deixe vazio para usar o ícone padrão.",
+    "guestHomeTitle": "Página de destino para visitantes",
+    "guestHomeDes": "Quando ativada, visitantes sem sessão veem esta página ao abrir a raiz do site (usuários logados entram normalmente no app). Variáveis entre chaves são substituídas na renderização. O HTML personalizado não é filtrado, revise o conteúdo. Um editor vazio usa o modelo padrão integrado.",
+    "guestHomeEnabled": "Ativar página inicial personalizada para visitantes",
+    "guestHomePreview": "Visualizar",
+    "guestHomeInsertDefault": "Inserir modelo padrão",
+    "guestHomeVarsTitle": "Variáveis suportadas",
+    "guestHomeVarsHint": "Blocos condicionais: {if RegisterEnabled}...{else}...{/if} dependem do interruptor de registro. Referências relativas que correspondem a um arquivo da pasta vinculada são resolvidas para o link direto dele. A página se adapta a celulares/tablets/desktops."
   },
   "giftCodes": {
     "giftCodesSettings": "Códigos de Presente",

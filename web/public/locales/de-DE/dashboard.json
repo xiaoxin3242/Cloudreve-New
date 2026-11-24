@@ -839,7 +839,14 @@
     "sharedWithMeLinkMode": "Linkbasiert",
     "sharedWithMeAclMode": "Berechtigungsbasiert",
     "sharedWithMeAclDes": "Der linkbasierte Modus zeigt nur Freigabeverknüpfungen an, die in den Dateien des Benutzers gespeichert sind. Der berechtigungsbasierte Modus zeigt alle gültigen Freigabelinks an, auf die der aktuelle Benutzer zugreifen darf, einschließlich für alle freigegebener Links.",
-    "ssoIconDes": "<0>Iconify</0> Icon-Name oder Bild-URL, leer lassen für Standard-Icon."
+    "ssoIconDes": "<0>Iconify</0> Icon-Name oder Bild-URL, leer lassen für Standard-Icon.",
+    "guestHomeTitle": "Gast-Landingpage",
+    "guestHomeDes": "Wenn aktiviert, sehen Besucher ohne Login diese Seite beim Öffnen der Site-URL (angemeldete Nutzer gelingen wie gewohnt in die App). Variablen in geschweiften Klammern werden beim Rendern ersetzt. Benutzerdefiniertes HTML wird nicht gefiltert, bitte sorgfältig prüfen. Bei leerem Editor wird die eingebaute Standardvorlage verwendet.",
+    "guestHomeEnabled": "Benutzerdefinierte Gast-Startseite aktivieren",
+    "guestHomePreview": "Vorschau",
+    "guestHomeInsertDefault": "Standardvorlage einfügen",
+    "guestHomeVarsTitle": "Unterstützte Variablen",
+    "guestHomeVarsHint": "Bedingungsblöcke: {if RegisterEnabled}...{else}...{/if} verzweigen je nach Registrierungsschalter. Relative Verweise, die einer Datei im verknüpften Ordner entsprechen, werden zu deren Direktlink aufgelöst. Die Seite reagiert auf Mobil/Tablet/Desktop."
   },
   "giftCodes": {
     "giftCodesSettings": "Geschenkcodes",

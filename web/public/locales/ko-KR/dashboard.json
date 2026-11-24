@@ -838,7 +838,14 @@
     "sharedWithMeLinkMode": "링크 기반",
     "sharedWithMeAclMode": "권한 기반",
     "sharedWithMeAclDes": "링크 기반 모드는 사용자 파일에 저장된 공유 바로가기만 표시합니다. 권한 기반 모드는 모든 사용자에게 공유된 링크를 포함하여 현재 사용자가 권한으로 접근할 수 있는 모든 유효한 공유 링크를 표시합니다.",
-    "ssoIconDes": "<0>Iconify</0> 아이콘 이름 또는 이미지 URL, 기본 아이콘을 사용하려면 비워두세요."
+    "ssoIconDes": "<0>Iconify</0> 아이콘 이름 또는 이미지 URL, 기본 아이콘을 사용하려면 비워두세요.",
+    "guestHomeTitle": "게스트 랜딩 페이지",
+    "guestHomeDes": "켜면 로그인하지 않은 방문자가 사이트 루트를 열 때 이 페이지가 표시됩니다(로그인 사용자는 정상적으로 앱 진입). 중괄호 변수는 렌더링 시 치환됩니다. 사용자 지정 HTML은 보안 필터링을 하지 않으므로 내용을 검토하세요. 편집기가 비어 있으면 기본 템플릿을 사용합니다.",
+    "guestHomeEnabled": "사용자 지정 게스트 홈 사용",
+    "guestHomePreview": "미리보기",
+    "guestHomeInsertDefault": "기본 템플릿 삽입",
+    "guestHomeVarsTitle": "지원 변수",
+    "guestHomeVarsHint": "조건 블록: {if RegisterEnabled}...{else}...{/if}는 등록 스위치에 따라 분기됩니다. 링크된 폴더의 파일명과 일치하는 상대 참조는 해당 파일의 다이렉트 링크로 해석됩니다. 페이지는 모바일/태블릿/데스크톱에 대응합니다."
   },
   "giftCodes": {
     "giftCodesSettings": "기프트 코드",

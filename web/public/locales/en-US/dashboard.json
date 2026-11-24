@@ -1227,7 +1227,14 @@
     "oidcEmailField": "Email",
     "oidcAvatarField": "Avatar",
     "oidcNameField": "Display Name",
-    "ssoIconDes": "<0>Iconify</0> icon name or image URL, leave empty to use default icon."
+    "ssoIconDes": "<0>Iconify</0> icon name or image URL, leave empty to use default icon.",
+    "guestHomeTitle": "Guest landing page",
+    "guestHomeDes": "Shown to visitors opening the site root without a login session when the switch is on. Variables in braces are substituted at render time; raw HTML is not filtered, review carefully. An empty editor falls back to the built-in default template.",
+    "guestHomeEnabled": "Enable custom guest home",
+    "guestHomePreview": "Preview",
+    "guestHomeInsertDefault": "Insert default template",
+    "guestHomeVarsTitle": "Supported variables",
+    "guestHomeVarsHint": "Condition blocks: {if RegisterEnabled}...{else}...{/if} render the branch depending on the registration switch. Relative image/link references that match a file in the linked folder are resolved automatically. The page always renders mobile-first: test on narrow screens before publishing."
   },
   "giftCodes": {
     "giftCodesSettings": "Gift Codes",

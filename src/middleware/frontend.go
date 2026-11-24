@@ -3,6 +3,7 @@ package middleware
 import (
 	"github.com/cloudreve/Cloudreve/v4/application/dependency"
 	"github.com/cloudreve/Cloudreve/v4/pkg/util"
+	"github.com/cloudreve/Cloudreve/v4/service/guesthome"
 	"github.com/cloudreve/Cloudreve/v4/service/shortlink"
 	"github.com/gin-gonic/gin"
 	"io"
@@ -16,6 +17,11 @@ func FrontendFileHandler(dep dependency.Dep) gin.HandlerFunc {
 	l := dep.Logger()
 
 	ignoreFunc := func(c *gin.Context) {
+		// The optional custom guest landing page owns the site root for
+		// anonymous visitors.
+		if guesthome.TryServe(c, dep) {
+			return
+		}
 		// Short links must keep working even when the frontend assets are missing.
 		if shortlink.TryServe(c, dep) {
 			return
@@ -55,6 +61,12 @@ func FrontendFileHandler(dep dependency.Dep) gin.HandlerFunc {
 			strings.HasPrefix(path, "/s/") ||
 			path == "/manifest.json" {
 			c.Next()
+			return
+		}
+
+		// The optional custom guest landing page owns the site root for
+		// anonymous visitors.
+		if guesthome.TryServe(c, dep) {
 			return
 		}
 

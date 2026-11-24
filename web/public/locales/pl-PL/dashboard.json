@@ -832,7 +832,14 @@
     "sharedWithMeMode": "Tryb „Udostępnione dla mnie”",
     "sharedWithMeLinkMode": "Na podstawie linków",
     "sharedWithMeAclMode": "Na podstawie uprawnień",
-    "sharedWithMeAclDes": "Tryb oparty na linkach pokazuje tylko skróty udostępnień zapisane w plikach użytkownika. Tryb oparty na uprawnieniach pokazuje wszystkie prawidłowe linki dostępne dla bieżącego użytkownika, w tym linki udostępnione wszystkim."
+    "sharedWithMeAclDes": "Tryb oparty na linkach pokazuje tylko skróty udostępnień zapisane w plikach użytkownika. Tryb oparty na uprawnieniach pokazuje wszystkie prawidłowe linki dostępne dla bieżącego użytkownika, w tym linki udostępnione wszystkim.",
+    "guestHomeTitle": "Strona docelowa dla gości",
+    "guestHomeDes": "Po włączeniu odwiedzający bez sesji zobaczą tę stronę otwierając katalog główny witryny (zalogowani użytkownicy wchodzą normalnie do aplikacji). Zmienne w nawiasach klamrowych są podstawiane przy renderowaniu. Własny HTML nie jest filtrowany, sprawdź jego treść. Pusty edytor używa wbudowanego domyślnego szablonu.",
+    "guestHomeEnabled": "Włącz niestandardową stronę główną dla gości",
+    "guestHomePreview": "Podgląd",
+    "guestHomeInsertDefault": "Wstaw domyślny szablon",
+    "guestHomeVarsTitle": "Obsługiwane zmienne",
+    "guestHomeVarsHint": "Bloki warunkowe: {if RegisterEnabled}...{else}...{/if} zależą od przełącznika rejestracji. Względne odwołania pasujące do pliku w powiązanym folderze są rozwiązywane do jego linku bezpośredniego. Strona dostosowuje się do telefonów/tabletów/komputerów."
   },
   "giftCodes": {
     "giftCodesSettings": "Kody podarunkowe",

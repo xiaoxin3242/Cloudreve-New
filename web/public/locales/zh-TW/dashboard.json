@@ -839,7 +839,14 @@
     "sharedWithMeLinkMode": "基於連結",
     "sharedWithMeAclMode": "基於權限",
     "sharedWithMeAclDes": "基於連結模式只展示儲存在使用者檔案中的分享捷徑。基於權限模式會列出目前使用者透過權限設定可存取的所有有效分享連結，包括分享給所有人的連結。",
-    "ssoIconDes": "<0>Iconify</0> 圖示名稱或圖像 URL，留空使用預設圖示。"
+    "ssoIconDes": "<0>Iconify</0> 圖示名稱或圖像 URL，留空使用預設圖示。",
+    "guestHomeTitle": "訪客首頁（自訂落地頁）",
+    "guestHomeDes": "開啟後，未登入訪客開啟網站首頁時顯示此頁面（已登入使用者正常進入網碟）。花括號變數會在渲染時替換；自訂 HTML 不會做安全過濾，請自行審查內容。編輯器留空時使用內建預設範本。",
+    "guestHomeEnabled": "啟用自訂訪客首頁",
+    "guestHomePreview": "預覽頁面",
+    "guestHomeInsertDefault": "插入預設範本",
+    "guestHomeVarsTitle": "支援的變數",
+    "guestHomeVarsHint": "條件塊：{if RegisterEnabled}...{else}...{/if} 會根據註冊開關決定渲染哪個分支。相對引用（如圖片 shot.png）會自動解析為該檔案直鏈；未匹配的相對路徑會被移除。頁面自適應手機/平板/桌面，發布前請在窄屏下預覽確認。"
   },
   "giftCodes": {
     "giftCodesSettings": "禮品碼",

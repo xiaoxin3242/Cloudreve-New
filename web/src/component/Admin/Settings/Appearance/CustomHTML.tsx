@@ -1,13 +1,23 @@
 import { LoadingButton } from "@mui/lab";
 import {
+  Accordion,
+  AccordionDetails,
+  AccordionSummary,
   Box,
+  Button,
   CircularProgress,
   Container,
   FormControl,
+  FormControlLabel,
   Grid,
   Grid2,
   Paper,
   Stack,
+  Switch,
+  Table,
+  TableBody,
+  TableCell,
+  TableRow,
   Typography,
   useTheme,
 } from "@mui/material";
@@ -28,6 +38,7 @@ import PhoneLaptop from "../../../Icons/PhoneLaptop";
 import PhoneLaptopOutlined from "../../../Icons/PhoneLaptopOutlined";
 import SettingForm from "../../../Pages/Setting/SettingForm";
 import MonacoEditor from "../../../Viewers/CodeViewer/MonacoEditor";
+import { DEFAULT_GUEST_HOME_TEMPLATE, GUEST_HOME_VARIABLES } from "./guestHomeTemplate";
 import { SettingContext } from "../SettingWrapper";
 import { NoMarginHelperText } from "../Settings";
 
@@ -240,6 +251,78 @@ const CustomHTML = ({}: CustomHTMLProps) => {
             </Suspense>
             <NoMarginHelperText>{t("settings.sidebarBottomDes")}</NoMarginHelperText>
           </FormControl>
+        </SettingForm>
+        <SettingForm
+          title={t("settings.guestHomeTitle")}
+          lgWidth={5}
+          spacing={3}
+          secondary={
+            <Grid2 size={{ md: 7, xs: 12 }}>
+              <Stack spacing={1}>
+                <Button
+                  variant="outlined"
+                  onClick={() => window.open("/?preview=guest_home", "_blank")}
+                >
+                  {t("settings.guestHomePreview")}
+                </Button>
+                <Accordion sx={{ boxShadow: "none", "&:before": { display: "none" } }}>
+                  <AccordionSummary sx={{ minHeight: 36, "& .MuiAccordionSummary-content": { my: 0 } }}>
+                    <Typography variant="body2">{t("settings.guestHomeVarsTitle")}</Typography>
+                  </AccordionSummary>
+                  <AccordionDetails>
+                    <Table size="small">
+                      <TableBody>
+                        {GUEST_HOME_VARIABLES.map((v) => (
+                          <TableRow key={v.name}>
+                            <TableCell sx={{ fontFamily: "monospace", fontSize: "12px", whiteSpace: "nowrap" }}>
+                              {v.name}
+                            </TableCell>
+                            <TableCell sx={{ fontSize: "12px" }}>
+                              {t(`settings.guestHomeVar_${v.name.slice(1, -1)}`, { defaultValue: v.en })}
+                            </TableCell>
+                          </TableRow>
+                        ))}
+                      </TableBody>
+                    </Table>
+                    <Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: 1, whiteSpace: "pre-line" }}>
+                      {t("settings.guestHomeVarsHint")}
+                    </Typography>
+                  </AccordionDetails>
+                </Accordion>
+              </Stack>
+            </Grid2>
+          }
+        >
+          <Stack spacing={2}>
+            <FormControlLabel
+              control={
+                <Switch
+                  checked={values.guest_home_enabled === "1"}
+                  onChange={(e) => setSettings({ guest_home_enabled: e.target.checked ? "1" : "0" })}
+                />
+              }
+              label={t("settings.guestHomeEnabled")}
+            />
+            <FormControl fullWidth>
+              <Suspense fallback={<CircularProgress />}>
+                <MonacoEditor
+                  theme={theme.palette.mode === "dark" ? "vs-dark" : "vs"}
+                  value={values.guest_home_html ?? ""}
+                  height={"420px"}
+                  minHeight={"420px"}
+                  language={"html"}
+                  onChange={(e) => setSettings({ guest_home_html: e as string })}
+                />
+              </Suspense>
+              <NoMarginHelperText>{t("settings.guestHomeDes")}</NoMarginHelperText>
+            </FormControl>
+            <Button
+              variant="outlined"
+              onClick={() => setSettings({ guest_home_html: DEFAULT_GUEST_HOME_TEMPLATE })}
+            >
+              {t("settings.guestHomeInsertDefault")}
+            </Button>
+          </Stack>
         </SettingForm>
       </Stack>
     </Box>

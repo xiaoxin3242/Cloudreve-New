@@ -839,7 +839,14 @@
     "sharedWithMeLinkMode": "Basé sur les liens",
     "sharedWithMeAclMode": "Basé sur les autorisations",
     "sharedWithMeAclDes": "Le mode basé sur les liens affiche uniquement les raccourcis de partage enregistrés dans les fichiers de l'utilisateur. Le mode basé sur les autorisations affiche tous les liens valides accessibles à l'utilisateur actuel, y compris les liens partagés avec tout le monde.",
-    "ssoIconDes": "Nom d'icône <0>Iconify</0> ou URL d'image, laisser vide pour utiliser l'icône par défaut."
+    "ssoIconDes": "Nom d'icône <0>Iconify</0> ou URL d'image, laisser vide pour utiliser l'icône par défaut.",
+    "guestHomeTitle": "Page d'accueil invité",
+    "guestHomeDes": "Une fois activée, les visiteurs non connectés qui ouvrent la racine du site voient cette page (les utilisateurs connectés entrent normalement dans l'app). Les variables entre accolades sont substituées au rendu. Le HTML personnalisé n'est pas filtré, vérifiez son contenu. Un éditeur vide utilise le modèle par défaut intégré.",
+    "guestHomeEnabled": "Activer la page d'accueil invité personnalisée",
+    "guestHomePreview": "Aperçu",
+    "guestHomeInsertDefault": "Insérer le modèle par défaut",
+    "guestHomeVarsTitle": "Variables prises en charge",
+    "guestHomeVarsHint": "Blocs conditionnels : {if RegisterEnabled}...{else}...{/if} s'affichent selon l'interrupteur d'inscription. Les références relatives correspondant à un fichier du dossier lié sont résolues vers son lien direct. La page s'adapte aux mobiles/tablettes/bureaux."
   },
   "giftCodes": {
     "giftCodesSettings": "Codes cadeaux",
