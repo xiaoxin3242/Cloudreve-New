@@ -214,8 +214,10 @@ func RedirectFolderDirectLink(c *gin.Context, name string) error {
 		}
 
 		entryURL := entry.Url
-		if downloadOnlyLocked {
-			// Same guarded path form the sub-link route understands.
+		if downloadOnlyLocked && !entry.Folder {
+			// Files point at the guarded sub-path (the download gate) until
+			// the visitor unlocks. Folder rows keep their own link: browsing
+			// a sub folder stays free in this scope, only downloads are gated.
 			entryURL = listingBase + "/" + url.PathEscape(entry.File.Name())
 		}
 		page.Entries = append(page.Entries, folderDirectLinkPageEntry{
