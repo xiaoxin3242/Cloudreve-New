@@ -54,7 +54,7 @@ func TestSanitizeReadmeHTML(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			out := sanitizeReadmeHTML(tc.in, map[string]string{})
+			out := sanitizeReadmeHTML(tc.in, map[string]string{}, false)
 			for _, s := range tc.absent {
 				if strings.Contains(strings.ToLower(out), strings.ToLower(s)) {
 					t.Errorf("output must not contain %q, got: %s", s, out)
@@ -80,6 +80,7 @@ func TestSanitizeReadmeHTMLRelativeRefs(t *testing.T) {
 	out := sanitizeReadmeHTML(
 		`<p><img src="shot.png"><a href="1.bin">download</a><a href="missing.png">dead</a></p>`,
 		links,
+		false,
 	)
 	if !strings.Contains(out, `src="https://www.qmpan.com/f/abc/shot.png"`) {
 		t.Errorf("relative image must resolve to the child direct link, got: %s", out)
@@ -95,10 +96,27 @@ func TestSanitizeReadmeHTMLRelativeRefs(t *testing.T) {
 	out = sanitizeReadmeHTML(
 		`<a href="https://example.com">ext</a><a href="#top">anchor</a>`,
 		links,
+		false,
 	)
 	for _, want := range []string{"https://example.com", "#top"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("output must contain %q, got: %s", want, out)
 		}
+	}
+}
+
+// While guarded (download-only scope, locked), images degrade into clickable
+// links pointing at the guarded path, so the announcement never renders a
+// broken image and never leaks the direct URL.
+func TestSanitizeReadmeHTMLGuardedImages(t *testing.T) {
+	links := map[string]string{
+		"shot.png": "/f/abc/测速文件/shot.png-guarded",
+	}
+	out := sanitizeReadmeHTML(`<p><img src="shot.png" alt="截图"></p>`, links, true)
+	if strings.Contains(out, "<img") {
+		t.Errorf("guarded images must not stay img nodes, got: %s", out)
+	}
+	if !strings.Contains(out, `<a href="/f/abc/测速文件/shot.png-guarded">截图</a>`) {
+		t.Errorf("guarded images must become alt-labelled links, got: %s", out)
 	}
 }

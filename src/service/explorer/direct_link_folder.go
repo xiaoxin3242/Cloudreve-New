@@ -384,7 +384,7 @@ func fetchFolderReadme(ctx context.Context, m manager.FileManager, entries []man
 			Flags: blackfriday.SkipHTML,
 		})
 		rendered := blackfriday.Run(raw, blackfriday.WithRenderer(renderer))
-		rendered = []byte(sanitizeReadmeHTML(string(rendered), links))
+		rendered = []byte(sanitizeReadmeHTML(string(rendered), links, guardedBase != ""))
 		return template.HTML(rendered)
 	}
 	return ""
@@ -396,13 +396,15 @@ func fetchFolderReadme(ctx context.Context, m manager.FileManager, entries []man
 // scheme: a README could otherwise embed javascript: links that execute in
 // the site origin for anonymous visitors. Relative image/link references
 // are rewritten to the direct link of the matching child entry so that
-// assets stored in the folder render correctly.
-func sanitizeReadmeHTML(rendered string, links map[string]string) string {
+// assets stored in the folder render correctly. While guarded (download-only
+// scope, not yet unlocked) image nodes degrade into clickable links: an img
+// whose src points at the password page would only render as a broken image.
+func sanitizeReadmeHTML(rendered string, links map[string]string, guarded bool) string {
 	doc, err := htmlpkg.Parse(strings.NewReader(rendered))
 	if err != nil {
 		return ""
 	}
-	sanitizeReadmeNode(doc, links)
+	sanitizeReadmeNode(doc, links, guarded)
 
 	var body *htmlpkg.Node
 	var findBody func(*htmlpkg.Node)
@@ -432,7 +434,68 @@ func sanitizeReadmeHTML(rendered string, links map[string]string) string {
 	return buf.String()
 }
 
-func sanitizeReadmeNode(n *htmlpkg.Node, links map[string]string) {
+// attrValue returns the (case-insensitive) attribute value of a node.
+func attrValue(attrs []htmlpkg.Attribute, key string) string {
+	for _, a := range attrs {
+		if strings.EqualFold(a.Key, key) {
+			return a.Val
+		}
+	}
+	return ""
+}
+
+func sanitizeReadmeNode(n *htmlpkg.Node, links map[string]string, guarded bool) {
+	// While guarded, an <img> whose src was resolved to the password page
+	// renders as a broken image; degrade it into a clickable link instead
+	// (unlocking on click makes the announcement usable again).
+	if guarded && n.Type == htmlpkg.ElementNode && strings.EqualFold(n.Data, "img") {
+		var src string
+		kept := n.Attr[:0]
+		for _, a := range n.Attr {
+			key := strings.ToLower(a.Key)
+			switch key {
+			case "src":
+				// Only the src is a file reference; the alt text stays as-is.
+				if resolved, ok := resolveReadmeRef(a.Val, links); ok {
+					src = resolved
+				}
+				continue
+			case "alt":
+				// Consumed into the link label below.
+				continue
+			}
+			if strings.HasPrefix(key, "on") {
+				continue
+			}
+			if key == "href" && !isSafeReadmeURL(a.Val) {
+				continue
+			}
+			kept = append(kept, a)
+		}
+		if src != "" {
+			// Replace the img node with <a href="guarded">alt or src</a>.
+			alt := attrValue(n.Attr, "alt")
+			if !isSafeReadmeURL(alt) {
+				alt = ""
+			}
+			label := alt
+			if label == "" {
+				label = "🖼️"
+			}
+			link := &htmlpkg.Node{
+				Type: htmlpkg.ElementNode,
+				Data: "a",
+				Attr: []htmlpkg.Attribute{{Key: "href", Val: src}},
+			}
+			link.AppendChild(&htmlpkg.Node{Type: htmlpkg.TextNode, Data: label})
+			if n.Parent != nil {
+				n.Parent.InsertBefore(link, n)
+				n.Parent.RemoveChild(n)
+			}
+		}
+		return
+	}
+
 	kept := n.Attr[:0]
 	for _, a := range n.Attr {
 		key := strings.ToLower(a.Key)
@@ -467,7 +530,7 @@ func sanitizeReadmeNode(n *htmlpkg.Node, links map[string]string) {
 				continue
 			}
 		}
-		sanitizeReadmeNode(child, links)
+		sanitizeReadmeNode(child, links, guarded)
 		child = next
 	}
 }
