@@ -5,7 +5,9 @@
 # Data (config + SQLite database + uploads) lives in ./data.
 services:
   cloudreve:
-    image: ghcr.io/dark-cc/cloudreve-new:latest
+    # 本仓库未发布公共镜像仓库，请先本地构建：
+    #   docker build -t cloudreve-new:local .
+    image: cloudreve-new:local
     container_name: cloudreve
     restart: unless-stopped
     ports:

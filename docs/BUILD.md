@@ -82,19 +82,21 @@ cd src
 goreleaser build --snapshot --clean
 ```
 
-正式发布由 `.github/workflows/release.yml` 完成：推送形如 `v4.19.2` 的 tag 后，
-工作流会先构建前端并打包 `assets.zip`，再调用 goreleaser 生成 Release，
-同时构建并推送多架构容器镜像到 `ghcr.io/dark-cc/cloudreve-new`。
+正式发布由 CNB 流水线（`.cnb.yml`）完成：推送形如 `v4.19.2` 的 tag 后，
+流水线会先构建前端并打包 `assets.zip`，再交叉编译全平台二进制、生成校验和，
+最后创建 Release 并上传全部产物。
 
-仓库只保留这一个工作流：普通提交不会触发任何 CI，Actions 页面只留下发版记录。
-所有平台的编译都在 GitHub 的 runner 上完成，本地不需要安装 Go / Node。
+仓库只保留这一个发布流水线：普通提交不会触发任何构建，构建记录页面只留下发版记录。
+（历史备份：`.github/workflows/release.yml` 为原 GitHub Actions 版本的发布流程，
+在 Actions 额度可用时同样有效。）
+
+所有平台的编译都在 CNB 云原生构建的 runner 上完成，本地不需要安装 Go / Node。
 
 ## 发版流程
 
 ```bash
 git tag v4.19.3
-git push origin v4.19.3
+git push cnb v4.19.3
 ```
 
-若需要重跑某个已存在的 tag，可在 Actions 页面手动触发 `release` 工作流，
-并填写 `tag` 与 `ref`（`ref` 指定用于编译的源码分支）。
+若需要重跑某个已存在的 tag，删除本地与远端 tag 后重新推送即可。

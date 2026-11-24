@@ -1,9 +1,7 @@
 # Cloudreve-New
 
 [![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue.svg)](LICENSE)
-[![Release](https://img.shields.io/github/v/release/Dark-CC/Cloudreve-New?include_prereleases&sort=semver)](https://github.com/Dark-CC/Cloudreve-New/releases)
-[![Release](https://github.com/Dark-CC/Cloudreve-New/actions/workflows/release.yml/badge.svg)](https://github.com/Dark-CC/Cloudreve-New/actions/workflows/release.yml)
-[![Docker](https://img.shields.io/badge/ghcr.io-cloudreve--new-2496ed?logo=docker&logoColor=white)](https://github.com/Dark-CC/Cloudreve-New/pkgs/container/cloudreve-new)
+[![Release](https://img.shields.io/badge/cnb.cool-Cloudreve--New-2496ed?logo=git)](https://cnb.cool/qmyun/Cloudreve-New/-/releases)
 
 [English](#english) · [中文](#中文)
 
@@ -45,7 +43,7 @@ Cloudreve-New 是基于 [Cloudreve](https://github.com/cloudreve/Cloudreve) v4 �
 
 ### 下载预编译版本
 
-前往 [Releases](https://github.com/Dark-CC/Cloudreve-New/releases) 下载对应平台的压缩包：
+前往 [Releases](https://cnb.cool/qmyun/Cloudreve-New/-/releases) 下载对应平台的压缩包：
 
 ```text
 cloudreve_<version>_linux_amd64.tar.gz
@@ -81,17 +79,10 @@ chmod +x cloudreve
 ### Docker
 
 ```bash
-docker run -d --name cloudreve \
-  -p 5212:5212 -p 6888:6888 -p 6888:6888/udp \
-  -v $(pwd)/data:/cloudreve/data \
-  ghcr.io/dark-cc/cloudreve-new:latest
-```
-
-或使用仓库内的 `docker-compose.yml`：
-
-```bash
 docker compose up -d
 ```
+
+使用仓库内的 `docker-compose.yml`；或参考下方「自行构建镜像」本地构建后运行。
 
 ### 直接运行
 
@@ -147,16 +138,16 @@ docker build -t cloudreve-new:local .
 
 ### 发布新版本
 
-所有平台产物与容器镜像都由 GitHub Actions 构建，本地无需安装 Go/Node 工具链：
+所有平台产物由 CNB（cnb.cool）云原生构建流水线构建，本地无需安装 Go/Node 工具链：
 
 ```bash
 git tag v4.19.3
-git push origin v4.19.3
+git push cnb v4.19.3
 ```
 
-推送 tag 后，`.github/workflows/release.yml` 会自动构建 12 个平台的二进制、
-发布 Release 并推送多架构镜像到 `ghcr.io/dark-cc/cloudreve-new`。
-日常提交不会触发任何 CI，Actions 页面只保留发版记录。
+推送 tag 后，`.cnb.yml` 会自动构建 12 个平台的二进制、生成校验和，
+并创建 Release 上传全部产物。日常提交不会触发任何流水线，
+构建记录页面只保留发版记录。
 
 ## 配置
 

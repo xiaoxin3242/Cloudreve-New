@@ -47,34 +47,27 @@ $:
               -X github.com/cloudreve/Cloudreve/v4/application/constants.LastCommit=$SHA7 \
               -X github.com/cloudreve/Cloudreve/v4/application/constants.IsPro=false"
 
-            # 目标矩阵与 src/.goreleaser.yaml 保持一致（含其 ignore 规则）
-            TARGETS=(
-              "linux amd64 -"
-              "linux arm64 -"
-              "linux loong64 -"
-              "linux arm 5"
-              "linux arm 6"
-              "linux arm 7"
-              "windows amd64 -"
-              "windows arm64 -"
-              "darwin amd64 -"
-              "darwin arm64 -"
-              "freebsd amd64 -"
-              "freebsd arm64 -"
-            )
-
+            # 目标矩阵与 src/.goreleaser.yaml 保持一致（含其 ignore 规则）。
+            # 注意：CNB 的 script 用 POSIX sh 执行，禁用 bash 数组。
             rm -rf ../dist && mkdir -p ../dist
-            for t in "${TARGETS[@]}"; do
+            for t in "linux amd64 -" "linux arm64 -" "linux loong64 -" \
+                     "linux arm 5" "linux arm 6" "linux arm 7" \
+                     "windows amd64 -" "windows arm64 -" \
+                     "darwin amd64 -" "darwin arm64 -" \
+                     "freebsd amd64 -" "freebsd arm64 -"; do
               set -- $t
               os="$1"; arch="$2"; arm="$3"
               suffix=""
-              [ "$arch" = "arm" ] && suffix="v$arm"
+              if [ "$arch" = "arm" ]; then suffix="v$arm"; fi
               name="cloudreve_${VERSION}_${os}_${arch}${suffix}"
               echo "== building $name"
               rm -rf /tmp/pkg && mkdir -p /tmp/pkg
-              goarm_env=()
-              [ "$arch" = "arm" ] && goarm_env=("GOARM=$arm")
-              env GOOS="$os" GOARCH="$arch" CGO_ENABLED=0 "${goarm_env[@]}" \
+              if [ "$arch" = "arm" ]; then
+                export GOARM="$arm"
+              else
+                unset GOARM 2>/dev/null || true
+              fi
+              GOOS="$os" GOARCH="$arch" CGO_ENABLED=0 \
                 go build -trimpath -ldflags "$LDFLAGS" -o /tmp/pkg/cloudreve .
               cp LICENSE NOTICE /tmp/pkg/
               if [ "$os" = "windows" ]; then

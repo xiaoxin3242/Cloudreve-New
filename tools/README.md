@@ -49,12 +49,12 @@
 | `api_commit.ps1` | 通过 GitHub Git Data API 提交（Git 协议被重置时的绕行方案） |
 | `push-to-github.ps1` | 清理 `github.com` DNS 污染后推送 |
 
-所有编译都在 GitHub Actions 上完成，本地只负责提交与打 tag：
+所有编译都在 CNB 云原生构建上完成，本地只负责提交与打 tag：
 
 ```bash
-git tag v4.19.2 && git push origin v4.19.2
+git tag v4.19.2 && git push cnb v4.19.2
 ```
 
-`release.yml` 会构建前端、调用 goreleaser 生成全部平台产物，
-并推送 `ghcr.io/dark-cc/cloudreve-new` 多架构镜像。
-普通提交不会触发 CI，Actions 页面只保留发版记录。
+`.cnb.yml` 会构建前端、交叉编译全部平台产物并生成校验和，
+然后创建 Release 上传产物。
+普通提交不会触发流水线，构建记录页面只保留发版记录。

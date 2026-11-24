@@ -2,11 +2,11 @@
  * Central place for outbound links and the optional Giscus announcement board.
  *
  * Override any of these at build time, e.g.
- *   VITE_REPO_URL=https://github.com/you/Cloudreve-New pnpm build
+ *   VITE_REPO_URL=https://cnb.cool/your-group/Cloudreve-New pnpm build
  */
 const env = import.meta.env as Record<string, string | undefined>;
 
-const repo = env.VITE_REPO_URL?.replace(/\/+$/, "") ?? "https://github.com/Dark-CC/Cloudreve-New";
+const repo = env.VITE_REPO_URL?.replace(/\/+$/, "") ?? "https://cnb.cool/qmyun/Cloudreve-New";
 
 type RepoPath = `${string}/${string}`;
 
