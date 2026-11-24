@@ -74,7 +74,7 @@ h1{font-size:20px;font-weight:600;margin:0 0 4px;word-break:break-all}
 @media (max-width:640px){.updated{display:none}.wrap{padding-top:18px}}
 @media (max-width:400px){.size{display:none}}
 .empty{padding:36px 16px;text-align:center;color:var(--muted)}
-.readme{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px 18px;margin-bottom:14px;max-height:480px;overflow:auto;font-size:13px}
+.readme{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px 18px;margin-bottom:14px;max-height:480px;overflow:auto;font-size:13px;overflow-wrap:anywhere;word-break:break-word}
 .readme h1,.readme h2,.readme h3{font-size:15px;margin:10px 0 6px}
 .readme h1:first-child,.readme h2:first-child,.readme h3:first-child{margin-top:0}
 .readme p{margin:6px 0}
@@ -310,9 +310,14 @@ const maxReadmeSize = 256 * 1024
 // as the listing announcement. The feature is entirely optional and must
 // never break the listing: a missing README, an oversize file or any read
 // failure simply yields an empty announcement. Raw HTML inside the markdown
-// is stripped by the renderer (HTMLSkipHTML), so the output is safe to
-// embed without an additional sanitizer.
+// is stripped by the renderer (SkipHTML) and the output additionally passes
+// an attribute sanitizer, so it is safe to embed. Relative image/link
+// references resolve to the direct link of the matching child entry.
 func fetchFolderReadme(ctx context.Context, m manager.FileManager, entries []manager.FolderDirectLinkEntry) template.HTML {
+	links := make(map[string]string, len(entries))
+	for _, entry := range entries {
+		links[entry.File.Name()] = entry.Url
+	}
 	for _, entry := range entries {
 		if entry.Folder || !strings.EqualFold(entry.File.Name(), "README.md") {
 			continue
@@ -335,7 +340,7 @@ func fetchFolderReadme(ctx context.Context, m manager.FileManager, entries []man
 			Flags: blackfriday.SkipHTML,
 		})
 		rendered := blackfriday.Run(raw, blackfriday.WithRenderer(renderer))
-		rendered = []byte(sanitizeReadmeHTML(string(rendered)))
+		rendered = []byte(sanitizeReadmeHTML(string(rendered), links))
 		return template.HTML(rendered)
 	}
 	return ""
@@ -345,13 +350,15 @@ func fetchFolderReadme(ctx context.Context, m manager.FileManager, entries []man
 // script-class elements from the rendered announcement. The markdown
 // renderer already strips raw HTML, but it does NOT validate the link
 // scheme: a README could otherwise embed javascript: links that execute in
-// the site origin for anonymous visitors.
-func sanitizeReadmeHTML(rendered string) string {
+// the site origin for anonymous visitors. Relative image/link references
+// are rewritten to the direct link of the matching child entry so that
+// assets stored in the folder render correctly.
+func sanitizeReadmeHTML(rendered string, links map[string]string) string {
 	doc, err := htmlpkg.Parse(strings.NewReader(rendered))
 	if err != nil {
 		return ""
 	}
-	sanitizeReadmeNode(doc)
+	sanitizeReadmeNode(doc, links)
 
 	var body *htmlpkg.Node
 	var findBody func(*htmlpkg.Node)
@@ -381,16 +388,26 @@ func sanitizeReadmeHTML(rendered string) string {
 	return buf.String()
 }
 
-func sanitizeReadmeNode(n *htmlpkg.Node) {
+func sanitizeReadmeNode(n *htmlpkg.Node, links map[string]string) {
 	kept := n.Attr[:0]
 	for _, a := range n.Attr {
 		key := strings.ToLower(a.Key)
-		// Event handlers and dangerous URL schemes are never safe here.
+		// Event handlers are never safe here.
 		if strings.HasPrefix(key, "on") {
 			continue
 		}
-		if (key == "href" || key == "src") && !isSafeReadmeURL(a.Val) {
-			continue
+		if key == "href" || key == "src" {
+			if !isSafeReadmeURL(a.Val) {
+				continue
+			}
+			// A reference to a sibling entry (e.g. "![](shot.png)") resolves
+			// to that child's direct link; unmatched relative paths would
+			// only 404 against the listing URL, so they are dropped.
+			if resolved, ok := resolveReadmeRef(a.Val, links); ok {
+				a.Val = resolved
+			} else if isRelativeReadmeRef(a.Val) {
+				continue
+			}
 		}
 		kept = append(kept, a)
 	}
@@ -406,7 +423,7 @@ func sanitizeReadmeNode(n *htmlpkg.Node) {
 				continue
 			}
 		}
-		sanitizeReadmeNode(child)
+		sanitizeReadmeNode(child, links)
 		child = next
 	}
 }
@@ -422,6 +439,42 @@ func isSafeReadmeURL(v string) bool {
 		return false
 	}
 	return true
+}
+
+// isRelativeReadmeRef reports whether the reference points into the folder
+// rather than at an absolute address or an in-page anchor.
+func isRelativeReadmeRef(v string) bool {
+	t := strings.TrimSpace(strings.ToLower(v))
+	if t == "" || strings.HasPrefix(t, "#") || strings.HasPrefix(t, "/") ||
+		strings.HasPrefix(t, "http://") || strings.HasPrefix(t, "https://") ||
+		strings.HasPrefix(t, "mailto:") || strings.HasPrefix(t, "data:") {
+		return false
+	}
+	for s := range readmeKnownSchemes {
+		if strings.HasPrefix(t, s) {
+			return false
+		}
+	}
+	return true
+}
+
+// resolveReadmeRef rewrites a relative reference to the direct link of the
+// matching child entry.
+func resolveReadmeRef(v string, links map[string]string) (string, bool) {
+	if url, ok := links[strings.TrimSpace(v)]; ok {
+		return url, true
+	}
+	// Markdown authors often reference "sub/file.png": try the base name.
+	if idx := strings.LastIndexAny(v, "/\\"); idx >= 0 {
+		if url, ok := links[v[idx+1:]]; ok {
+			return url, true
+		}
+	}
+	return "", false
+}
+
+var readmeKnownSchemes = map[string]bool{
+	"tel:": true, "ftp:": true, "ftps:": true, "ws:": true, "wss:": true,
 }
 
 func formatDirectLinkSize(file fs.File, folder bool) string {

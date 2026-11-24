@@ -54,7 +54,7 @@ func TestSanitizeReadmeHTML(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			out := sanitizeReadmeHTML(tc.in)
+			out := sanitizeReadmeHTML(tc.in, map[string]string{})
 			for _, s := range tc.absent {
 				if strings.Contains(strings.ToLower(out), strings.ToLower(s)) {
 					t.Errorf("output must not contain %q, got: %s", s, out)
@@ -66,5 +66,39 @@ func TestSanitizeReadmeHTML(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// Relative image/link references in the README resolve to the direct link
+// of the matching child entry; unmatched relative paths are dropped.
+func TestSanitizeReadmeHTMLRelativeRefs(t *testing.T) {
+	links := map[string]string{
+		"shot.png": "https://www.qmpan.com/f/abc/shot.png",
+		"1.bin":    "https://www.qmpan.com/f/def/1.bin",
+	}
+
+	out := sanitizeReadmeHTML(
+		`<p><img src="shot.png"><a href="1.bin">download</a><a href="missing.png">dead</a></p>`,
+		links,
+	)
+	if !strings.Contains(out, `src="https://www.qmpan.com/f/abc/shot.png"`) {
+		t.Errorf("relative image must resolve to the child direct link, got: %s", out)
+	}
+	if !strings.Contains(out, `href="https://www.qmpan.com/f/def/1.bin"`) {
+		t.Errorf("relative link must resolve to the child direct link, got: %s", out)
+	}
+	if strings.Contains(out, `missing.png`) {
+		t.Errorf("unmatched relative references must be dropped, got: %s", out)
+	}
+
+	// Absolute URLs and in-page anchors pass through untouched.
+	out = sanitizeReadmeHTML(
+		`<a href="https://example.com">ext</a><a href="#top">anchor</a>`,
+		links,
+	)
+	for _, want := range []string{"https://example.com", "#top"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("output must contain %q, got: %s", want, out)
+		}
 	}
 }
