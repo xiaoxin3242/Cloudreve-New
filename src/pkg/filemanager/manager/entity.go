@@ -64,6 +64,9 @@ type (
 		// PasswordProtected is true when the OPTIONAL password protection is
 		// enabled on the folder direct link (folder links only).
 		PasswordProtected bool
+		// PasswordScope carries the protection mode: 0 = full, 1 = listing
+		// only (child paths stay open). Valid when PasswordProtected.
+		PasswordScope int
 	}
 
 	// DirectLinkReuseCtx asks GetDirectLink to reuse an existing direct link
@@ -152,14 +155,21 @@ func (m *manager) GetDirectLink(ctx context.Context, urls ...*fs.URI) ([]DirectL
 			// Report the optional password protection state so the dialog can
 			// show a "protected" badge next to the folder link.
 			protected := false
+			scope := inventory.PasswordScopeFull
 			if hash, hashErr := m.dep.DirectLinkClient().GetPasswordHash(ctx, link.ID); hashErr == nil {
 				protected = hash != ""
+				if protected {
+					if s, sErr := m.dep.DirectLinkClient().GetPasswordScope(ctx, link.ID); sErr == nil {
+						scope = s
+					}
+				}
 			}
 			res = append(res, DirectLink{
 				File:              file,
 				Url:               routes.MasterFolderDirectLink(siteUrl, linkHashID, link.Name).String(),
 				Folder:            true,
 				PasswordProtected: protected,
+				PasswordScope:     scope,
 			})
 			audit.Record(ctx, audit.EventGetDirectLink, &audit.LogEntry{
 				Name:         link.Name,

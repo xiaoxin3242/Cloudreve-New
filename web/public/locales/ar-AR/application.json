@@ -617,7 +617,10 @@
     "folderLinkPasswordSaved": "تم تفعيل الحماية بكلمة مرور",
     "folderLinkPasswordCleared": "تم إزالة الحماية بكلمة مرور",
     "folderLinkPasswordFailed": "فشل حفظ كلمة مرور المجلد",
-    "folderLinkPasswordInvalid": "يجب أن تتكون كلمة المرور من 4 إلى 72 حرفاً"
+    "folderLinkPasswordInvalid": "يجب أن تتكون كلمة المرور من 4 إلى 72 حرفاً",
+    "folderLinkPasswordModeFull": "حماية كاملة (القائمة + جميع مسارات الملفات)",
+    "folderLinkPasswordModeListing": "صفحة القائمة فقط",
+    "folderLinkPasswordModeListingDes": "تصفح القائمة يتطلب كلمة المرور؛ المسارات المباشرة (مثل /1.bin) تبقى مفتوحة. اسم الملف نفسه هو رمز الوصول."
   },
   "uploader": {
     "fileCopyName": "نسخة من ",

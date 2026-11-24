@@ -688,7 +688,10 @@
     "folderLinkPasswordSaved": "Защита паролем включена",
     "folderLinkPasswordCleared": "Защита паролем снята",
     "folderLinkPasswordFailed": "Не удалось сохранить пароль папки",
-    "folderLinkPasswordInvalid": "Пароль должен содержать от 4 до 72 символов"
+    "folderLinkPasswordInvalid": "Пароль должен содержать от 4 до 72 символов",
+    "folderLinkPasswordModeFull": "Полная защита (список + все пути)",
+    "folderLinkPasswordModeListing": "Только страница списка",
+    "folderLinkPasswordModeListingDes": "Просмотр списка требует пароля; прямые пути (напр. /1.bin) остаются открытыми. Имя файла служит токеном доступа."
   },
   "uploader": {
     "fileCopyName": "Копия_",

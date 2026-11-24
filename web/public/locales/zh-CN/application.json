@@ -970,7 +970,10 @@
     "folderLinkPasswordSaved": "已开启密码保护",
     "folderLinkPasswordCleared": "已清除密码保护",
     "folderLinkPasswordFailed": "文件夹密码保存失败",
-    "folderLinkPasswordInvalid": "密码长度需为 4-72 位"
+    "folderLinkPasswordInvalid": "密码长度需为 4-72 位",
+    "folderLinkPasswordModeFull": "完全保护（列表页 + 所有文件路径）",
+    "folderLinkPasswordModeListing": "仅保护列表页",
+    "folderLinkPasswordModeListingDes": "浏览文件列表需要密码；链接后直接拼接文件名（如 /1.bin）可免密访问。文件名本身即访问凭证，请勿对易猜的文件名使用。"
   },
   "uploader": {
     "fileCopyName": "副本_",

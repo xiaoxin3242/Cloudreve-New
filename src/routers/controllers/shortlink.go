@@ -1547,6 +1547,8 @@ func UserFolderLinkPassword(c *gin.Context) {
 	var s struct {
 		DirectLinkID string `json:"direct_link_id"`
 		Password     string `json:"password"`
+		// Protection scope: 0 = full (default), 1 = listing only.
+		Mode *int `json:"mode"`
 	}
 	if err := c.ShouldBindJSON(&s); err != nil {
 		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeParamErr, "invalid request", err)))
@@ -1603,7 +1605,16 @@ func UserFolderLinkPassword(c *gin.Context) {
 		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeDBError, "failed to save the password", err)))
 		return
 	}
-	c.JSON(200, serializer.Response{Data: gin.H{"protected": true}})
+	// Persist the protection scope alongside the hash (default full).
+	scope := inventory.PasswordScopeFull
+	if s.Mode != nil && *s.Mode == inventory.PasswordScopeListingOnly {
+		scope = inventory.PasswordScopeListingOnly
+	}
+	if err := dep.DirectLinkClient().SetPasswordScope(c, id, scope); err != nil {
+		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeDBError, "failed to save the password scope", err)))
+		return
+	}
+	c.JSON(200, serializer.Response{Data: gin.H{"protected": true, "mode": scope}})
 }
 
 // canAccessFile reports whether the user may manage the given file.

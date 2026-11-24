@@ -483,14 +483,19 @@ export function listFileShortLinks(uri: string): ThunkResponse<ShortLink[]> {
 /**
  * Sets or clears the OPTIONAL password protection of a folder direct link.
  * An empty password clears it; links without protection keep working as
- * before. Fails when the admin switched the feature off.
+ * before. Fails when the admin switched the feature off. Mode: 0 = full
+ * protection (default), 1 = listing only (child paths stay open).
  */
-export function setFolderLinkPassword(directLinkID: string, password: string): ThunkResponse<{ protected: boolean }> {
+export function setFolderLinkPassword(
+  directLinkID: string,
+  password: string,
+  mode?: number,
+): ThunkResponse<{ protected: boolean; mode?: number }> {
   return async (dispatch) =>
     await dispatch(
       send(
         "/file/shortlink/folder/password",
-        { method: "POST", data: { direct_link_id: directLinkID, password } },
+        { method: "POST", data: { direct_link_id: directLinkID, password, mode } },
         { ...defaultOpts, bypassSnackbar: () => true },
       ),
     );

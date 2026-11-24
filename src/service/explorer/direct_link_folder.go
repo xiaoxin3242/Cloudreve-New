@@ -242,11 +242,16 @@ func RedirectFolderSubLink(c *gin.Context, name, subpath string) error {
 	}
 
 	// Same optional password gate as the listing page: a protected folder
-	// never resolves children without a valid unlock cookie. A failed hash
-	// lookup degrades to "no password" with a warning, same as the listing.
+	// never resolves children without a valid unlock cookie - unless the
+	// owner chose the "listing only" scope, where knowing the file name is
+	// the intended access token. A failed hash lookup degrades to "no
+	// password" with a warning, same as the listing.
 	if hash, hashErr := dep.DirectLinkClient().GetPasswordHash(ctx, dl.ID); hashErr == nil {
-		if !folderguard.Ensure(c, dep, dl.ID, hash) {
-			return nil
+		scope, scopeErr := dep.DirectLinkClient().GetPasswordScope(ctx, dl.ID)
+		if scopeErr != nil || scope != inventory.PasswordScopeListingOnly {
+			if !folderguard.Ensure(c, dep, dl.ID, hash) {
+				return nil
+			}
 		}
 	} else {
 		dep.Logger().Warning("Failed to read the folder link password (id %d): %s", dl.ID, hashErr)

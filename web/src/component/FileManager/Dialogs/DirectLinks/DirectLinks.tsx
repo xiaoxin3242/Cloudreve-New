@@ -8,6 +8,8 @@ import {
   DialogContent,
   DialogTitle,
   FormControlLabel,
+  Radio,
+  RadioGroup,
   Stack,
   TextField,
   ToggleButton,
@@ -47,6 +49,8 @@ const DirectLinks = () => {
   // Optional password protection of a folder direct link.
   const [passwordTarget, setPasswordTarget] = useState<DirectLink | null>(null);
   const [passwordValue, setPasswordValue] = useState("");
+  // Protection mode: 0 = full, 1 = listing only (child paths stay open).
+  const [passwordMode, setPasswordMode] = useState(0);
   const [passwordBusy, setPasswordBusy] = useState(false);
 
   const open = useAppSelector((state) => state.globalState.directLinkDialogOpen);
@@ -110,7 +114,7 @@ const DirectLinks = () => {
       }
       setPasswordBusy(true);
       try {
-        const res = await dispatch(setFolderLinkPassword(linkID, value));
+        const res = await dispatch(setFolderLinkPassword(linkID, value, clear ? undefined : passwordMode));
         if (res && res.protected !== undefined) {
           enqueueSnackbar(t(clear ? "application:modals.folderLinkPasswordCleared" : "application:modals.folderLinkPasswordSaved"), {
             variant: "success",
@@ -215,6 +219,9 @@ const DirectLinks = () => {
               onPassword={(target) => {
                 setPasswordTarget(target);
                 setPasswordValue("");
+                // Echo the stored mode: opening an existing "listing only"
+                // protection must preselect that option, not the default.
+                setPasswordMode(target.password_scope === 1 ? 1 : 0);
               }}
             />
           ) : (
@@ -268,6 +275,35 @@ const DirectLinks = () => {
                 if (e.key === "Enter" && !passwordBusy) handlePasswordSave(false);
               }}
             />
+            <RadioGroup
+              value={passwordMode}
+              onChange={(e) => setPasswordMode(Number(e.target.value))}
+              sx={{ gap: 0.5 }}
+            >
+              <FormControlLabel
+                value={0}
+                control={<Radio size="small" />}
+                label={
+                  <Typography variant="body2">
+                    {t("application:modals.folderLinkPasswordModeFull")}
+                  </Typography>
+                }
+              />
+              <FormControlLabel
+                value={1}
+                control={<Radio size="small" />}
+                label={
+                  <Stack>
+                    <Typography variant="body2">
+                      {t("application:modals.folderLinkPasswordModeListing")}
+                    </Typography>
+                    <Typography variant="caption" color="text.secondary">
+                      {t("application:modals.folderLinkPasswordModeListingDes")}
+                    </Typography>
+                  </Stack>
+                }
+              />
+            </RadioGroup>
             <Stack direction="row" spacing={1} justifyContent="flex-end">
               {passwordTarget?.password_protected && (
                 <Button size="small" disabled={passwordBusy} onClick={() => handlePasswordSave(true)}>

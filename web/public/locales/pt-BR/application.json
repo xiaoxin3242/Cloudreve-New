@@ -688,7 +688,10 @@
     "folderLinkPasswordSaved": "Proteção por senha ativada",
     "folderLinkPasswordCleared": "Proteção por senha removida",
     "folderLinkPasswordFailed": "Falha ao salvar a senha da pasta",
-    "folderLinkPasswordInvalid": "A senha deve ter entre 4 e 72 caracteres"
+    "folderLinkPasswordInvalid": "A senha deve ter entre 4 e 72 caracteres",
+    "folderLinkPasswordModeFull": "Proteção completa (lista + todos os caminhos)",
+    "folderLinkPasswordModeListing": "Apenas a página de lista",
+    "folderLinkPasswordModeListingDes": "Ver a lista exige a senha; caminhos diretos (ex. /1.bin) permanecem abertos. O nome do arquivo é o token de acesso."
   },
   "uploader": {
     "fileCopyName": "Cópia de ",

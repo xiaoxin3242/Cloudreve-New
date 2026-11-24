@@ -631,7 +631,10 @@
     "folderLinkPasswordSaved": "Ochrona hasłem włączona",
     "folderLinkPasswordCleared": "Ochrona hasłem usunięta",
     "folderLinkPasswordFailed": "Nie udało się zapisać hasła folderu",
-    "folderLinkPasswordInvalid": "Hasło musi mieć od 4 do 72 znaków"
+    "folderLinkPasswordInvalid": "Hasło musi mieć od 4 do 72 znaków",
+    "folderLinkPasswordModeFull": "Pełna ochrona (lista + wszystkie ścieżki)",
+    "folderLinkPasswordModeListing": "Tylko strona listy",
+    "folderLinkPasswordModeListingDes": "Przeglądanie listy wymaga hasła; bezpośrednie ścieżki (np. /1.bin) pozostają otwarte. Nazwa pliku jest tokenem dostępu."
   },
   "uploader": {
     "fileCopyName": "Kopia ",

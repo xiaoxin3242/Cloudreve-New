@@ -970,7 +970,10 @@
     "folderLinkPasswordSaved": "Password protection enabled",
     "folderLinkPasswordCleared": "Password protection removed",
     "folderLinkPasswordFailed": "Failed to update the folder password",
-    "folderLinkPasswordInvalid": "Password must be 4-72 characters"
+    "folderLinkPasswordInvalid": "Password must be 4-72 characters",
+    "folderLinkPasswordModeFull": "Full protection (listing + all file paths)",
+    "folderLinkPasswordModeListing": "Listing page only",
+    "folderLinkPasswordModeListingDes": "Browsing the file list requires the password; direct file paths (e.g. /1.bin appended to the link) stay open. The file name itself acts as the access token."
   },
   "uploader": {
     "fileCopyName": "Copy of ",

@@ -707,7 +707,10 @@
     "folderLinkPasswordSaved": "已開啟密碼保護",
     "folderLinkPasswordCleared": "已清除密碼保護",
     "folderLinkPasswordFailed": "資料夾密碼儲存失敗",
-    "folderLinkPasswordInvalid": "密碼長度需為 4-72 位"
+    "folderLinkPasswordInvalid": "密碼長度需為 4-72 位",
+    "folderLinkPasswordModeFull": "完全保護（列表頁 + 所有檔案路徑）",
+    "folderLinkPasswordModeListing": "僅保護列表頁",
+    "folderLinkPasswordModeListingDes": "瀏覽檔案列表需要密碼；連結後直接拼接檔名（如 /1.bin）可免密存取。檔名本身即存取憑證，請勿對易猜的檔名使用。"
   },
   "uploader": {
     "fileCopyName": "副本_",

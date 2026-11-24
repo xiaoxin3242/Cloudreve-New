@@ -688,7 +688,10 @@
     "folderLinkPasswordSaved": "Protection par mot de passe activée",
     "folderLinkPasswordCleared": "Protection par mot de passe retirée",
     "folderLinkPasswordFailed": "Échec de l'enregistrement du mot de passe",
-    "folderLinkPasswordInvalid": "Le mot de passe doit contenir 4 à 72 caractères"
+    "folderLinkPasswordInvalid": "Le mot de passe doit contenir 4 à 72 caractères",
+    "folderLinkPasswordModeFull": "Protection complète (liste + tous les chemins)",
+    "folderLinkPasswordModeListing": "Page de liste uniquement",
+    "folderLinkPasswordModeListingDes": "La navigation nécessite le mot de passe ; les chemins directs (ex. /1.bin) restent ouverts. Le nom de fichier sert de jeton d'accès."
   },
   "uploader": {
     "fileCopyName": "Copie de ",

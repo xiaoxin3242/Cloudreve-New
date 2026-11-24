@@ -684,7 +684,10 @@
     "folderLinkPasswordSaved": "Protección con contraseña activada",
     "folderLinkPasswordCleared": "Protección con contraseña eliminada",
     "folderLinkPasswordFailed": "No se pudo guardar la contraseña de la carpeta",
-    "folderLinkPasswordInvalid": "La contraseña debe tener entre 4 y 72 caracteres"
+    "folderLinkPasswordInvalid": "La contraseña debe tener entre 4 y 72 caracteres",
+    "folderLinkPasswordModeFull": "Protección completa (lista + todas las rutas)",
+    "folderLinkPasswordModeListing": "Solo la página de lista",
+    "folderLinkPasswordModeListingDes": "Ver la lista requiere la contraseña; las rutas directas (p. ej. /1.bin) quedan abiertas. El nombre del archivo actúa como credencial."
   },
   "uploader": {
     "fileCopyName": "Copia de ",

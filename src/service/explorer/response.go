@@ -69,6 +69,8 @@ type DirectLinkResponse struct {
 	IsFolder bool   `json:"is_folder,omitempty"`
 	// PasswordProtected reports the optional folder link password gate.
 	PasswordProtected bool `json:"password_protected,omitempty"`
+	// PasswordScope carries the protection mode: 0 = full, 1 = listing only.
+	PasswordScope int `json:"password_scope,omitempty"`
 }
 
 func BuildDirectLinkResponse(links []manager.DirectLink) []DirectLinkResponse {
@@ -83,6 +85,7 @@ func BuildDirectLinkResponse(links []manager.DirectLink) []DirectLinkResponse {
 			FileUrl:           link.File.Uri(false).String(),
 			IsFolder:          link.Folder,
 			PasswordProtected: link.PasswordProtected,
+			PasswordScope:     link.PasswordScope,
 		})
 	}
 	return res

@@ -328,9 +328,13 @@ func TryServe(c *gin.Context, dep dependency.Dep) bool {
 		if sub != "" {
 			// The optional per-link password gate applies here too: without
 			// it the short link would leak children of a protected folder.
+			// The "listing only" scope deliberately skips the child gate.
 			if hash, hashErr := dep.DirectLinkClient().GetPasswordHash(c.Request.Context(), dl.ID); hashErr == nil {
-				if !folderguard.Ensure(c, dep, dl.ID, hash) {
-					return true
+				scope, scopeErr := dep.DirectLinkClient().GetPasswordScope(c.Request.Context(), dl.ID)
+				if scopeErr != nil || scope != inventory.PasswordScopeListingOnly {
+					if !folderguard.Ensure(c, dep, dl.ID, hash) {
+						return true
+					}
 				}
 			}
 			m := manager.NewFileManager(dep, dl.Edges.File.Edges.Owner)

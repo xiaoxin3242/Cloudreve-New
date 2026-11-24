@@ -688,7 +688,10 @@
     "folderLinkPasswordSaved": "비밀번호 보호가 활성화되었습니다",
     "folderLinkPasswordCleared": "비밀번호 보호가 해제되었습니다",
     "folderLinkPasswordFailed": "폴더 비밀번호 저장 실패",
-    "folderLinkPasswordInvalid": "비밀번호는 4-72자여야 합니다"
+    "folderLinkPasswordInvalid": "비밀번호는 4-72자여야 합니다",
+    "folderLinkPasswordModeFull": "전체 보호 (목록 + 모든 파일 경로)",
+    "folderLinkPasswordModeListing": "목록 페이지만",
+    "folderLinkPasswordModeListingDes": "파일 목록 열람에는 비밀번호가 필요합니다. 링크 뒤에 파일명(예: /1.bin)을 직접 붙인 접근은 비밀번호 없이 가능합니다. 파일명 자체가 접근 토큰이 됩니다."
   },
   "uploader": {
     "fileCopyName": "사본_",

@@ -668,6 +668,7 @@ func EnsureProColumns(ctx context.Context, client *ent.Client, l logging.Logger)
 		{"shares", "permissions", "JSON NULL", "jsonb NULL", "json NULL"},
 		{"direct_links", "type", "INT NOT NULL DEFAULT 0", "integer NOT NULL DEFAULT 0", "integer NOT NULL DEFAULT 0"},
 		{"direct_links", "password_hash", "VARCHAR(255) NULL", "varchar NULL", "text NULL"},
+		{"direct_links", "password_scope", "INT NOT NULL DEFAULT 0", "integer NOT NULL DEFAULT 0", "integer NOT NULL DEFAULT 0"},
 		{"files", "permissions", "JSON NULL", "jsonb NULL", "json NULL"},
 	}
 

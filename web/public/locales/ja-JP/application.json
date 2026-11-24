@@ -652,7 +652,10 @@
     "folderLinkPasswordSaved": "パスワード保護を有効にしました",
     "folderLinkPasswordCleared": "パスワード保護を解除しました",
     "folderLinkPasswordFailed": "パスワードの保存に失敗しました",
-    "folderLinkPasswordInvalid": "パスワードは 4〜72 文字で入力してください"
+    "folderLinkPasswordInvalid": "パスワードは 4〜72 文字で入力してください",
+    "folderLinkPasswordModeFull": "完全保護（一覧 + すべてのファイルパス）",
+    "folderLinkPasswordModeListing": "一覧ページのみ",
+    "folderLinkPasswordModeListingDes": "ファイル一覧の閲覧にはパスワードが必要。リンクにファイル名（例: /1.bin）を直接付けたアクセスはパスワード不要です。ファイル名自体がアクセス証になります。"
   },
   "uploader": {
     "fileCopyName": "コピー_",

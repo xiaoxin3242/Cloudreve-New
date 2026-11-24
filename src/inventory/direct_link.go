@@ -17,6 +17,12 @@ import (
 const (
 	DirectLinkTypeFile   = 0
 	DirectLinkTypeFolder = 1
+
+	// Password scopes for folder direct links: full protection guards the
+	// listing AND every child path; listing-only guards the browsing page
+	// while direct child paths stay open (the file name acts as the token).
+	PasswordScopeFull      = 0
+	PasswordScopeListingOnly = 1
 )
 
 type (
@@ -37,6 +43,12 @@ type (
 		// SetPasswordHash stores or clears (empty string) the folder direct
 		// link password.
 		SetPasswordHash(ctx context.Context, id int, hash string) error
+		// GetPasswordScope returns the protection scope: 0 = full (listing
+		// and child paths), 1 = listing only. Only meaningful when a password
+		// hash is set.
+		GetPasswordScope(ctx context.Context, id int) (int, error)
+		// SetPasswordScope stores the protection scope.
+		SetPasswordScope(ctx context.Context, id int, scope int) error
 		// Delete delete direct link by id
 		Delete(ctx context.Context, id int) error
 	}
@@ -162,6 +174,44 @@ func (d *directLinkClient) SetPasswordHash(ctx context.Context, id int, hash str
 
 	if err := d.client.Driver().Exec(ctx, query, args, new(sql.Result)); err != nil {
 		return fmt.Errorf("failed to update direct link password: %w", err)
+	}
+	return nil
+}
+
+// GetPasswordScope reads the protection scope; defaulting to full (0) on any
+// read problem keeps the safe behavior.
+func (d *directLinkClient) GetPasswordScope(ctx context.Context, id int) (int, error) {
+	query := "SELECT password_scope FROM direct_links WHERE id = ?"
+	if d.client.Driver().Dialect() == dialect.Postgres {
+		query = "SELECT password_scope FROM direct_links WHERE id = $1"
+	}
+
+	rows := new(entsql.Rows)
+	if err := d.client.Driver().Query(ctx, query, []any{id}, rows); err != nil {
+		return PasswordScopeFull, err
+	}
+	defer rows.Close()
+
+	if !rows.Next() {
+		return PasswordScopeFull, sql.ErrNoRows
+	}
+
+	var scope int
+	if err := rows.Scan(&scope); err != nil {
+		return PasswordScopeFull, err
+	}
+	return scope, rows.Err()
+}
+
+func (d *directLinkClient) SetPasswordScope(ctx context.Context, id int, scope int) error {
+	query := "UPDATE direct_links SET password_scope = ? WHERE id = ?"
+	args := []any{scope, id}
+	if d.client.Driver().Dialect() == dialect.Postgres {
+		query = "UPDATE direct_links SET password_scope = $1 WHERE id = $2"
+	}
+
+	if err := d.client.Driver().Exec(ctx, query, args, new(sql.Result)); err != nil {
+		return fmt.Errorf("failed to update direct link password scope: %w", err)
 	}
 	return nil
 }
