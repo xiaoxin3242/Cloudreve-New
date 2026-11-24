@@ -740,7 +740,8 @@
     "blockKindBlack": "Black list",
     "blockKindWhite": "White list",
     "blockKindBlackHint": "Visitors matching this rule are blocked",
-    "blockKindWhiteHint": "Visitors matching this rule are exempt, with priority over black rules and the default deny"
+    "blockKindWhiteHint": "Visitors matching this rule are exempt, with priority over black rules and the default deny",
+    "fileOwnedBy": "Bound file belongs to: {{owner}}"
   },
   "modals": {
     "includePasswordInShareLink": "Include password in share link",

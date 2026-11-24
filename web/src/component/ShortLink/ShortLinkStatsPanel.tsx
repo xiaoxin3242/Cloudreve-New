@@ -223,7 +223,8 @@ const ShortLinkStatsPanel = ({ linkId, admin, ns = "dashboard", initialRange }: 
                         ))}
                       </Pie>
                       <Tooltip formatter={(value: number, name: string) => [`${value}`, name]} />
-                      <Legend wrapperStyle={{ fontSize: 12 }} />
+                      {/* Extra top margin keeps the legend from crowding the pie. */}
+                      <Legend wrapperStyle={{ fontSize: 12, marginTop: 16 }} />
                     </PieChart>
                   </ResponsiveContainer>
                 )}

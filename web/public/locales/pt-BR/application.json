@@ -1206,5 +1206,8 @@
     "creditReasonAdjust": "Ajuste manual",
     "creditReasonGiftCode": "Resgatar código de presente",
     "fulfilling": "Cumprindo"
+  },
+  "shortlink": {
+    "fileOwnedBy": "O arquivo vinculado pertence a: {{owner}}"
   }
 }

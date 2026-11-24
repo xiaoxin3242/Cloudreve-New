@@ -367,6 +367,16 @@ const MyShortLink = () => {
                           {link.remark}
                         </Typography>
                       )}
+                      {/* The file owner can differ from the creator (an admin
+                      may create a link for someone else's file): spell it out
+                      so such rows are recognizable at a glance. */}
+                      {link.owner_id !== link.created_by && (
+                        <Typography variant="caption" color="text.secondary" noWrap sx={{ display: "block" }}>
+                          {t("shortlink.fileOwnedBy", {
+                            owner: link.owner_nick || `#${link.owner_id}`,
+                          })}
+                        </Typography>
+                      )}
                     </TableCell>
                   )}
                   <TableCell onClick={(e) => e.stopPropagation()}>

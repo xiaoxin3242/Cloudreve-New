@@ -1204,5 +1204,8 @@
     "creditReasonAdjust": "Manuelle Anpassung",
     "creditReasonGiftCode": "Geschenkcode einlösen",
     "fulfilling": "Wird erfüllt"
+  },
+  "shortlink": {
+    "fileOwnedBy": "Gebundene Datei gehört: {{owner}}"
   }
 }

@@ -1206,5 +1206,8 @@
     "creditReasonAdjust": "Ручная корректировка",
     "creditReasonGiftCode": "Активация подарочного кода",
     "fulfilling": "Выполняется"
+  },
+  "shortlink": {
+    "fileOwnedBy": "Привязанный файл принадлежит: {{owner}}"
   }
 }

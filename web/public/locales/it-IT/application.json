@@ -1200,5 +1200,8 @@
     "creditReasonAdjust": "Aggiustamento manuale",
     "creditReasonGiftCode": "Riscatta codice regalo",
     "fulfilling": "In esecuzione"
+  },
+  "shortlink": {
+    "fileOwnedBy": "Il file collegato appartiene a: {{owner}}"
   }
 }

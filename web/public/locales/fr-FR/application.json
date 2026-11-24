@@ -1206,5 +1206,8 @@
     "creditReasonAdjust": "Ajustement manuel",
     "creditReasonGiftCode": "Utiliser un code cadeau",
     "fulfilling": "En cours d'exécution"
+  },
+  "shortlink": {
+    "fileOwnedBy": "Le fichier lié appartient à : {{owner}}"
   }
 }

@@ -1225,5 +1225,8 @@
     "creditReasonAdjust": "手動調整",
     "creditReasonGiftCode": "兌換禮品碼",
     "fulfilling": "履行中"
+  },
+  "shortlink": {
+    "fileOwnedBy": "綁定檔案屬於：{{owner}}"
   }
 }

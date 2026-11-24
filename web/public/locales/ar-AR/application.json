@@ -999,5 +999,8 @@
     "switchFolderPolicy": "تغيير سياسة تخزين المجلد",
     "creditReasonGiftCode": "استرداد رمز هدية",
     "fulfilling": "جارٍ التنفيذ"
+  },
+  "shortlink": {
+    "fileOwnedBy": "الملف المرتبط ملك لـ: {{owner}}"
   }
 }

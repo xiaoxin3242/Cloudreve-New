@@ -740,7 +740,8 @@
     "blockKindBlack": "黑名单",
     "blockKindWhite": "白名单",
     "blockKindBlackHint": "命中该规则的访问者将被拦截",
-    "blockKindWhiteHint": "命中该规则的访问者被放行，且优先于黑名单规则和默认拒绝生效"
+    "blockKindWhiteHint": "命中该规则的访问者被放行，且优先于黑名单规则和默认拒绝生效",
+    "fileOwnedBy": "绑定文件属于：{{owner}}"
   },
   "modals": {
     "includePasswordInShareLink": "在链接中包含密码",

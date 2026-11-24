@@ -1016,5 +1016,8 @@
     "switchFolderPolicy": "Zmień politykę przechowywania folderu",
     "creditReasonGiftCode": "Zrealizuj kod podarunkowy",
     "fulfilling": "W trakcie realizacji"
+  },
+  "shortlink": {
+    "fileOwnedBy": "Plik powiązany należy do: {{owner}}"
   }
 }

@@ -1039,5 +1039,8 @@
     "switchFolderPolicy": "ディレクトリのストレージポリシーを切り替え",
     "creditReasonGiftCode": "ギフトコードを交換",
     "fulfilling": "履行中"
+  },
+  "shortlink": {
+    "fileOwnedBy": "バインドファイルの所有者：{{owner}}"
   }
 }
