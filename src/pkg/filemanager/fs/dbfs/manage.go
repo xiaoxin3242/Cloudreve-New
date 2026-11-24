@@ -715,6 +715,17 @@ func (f *DBFS) GetFileFromDirectLink(ctx context.Context, dl *ent.DirectLink) (f
 		return nil, serializer.NewError(serializer.CodeNotFound, "direct link not found", err)
 	}
 
+	// findRoot only builds the parent chain; the path nodes are still unset,
+	// so file.Uri() cannot resolve. Seed the root path the same way
+	// TraverseFile does. Direct links are always served as the owner's file
+	// (the requesting user may be anonymous), hence the owner-scoped URI.
+	rootUri := newMyUri()
+	if fileModel.OwnerID != f.user.ID {
+		rootUri = newMyIDUri(hashid.EncodeUserID(f.hasher, fileModel.OwnerID))
+	}
+	root.Path[pathIndexRoot] = rootUri
+	root.Path[pathIndexUser] = rootUri
+
 	return file, nil
 }
 
