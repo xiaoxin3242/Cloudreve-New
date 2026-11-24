@@ -846,7 +846,8 @@
     "guestHomePreview": "プレビュー",
     "guestHomeInsertDefault": "デフォルトテンプレートを挿入",
     "guestHomeVarsTitle": "利用できる変数",
-    "guestHomeVarsHint": "条件ブロック：{if RegisterEnabled}...{else}...{/if} は登録スイッチに応じて分岐します。リンク先フォルダー内のファイル名と一致する相対参照はそのファイルのダイレクトリンクに解決されます。ページはモバイル/タブレット/デスクトップに対応しています。"
+    "guestHomeVarsHint": "条件ブロック：{if RegisterEnabled}...{else}...{/if} は登録スイッチに応じて分岐します。リンク先フォルダー内のファイル名と一致する相対参照はそのファイルのダイレクトリンクに解決されます。ページはモバイル/タブレット/デスクトップに対応しています。",
+    "guestHomeInsertConfirm": "現在のエディタ内容をデフォルトテンプレートで上書きしますか？"
   },
   "giftCodes": {
     "giftCodesSettings": "ギフトコード",

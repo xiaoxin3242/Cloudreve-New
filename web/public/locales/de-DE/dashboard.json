@@ -846,7 +846,8 @@
     "guestHomePreview": "Vorschau",
     "guestHomeInsertDefault": "Standardvorlage einfügen",
     "guestHomeVarsTitle": "Unterstützte Variablen",
-    "guestHomeVarsHint": "Bedingungsblöcke: {if RegisterEnabled}...{else}...{/if} verzweigen je nach Registrierungsschalter. Relative Verweise, die einer Datei im verknüpften Ordner entsprechen, werden zu deren Direktlink aufgelöst. Die Seite reagiert auf Mobil/Tablet/Desktop."
+    "guestHomeVarsHint": "Bedingungsblöcke: {if RegisterEnabled}...{else}...{/if} verzweigen je nach Registrierungsschalter. Relative Verweise, die einer Datei im verknüpften Ordner entsprechen, werden zu deren Direktlink aufgelöst. Die Seite reagiert auf Mobil/Tablet/Desktop.",
+    "guestHomeInsertConfirm": "Den aktuellen Editorinhalt mit der Standardvorlage überschreiben?"
   },
   "giftCodes": {
     "giftCodesSettings": "Geschenkcodes",

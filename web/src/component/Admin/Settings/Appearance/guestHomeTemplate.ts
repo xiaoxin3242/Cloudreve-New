@@ -8,6 +8,7 @@ export const DEFAULT_GUEST_HOME_TEMPLATE = `<!DOCTYPE html>
 <meta name="robots" content="noindex">
 <title>{SiteTitle}</title>
 <meta name="description" content="{SiteDescription}">
+<link rel="icon" href="{PwaSmallIcon}">
 <style>
 :root{--bg:#f7f8fa;--card:#fff;--fg:#1f2329;--muted:#6b7280;--line:#e5e7eb;--accent:{DefaultThemeColor};--accent-fg:#fff}
 @media (prefers-color-scheme:dark){:root{--bg:#111418;--card:#181c21;--fg:#e6e8eb;--muted:#9aa3ad;--line:#2a2f36;--accent:{DefaultThemeColor}}}

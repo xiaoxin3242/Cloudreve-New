@@ -839,7 +839,8 @@
     "guestHomePreview": "Podgląd",
     "guestHomeInsertDefault": "Wstaw domyślny szablon",
     "guestHomeVarsTitle": "Obsługiwane zmienne",
-    "guestHomeVarsHint": "Bloki warunkowe: {if RegisterEnabled}...{else}...{/if} zależą od przełącznika rejestracji. Względne odwołania pasujące do pliku w powiązanym folderze są rozwiązywane do jego linku bezpośredniego. Strona dostosowuje się do telefonów/tabletów/komputerów."
+    "guestHomeVarsHint": "Bloki warunkowe: {if RegisterEnabled}...{else}...{/if} zależą od przełącznika rejestracji. Względne odwołania pasujące do pliku w powiązanym folderze są rozwiązywane do jego linku bezpośredniego. Strona dostosowuje się do telefonów/tabletów/komputerów.",
+    "guestHomeInsertConfirm": "Nadpisać obecną zawartość edytora domyślnym szablonem?"
   },
   "giftCodes": {
     "giftCodesSettings": "Kody podarunkowe",

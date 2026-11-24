@@ -846,7 +846,8 @@
     "guestHomePreview": "Visualizar",
     "guestHomeInsertDefault": "Inserir modelo padrão",
     "guestHomeVarsTitle": "Variáveis suportadas",
-    "guestHomeVarsHint": "Blocos condicionais: {if RegisterEnabled}...{else}...{/if} dependem do interruptor de registro. Referências relativas que correspondem a um arquivo da pasta vinculada são resolvidas para o link direto dele. A página se adapta a celulares/tablets/desktops."
+    "guestHomeVarsHint": "Blocos condicionais: {if RegisterEnabled}...{else}...{/if} dependem do interruptor de registro. Referências relativas que correspondem a um arquivo da pasta vinculada são resolvidas para o link direto dele. A página se adapta a celulares/tablets/desktops.",
+    "guestHomeInsertConfirm": "Substituir o conteúdo atual do editor pelo modelo padrão?"
   },
   "giftCodes": {
     "giftCodesSettings": "Códigos de Presente",

@@ -846,7 +846,8 @@
     "guestHomePreview": "Aperçu",
     "guestHomeInsertDefault": "Insérer le modèle par défaut",
     "guestHomeVarsTitle": "Variables prises en charge",
-    "guestHomeVarsHint": "Blocs conditionnels : {if RegisterEnabled}...{else}...{/if} s'affichent selon l'interrupteur d'inscription. Les références relatives correspondant à un fichier du dossier lié sont résolues vers son lien direct. La page s'adapte aux mobiles/tablettes/bureaux."
+    "guestHomeVarsHint": "Blocs conditionnels : {if RegisterEnabled}...{else}...{/if} s'affichent selon l'interrupteur d'inscription. Les références relatives correspondant à un fichier du dossier lié sont résolues vers son lien direct. La page s'adapte aux mobiles/tablettes/bureaux.",
+    "guestHomeInsertConfirm": "Remplacer le contenu actuel de l'éditeur par le modèle par défaut ?"
   },
   "giftCodes": {
     "giftCodesSettings": "Codes cadeaux",

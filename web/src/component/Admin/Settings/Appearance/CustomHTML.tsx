@@ -318,7 +318,17 @@ const CustomHTML = ({}: CustomHTMLProps) => {
             </FormControl>
             <Button
               variant="outlined"
-              onClick={() => setSettings({ guest_home_html: DEFAULT_GUEST_HOME_TEMPLATE })}
+              onClick={() => {
+                // Overwriting an edited page is destructive: confirm unless
+                // the editor is still empty.
+                if (
+                  (values.guest_home_html ?? "").trim() !== "" &&
+                  !window.confirm(t("settings.guestHomeInsertConfirm"))
+                ) {
+                  return;
+                }
+                setSettings({ guest_home_html: DEFAULT_GUEST_HOME_TEMPLATE });
+              }}
             >
               {t("settings.guestHomeInsertDefault")}
             </Button>

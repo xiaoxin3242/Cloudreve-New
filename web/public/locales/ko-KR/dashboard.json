@@ -845,7 +845,8 @@
     "guestHomePreview": "미리보기",
     "guestHomeInsertDefault": "기본 템플릿 삽입",
     "guestHomeVarsTitle": "지원 변수",
-    "guestHomeVarsHint": "조건 블록: {if RegisterEnabled}...{else}...{/if}는 등록 스위치에 따라 분기됩니다. 링크된 폴더의 파일명과 일치하는 상대 참조는 해당 파일의 다이렉트 링크로 해석됩니다. 페이지는 모바일/태블릿/데스크톱에 대응합니다."
+    "guestHomeVarsHint": "조건 블록: {if RegisterEnabled}...{else}...{/if}는 등록 스위치에 따라 분기됩니다. 링크된 폴더의 파일명과 일치하는 상대 참조는 해당 파일의 다이렉트 링크로 해석됩니다. 페이지는 모바일/태블릿/데스크톱에 대응합니다.",
+    "guestHomeInsertConfirm": "현재 편집기 내용을 기본 템플릿으로 덮어쓰시겠습니까?"
   },
   "giftCodes": {
     "giftCodesSettings": "기프트 코드",

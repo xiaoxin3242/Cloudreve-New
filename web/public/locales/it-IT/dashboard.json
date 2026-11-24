@@ -846,7 +846,8 @@
     "guestHomePreview": "Anteprima",
     "guestHomeInsertDefault": "Inserisci modello predefinito",
     "guestHomeVarsTitle": "Variabili supportate",
-    "guestHomeVarsHint": "Blocchi condizionali: {if RegisterEnabled}...{else}...{/if} si mostrano in base all'interruttore di registrazione. I riferimenti relativi che corrispondono a un file della cartella collegata vengono risolti al suo link diretto. La pagina si adatta a mobile/tablet/desktop."
+    "guestHomeVarsHint": "Blocchi condizionali: {if RegisterEnabled}...{else}...{/if} si mostrano in base all'interruttore di registrazione. I riferimenti relativi che corrispondono a un file della cartella collegata vengono risolti al suo link diretto. La pagina si adatta a mobile/tablet/desktop.",
+    "guestHomeInsertConfirm": "Sovrascrivere il contenuto attuale dell'editor con il modello predefinito?"
   },
   "giftCodes": {
     "giftCodesSettings": "Codici Regalo",

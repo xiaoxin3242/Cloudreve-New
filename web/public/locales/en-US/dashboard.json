@@ -1234,7 +1234,8 @@
     "guestHomePreview": "Preview",
     "guestHomeInsertDefault": "Insert default template",
     "guestHomeVarsTitle": "Supported variables",
-    "guestHomeVarsHint": "Condition blocks: {if RegisterEnabled}...{else}...{/if} render the branch depending on the registration switch. Relative image/link references that match a file in the linked folder are resolved automatically. The page always renders mobile-first: test on narrow screens before publishing."
+    "guestHomeVarsHint": "Condition blocks: {if RegisterEnabled}...{else}...{/if} render the branch depending on the registration switch. Relative image/link references that match a file in the linked folder are resolved automatically. The page always renders mobile-first: test on narrow screens before publishing.",
+    "guestHomeInsertConfirm": "Overwrite the current editor content with the default template?"
   },
   "giftCodes": {
     "giftCodesSettings": "Gift Codes",

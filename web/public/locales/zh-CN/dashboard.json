@@ -1249,7 +1249,8 @@
     "guestHomeVar_SiteScript": "站点自定义脚本（注入到页面末尾）",
     "guestHomeVar_Year": "当前年份",
     "guestHomeVar_Version": "程序版本",
-    "guestHomeVar_UserCount": "注册用户数（缓存 10 分钟）"
+    "guestHomeVar_UserCount": "注册用户数（缓存 10 分钟）",
+    "guestHomeInsertConfirm": "确定用默认模板覆盖当前编辑器内容？"
   },
   "giftCodes": {
     "giftCodesSettings": "礼品码",

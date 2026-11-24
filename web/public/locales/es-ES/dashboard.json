@@ -846,7 +846,8 @@
     "guestHomePreview": "Vista previa",
     "guestHomeInsertDefault": "Insertar plantilla por defecto",
     "guestHomeVarsTitle": "Variables admitidas",
-    "guestHomeVarsHint": "Bloques condicionales: {if RegisterEnabled}...{else}...{/if} se muestran según el interruptor de registro. Las referencias relativas que coinciden con un archivo de la carpeta enlazada se resuelven a su enlace directo. La página se adapta a móviles/tabletas/escritorio."
+    "guestHomeVarsHint": "Bloques condicionales: {if RegisterEnabled}...{else}...{/if} se muestran según el interruptor de registro. Las referencias relativas que coinciden con un archivo de la carpeta enlazada se resuelven a su enlace directo. La página se adapta a móviles/tabletas/escritorio.",
+    "guestHomeInsertConfirm": "¿Sobrescribir el contenido actual del editor con la plantilla por defecto?"
   },
   "giftCodes": {
     "giftCodesSettings": "Códigos de Regalo",

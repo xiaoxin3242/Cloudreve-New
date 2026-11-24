@@ -846,7 +846,8 @@
     "guestHomePreview": "預覽頁面",
     "guestHomeInsertDefault": "插入預設範本",
     "guestHomeVarsTitle": "支援的變數",
-    "guestHomeVarsHint": "條件塊：{if RegisterEnabled}...{else}...{/if} 會根據註冊開關決定渲染哪個分支。相對引用（如圖片 shot.png）會自動解析為該檔案直鏈；未匹配的相對路徑會被移除。頁面自適應手機/平板/桌面，發布前請在窄屏下預覽確認。"
+    "guestHomeVarsHint": "條件塊：{if RegisterEnabled}...{else}...{/if} 會根據註冊開關決定渲染哪個分支。相對引用（如圖片 shot.png）會自動解析為該檔案直鏈；未匹配的相對路徑會被移除。頁面自適應手機/平板/桌面，發布前請在窄屏下預覽確認。",
+    "guestHomeInsertConfirm": "確定用預設範本覆蓋目前編輯器內容？"
   },
   "giftCodes": {
     "giftCodesSettings": "禮品碼",
