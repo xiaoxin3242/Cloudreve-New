@@ -365,19 +365,50 @@ func NormalizeSymbolsString(raw string) string {
 // MatchPath splits /{prefix}/{slug} for the frontend middleware. It returns
 // false for every path that is not an exact two-segment short link.
 func MatchPath(path string, prefix string) (slug string, ok bool) {
-	if !strings.HasPrefix(path, "/") {
+	slug, sub, ok := MatchPathWithSub(path, prefix)
+	if sub != "" {
 		return "", false
 	}
-	trimmed := strings.TrimPrefix(path, "/")
-	parts := strings.Split(trimmed, "/")
-	if len(parts) != 2 {
-		return "", false
+	return slug, ok
+}
+
+// MatchPathWithSub splits /{prefix}/{slug} plus an optional trailing
+// /{sub/path} for the frontend middleware. The sub path keeps its escaped
+// form: the folder child resolver unescapes each segment itself, mirroring
+// the /f/ route. The plain two-segment form still matches with an empty sub
+// path, so existing links behave exactly as before.
+func MatchPathWithSub(path string, prefix string) (slug, sub string, ok bool) {
+	if !strings.HasPrefix(path, "/") {
+		return "", "", false
 	}
 	if prefix == "" {
 		prefix = defaultPrefix
 	}
-	if parts[0] != prefix || parts[1] == "" {
-		return "", false
+	rest := strings.TrimPrefix(path, "/")
+	// The first segment must be the configured prefix, with no escaped
+	// characters: the prefix is a plain ASCII path segment.
+	head := rest
+	if i := strings.IndexByte(rest, '/'); i >= 0 {
+		head = rest[:i]
 	}
-	return parts[1], true
+	if head != prefix {
+		return "", "", false
+	}
+	after := strings.TrimPrefix(rest, prefix)
+	if !strings.HasPrefix(after, "/") {
+		return "", "", false
+	}
+	after = after[1:]
+	if after == "" {
+		return "", "", false
+	}
+	slug = after
+	if i := strings.IndexByte(after, '/'); i >= 0 {
+		slug = after[:i]
+		sub = after[i+1:]
+	}
+	if slug == "" {
+		return "", "", false
+	}
+	return slug, sub, true
 }

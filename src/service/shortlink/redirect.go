@@ -15,6 +15,7 @@ import (
 	"github.com/cloudreve/Cloudreve/v4/application/dependency"
 	"github.com/cloudreve/Cloudreve/v4/ent"
 	"github.com/cloudreve/Cloudreve/v4/inventory"
+	"github.com/cloudreve/Cloudreve/v4/inventory/types"
 	"github.com/cloudreve/Cloudreve/v4/pkg/cluster/routes"
 	"github.com/cloudreve/Cloudreve/v4/pkg/filemanager/fs"
 	"github.com/cloudreve/Cloudreve/v4/pkg/filemanager/manager"
@@ -77,7 +78,7 @@ func TryServe(c *gin.Context, dep dependency.Dep) bool {
 	}
 
 	settings := LoadSettings(c.Request.Context(), dep)
-	slug, ok := MatchPath(c.Request.URL.Path, settings.Prefix)
+	slug, sub, ok := MatchPathWithSub(c.Request.URL.EscapedPath(), settings.Prefix)
 	if !ok {
 		return false
 	}
@@ -305,7 +306,8 @@ func TryServe(c *gin.Context, dep dependency.Dep) bool {
 	}
 
 	// Folder direct links have to go through the /f/ route, which renders the
-	// browsable listing.
+	// browsable listing. A trailing sub path under the short link resolves to
+	// that child directly, mirroring the /f/{id}/{name}/{sub/path} route.
 	if linkType, typeErr := dep.DirectLinkClient().GetType(c.Request.Context(), dl.ID); typeErr == nil &&
 		linkType == inventory.DirectLinkTypeFolder {
 		hasher := dep.HashIDEncoder()
@@ -313,10 +315,42 @@ func TryServe(c *gin.Context, dep dependency.Dep) bool {
 		if dl.Edges.File != nil && dl.Edges.File.Name != "" {
 			name = dl.Edges.File.Name
 		}
-		target := routes.MasterFolderDirectLink(dep.SettingProvider().SiteURL(c),
-			hashid.EncodeSourceLinkID(hasher, dl.ID), name)
+		listingTarget := routes.MasterFolderDirectLink(dep.SettingProvider().SiteURL(c),
+			hashid.EncodeSourceLinkID(hasher, dl.ID), name).String()
+		if sub != "" {
+			m := manager.NewFileManager(dep, dl.Edges.File.Edges.Owner)
+			defer m.Recycle()
+			child, childErr := m.GetFolderDirectLinkChild(loadCtx, dl, sub)
+			if childErr != nil || child == nil {
+				notFound(c, dep)
+				return true
+			}
+			childUri := child.Uri(false)
+			if childUri == nil {
+				notFound(c, dep)
+				return true
+			}
+			if child.Type() != types.FileTypeFolder {
+				// Files bounce straight to their own direct link; the short
+				// link stats still count this visit.
+				reuseCtx := context.WithValue(loadCtx, manager.DirectLinkReuseCtx{}, true)
+				links, linkErr := m.GetDirectLink(reuseCtx, childUri)
+				if linkErr != nil || len(links) == 0 {
+					notFound(c, dep)
+					return true
+				}
+				record()
+				redirectTo(c, links[0].Url)
+				return true
+			}
+			// A child folder lands on the listing of the linked folder, which
+			// also serves its children - same behavior as the /f/ route.
+			record()
+			redirectTo(c, listingTarget)
+			return true
+		}
 		record()
-		redirectTo(c, target.String())
+		redirectTo(c, listingTarget)
 		return true
 	}
 
