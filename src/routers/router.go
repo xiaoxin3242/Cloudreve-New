@@ -279,6 +279,14 @@ func initMasterRouter(dep dependency.Dep) *gin.Engine {
 			source.GET(":id/:name/*subpath",
 				middleware.HashID(hashid.SourceLinkID),
 				controllers.AnonymousFolderSubLink(false))
+			// The password unlock form submits back to the same address with
+			// POST, so the same handlers must answer POST as well.
+			source.POST(":id/:name",
+				middleware.HashID(hashid.SourceLinkID),
+				controllers.AnonymousPermLink(false))
+			source.POST(":id/:name/*subpath",
+				middleware.HashID(hashid.SourceLinkID),
+				controllers.AnonymousFolderSubLink(false))
 			source.GET("d/:id/:name",
 				middleware.HashID(hashid.SourceLinkID),
 				controllers.AnonymousPermLink(true))

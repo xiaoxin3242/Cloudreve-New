@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"html"
 	"net"
+	"net/http"
 	"net/url"
 	"strings"
 	"sync"
@@ -71,10 +72,16 @@ type rateCounter struct {
 	reset time.Time
 }
 
-// TryServe handles GET /{prefix}/{slug}. It returns false when the request is
-// not a short link so the frontend middleware can fall back to the SPA.
+// TryServe handles GET/HEAD /{prefix}/{slug} plus the POST unlock submits of
+// password-protected folder links. It returns false when the request is not a
+// short link so the frontend middleware can fall back to the SPA.
 func TryServe(c *gin.Context, dep dependency.Dep) bool {
-	if !Ready() || (c.Request.Method != "GET" && c.Request.Method != "HEAD") {
+	if !Ready() {
+		return false
+	}
+	switch c.Request.Method {
+	case http.MethodGet, http.MethodHead, http.MethodPost:
+	default:
 		return false
 	}
 
