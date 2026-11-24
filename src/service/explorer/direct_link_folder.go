@@ -445,57 +445,10 @@ func attrValue(attrs []htmlpkg.Attribute, key string) string {
 }
 
 func sanitizeReadmeNode(n *htmlpkg.Node, links map[string]string, guarded bool) {
-	// While guarded, an <img> whose src was resolved to the password page
-	// renders as a broken image; degrade it into a clickable link instead
-	// (unlocking on click makes the announcement usable again).
-	if guarded && n.Type == htmlpkg.ElementNode && strings.EqualFold(n.Data, "img") {
-		var src string
-		kept := n.Attr[:0]
-		for _, a := range n.Attr {
-			key := strings.ToLower(a.Key)
-			switch key {
-			case "src":
-				// Only the src is a file reference; the alt text stays as-is.
-				if resolved, ok := resolveReadmeRef(a.Val, links); ok {
-					src = resolved
-				}
-				continue
-			case "alt":
-				// Consumed into the link label below.
-				continue
-			}
-			if strings.HasPrefix(key, "on") {
-				continue
-			}
-			if key == "href" && !isSafeReadmeURL(a.Val) {
-				continue
-			}
-			kept = append(kept, a)
-		}
-		if src != "" {
-			// Replace the img node with <a href="guarded">alt or src</a>.
-			alt := attrValue(n.Attr, "alt")
-			if !isSafeReadmeURL(alt) {
-				alt = ""
-			}
-			label := alt
-			if label == "" {
-				label = "🖼️"
-			}
-			link := &htmlpkg.Node{
-				Type: htmlpkg.ElementNode,
-				Data: "a",
-				Attr: []htmlpkg.Attribute{{Key: "href", Val: src}},
-			}
-			link.AppendChild(&htmlpkg.Node{Type: htmlpkg.TextNode, Data: label})
-			if n.Parent != nil {
-				n.Parent.InsertBefore(link, n)
-				n.Parent.RemoveChild(n)
-			}
-		}
-		return
-	}
-
+	// Common attribute normalization first: strip event handlers, unsafe URL
+	// schemes and resolve sibling references for src/href. This runs for
+	// EVERY node - including the guarded img branch below, which builds its
+	// link from the already-sanitized attributes.
 	kept := n.Attr[:0]
 	for _, a := range n.Attr {
 		key := strings.ToLower(a.Key)
@@ -519,6 +472,35 @@ func sanitizeReadmeNode(n *htmlpkg.Node, links map[string]string, guarded bool) 
 		kept = append(kept, a)
 	}
 	n.Attr = kept
+
+	// While guarded, an <img> whose src was resolved to the password page
+	// renders as a broken image; degrade it into a clickable link instead
+	// (unlocking on click makes the announcement usable again).
+	if guarded && n.Type == htmlpkg.ElementNode && strings.EqualFold(n.Data, "img") {
+		src := attrValue(n.Attr, "src")
+		if src != "" {
+			// Replace the img node with <a href="guarded">alt or src</a>;
+			// the src has already passed the scheme check above.
+			label := attrValue(n.Attr, "alt")
+			if !isSafeReadmeURL(label) {
+				label = ""
+			}
+			if label == "" {
+				label = "🖼️"
+			}
+			link := &htmlpkg.Node{
+				Type: htmlpkg.ElementNode,
+				Data: "a",
+				Attr: []htmlpkg.Attribute{{Key: "href", Val: src}},
+			}
+			link.AppendChild(&htmlpkg.Node{Type: htmlpkg.TextNode, Data: label})
+			if n.Parent != nil {
+				n.Parent.InsertBefore(link, n)
+				n.Parent.RemoveChild(n)
+			}
+		}
+		return
+	}
 
 	for child := n.FirstChild; child != nil; {
 		next := child.NextSibling

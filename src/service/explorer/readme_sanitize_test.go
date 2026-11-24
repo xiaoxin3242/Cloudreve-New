@@ -119,4 +119,18 @@ func TestSanitizeReadmeHTMLGuardedImages(t *testing.T) {
 	if !strings.Contains(out, `<a href="/f/abc/测速文件/shot.png-guarded">截图</a>`) {
 		t.Errorf("guarded images must become alt-labelled links, got: %s", out)
 	}
+
+	// Dangerous schemes must be dropped BEFORE the img is degraded into a
+	// link: the link href must never inherit them.
+	out = sanitizeReadmeHTML(`<img src="javascript:alert(1)" alt="x">`, links, true)
+	if strings.Contains(strings.ToLower(out), "javascript") {
+		t.Errorf("guarded degradation must not carry dangerous schemes, got: %s", out)
+	}
+
+	// An img whose reference matches nothing is dropped entirely, not kept
+	// with a raw src.
+	out = sanitizeReadmeHTML(`<img src="missing.png" alt="y">`, links, true)
+	if strings.Contains(out, "missing.png") {
+		t.Errorf("unmatched relative src must be dropped, got: %s", out)
+	}
 }
