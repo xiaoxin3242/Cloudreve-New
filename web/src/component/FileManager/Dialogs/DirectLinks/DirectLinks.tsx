@@ -230,20 +230,20 @@ const DirectLinks = () => {
               }}
             />
           )}
+          {targets?.some((target) => target.is_folder) && (
+            <Accordion sx={{ mt: 1.5, mb: 1, boxShadow: "none", "&:before": { display: "none" } }}>
+              <AccordionSummary sx={{ minHeight: 40, "& .MuiAccordionSummary-content": { my: 0 }, px: 0 }}>
+                <Typography variant="body2">{t("application:modals.folderLinkTutorialTitle")}</Typography>
+              </AccordionSummary>
+              <AccordionDetails sx={{ pt: 0, px: 0 }}>
+                <Typography variant="caption" sx={{ whiteSpace: "pre-line", display: "block" }}>
+                  {t("application:modals.folderLinkTutorialBody")}
+                </Typography>
+              </AccordionDetails>
+            </Accordion>
+          )}
         </DialogContent>
       </DraggableDialog>
-      {targets?.some((target) => target.is_folder) && (
-        <Accordion sx={{ mt: -1, mb: 1 }} defaultExpanded={false}>
-          <AccordionSummary sx={{ minHeight: 40, "& .MuiAccordionSummary-content": { my: 0 } }}>
-            <Typography variant="body2">{t("application:modals.folderLinkTutorialTitle")}</Typography>
-          </AccordionSummary>
-          <AccordionDetails sx={{ pt: 0 }}>
-            <Typography variant="caption" sx={{ whiteSpace: "pre-line", display: "block" }}>
-              {t("application:modals.folderLinkTutorialBody")}
-            </Typography>
-          </AccordionDetails>
-        </Accordion>
-      )}
       <Dialog
         open={Boolean(passwordTarget)}
         onClose={() => setPasswordTarget(null)}

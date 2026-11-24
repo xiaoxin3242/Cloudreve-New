@@ -138,13 +138,15 @@ func RedirectFolderDirectLink(c *gin.Context, name string) error {
 
 	// Optional password protection (opt-in per link): an empty hash passes
 	// straight through, a protected link renders the unlock form until a
-	// valid cookie is present.
+	// valid cookie is present. A failed hash lookup (e.g. the column not
+	// migrated yet) degrades to "no password" with a warning instead of
+	// turning every folder link into a 404.
 	if hash, hashErr := dep.DirectLinkClient().GetPasswordHash(ctx, dl.ID); hashErr == nil {
 		if !folderguard.Ensure(c, dep, dl.ID, hash) {
 			return nil
 		}
 	} else {
-		return serializer.NewError(serializer.CodeNotFound, "direct link not found", hashErr)
+		dep.Logger().Warning("Failed to read the folder link password (id %d): %s", dl.ID, hashErr)
 	}
 
 	// The listing needs entity policy information to build child download URLs.
@@ -238,13 +240,14 @@ func RedirectFolderSubLink(c *gin.Context, name, subpath string) error {
 	}
 
 	// Same optional password gate as the listing page: a protected folder
-	// never resolves children without a valid unlock cookie.
+	// never resolves children without a valid unlock cookie. A failed hash
+	// lookup degrades to "no password" with a warning, same as the listing.
 	if hash, hashErr := dep.DirectLinkClient().GetPasswordHash(ctx, dl.ID); hashErr == nil {
 		if !folderguard.Ensure(c, dep, dl.ID, hash) {
 			return nil
 		}
 	} else {
-		return serializer.NewError(serializer.CodeNotFound, "direct link not found", hashErr)
+		dep.Logger().Warning("Failed to read the folder link password (id %d): %s", dl.ID, hashErr)
 	}
 
 	owner := dl.Edges.File.Edges.Owner

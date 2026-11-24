@@ -1538,11 +1538,11 @@ func UserFolderLinkPassword(c *gin.Context) {
 	}
 
 	settings := shortlink.LoadSettings(c, dep)
-	if !settings.FolderLinkPassword {
-		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeGroupNotAllowed,
-			"folder link password protection is disabled by the admin", nil)))
-		return
-	}
+	// The admin switch only gates SETTING a new password. Clearing one must
+	// stay possible: it removes protection instead of adding any attack
+	// surface, and an owner locked out of the switch could otherwise never
+	// un-protect a folder again.
+	// NOTE: the switch check for the "set" branch happens further down.
 
 	var s struct {
 		DirectLinkID string `json:"direct_link_id"`
@@ -1581,6 +1581,12 @@ func UserFolderLinkPassword(c *gin.Context) {
 			return
 		}
 		c.JSON(200, serializer.Response{Data: gin.H{"protected": false}})
+		return
+	}
+	// Setting a new password requires the admin switch to be on.
+	if !settings.FolderLinkPassword {
+		c.JSON(200, serializer.Err(c, serializer.NewError(serializer.CodeGroupNotAllowed,
+			"folder link password protection is disabled by the admin", nil)))
 		return
 	}
 	if len(s.Password) > 72 || len(s.Password) < 4 {

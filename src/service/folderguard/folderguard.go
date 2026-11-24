@@ -54,9 +54,14 @@ func Ensure(c *gin.Context, dep dependency.Dep, linkID int, hash string) bool {
 		}
 		if password != "" && bcrypt.CompareHashAndPassword([]byte(hash), []byte(password)) == nil {
 			resetFailures(c.ClientIP())
-			c.SetCookie(name, derive(hash), int(cookieTTL.Seconds()), "/", "", false, true)
+			// Secure keeps the token off plain-http hops whenever the request
+			// itself came in over TLS.
+			c.SetCookie(name, derive(hash), int(cookieTTL.Seconds()), "/", "",
+				c.Request.TLS != nil, true)
 			c.Header("Cache-Control", "no-store")
-			c.Redirect(http.StatusSeeOther, c.Request.URL.Path)
+			// EscapedPath keeps non-ASCII folder names properly percent-encoded
+			// in the Location header.
+			c.Redirect(http.StatusSeeOther, c.Request.URL.EscapedPath())
 			return false
 		}
 		recordFailure(c.ClientIP())
