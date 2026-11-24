@@ -290,6 +290,11 @@ func initMasterRouter(dep dependency.Dep) *gin.Engine {
 			source.GET("d/:id/:name",
 				middleware.HashID(hashid.SourceLinkID),
 				controllers.AnonymousPermLink(true))
+			// The forced-download variant also renders the password form for
+			// protected folders; its POST unlock needs the same handler.
+			source.POST("d/:id/:name",
+				middleware.HashID(hashid.SourceLinkID),
+				controllers.AnonymousPermLink(true))
 		}
 
 		shareShort := r.Group("s")
