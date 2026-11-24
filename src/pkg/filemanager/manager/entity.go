@@ -5,8 +5,10 @@ import (
 	"crypto/sha1"
 	"encoding/hex"
 	"fmt"
+	"net/url"
 	"sort"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/cloudreve/Cloudreve/v4/ent"
@@ -31,6 +33,9 @@ type (
 		GetUrlForRedirectedDirectLink(ctx context.Context, dl *ent.DirectLink, opts ...fs.Option) (string, *time.Time, error)
 		// GetFolderDirectLinkEntries lists direct children of a folder direct link.
 		GetFolderDirectLinkEntries(ctx context.Context, dl *ent.DirectLink) (*FolderDirectLinkListing, error)
+		// GetFolderDirectLinkChild resolves a relative path under a folder
+		// direct link to that child entry; nil when it does not exist.
+		GetFolderDirectLinkChild(ctx context.Context, dl *ent.DirectLink, subpath string) (fs.File, error)
 		// GetDirectLink gets permanent direct download link of given files
 		GetDirectLink(ctx context.Context, urls ...*fs.URI) ([]DirectLink, error)
 		// GetEntitySource gets source of given entity
@@ -365,6 +370,56 @@ func (m *manager) GetFolderDirectLinkEntries(ctx context.Context, dl *ent.Direct
 		return listing.Entries[i].File.Name() < listing.Entries[j].File.Name()
 	})
 	return listing, nil
+}
+
+// GetFolderDirectLinkChild resolves a relative path under a folder direct
+// link to that child entry. Intermediate segments must be folders; the last
+// segment may be a file or a folder. Returns nil when the path does not exist.
+func (m *manager) GetFolderDirectLinkChild(ctx context.Context, dl *ent.DirectLink, subpath string) (fs.File, error) {
+	folder, err := m.fs.GetFileFromDirectLink(ctx, dl)
+	if err != nil {
+		return nil, err
+	}
+	if folder.Type() != types.FileTypeFolder {
+		return nil, fs.ErrEntityNotExist.WithError(fmt.Errorf("direct link target is not a folder"))
+	}
+	folderUri := folder.Uri(false)
+	if folderUri == nil {
+		return nil, fs.ErrEntityNotExist.WithError(fmt.Errorf("direct link folder has no resolvable URI"))
+	}
+
+	segments := strings.Split(strings.Trim(subpath, "/"), "/")
+	currentUri := folderUri
+	var matched fs.File
+	for _, seg := range segments {
+		if seg == "" {
+			continue
+		}
+		decoded, decodeErr := url.PathUnescape(seg)
+		if decodeErr != nil {
+			decoded = seg
+		}
+		_, listing, listErr := m.List(ctx, currentUri, &ListArgs{Page: 1, PageSize: 2000, Order: "name"})
+		if listErr != nil {
+			return nil, listErr
+		}
+		matched = nil
+		for _, child := range listing.Files {
+			if child.Name() == decoded {
+				matched = child
+				break
+			}
+		}
+		if matched == nil {
+			return nil, fs.ErrEntityNotExist.WithError(fmt.Errorf("path %q not found in the linked folder", seg))
+		}
+		childUri := matched.Uri(false)
+		if childUri == nil {
+			return nil, fs.ErrEntityNotExist.WithError(fmt.Errorf("child %q has no resolvable URI", decoded))
+		}
+		currentUri = childUri
+	}
+	return matched, nil
 }
 
 func directLinkReuseRequested(ctx context.Context) bool {

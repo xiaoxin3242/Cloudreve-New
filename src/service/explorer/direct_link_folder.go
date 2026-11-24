@@ -2,6 +2,7 @@ package explorer
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"html/template"
 	"net/http"
@@ -9,8 +10,10 @@ import (
 
 	"github.com/cloudreve/Cloudreve/v4/application/dependency"
 	"github.com/cloudreve/Cloudreve/v4/inventory"
+	"github.com/cloudreve/Cloudreve/v4/pkg/cluster/routes"
 	"github.com/cloudreve/Cloudreve/v4/pkg/filemanager/fs"
 	"github.com/cloudreve/Cloudreve/v4/pkg/filemanager/manager"
+	"github.com/cloudreve/Cloudreve/v4/inventory/types"
 	"github.com/cloudreve/Cloudreve/v4/pkg/hashid"
 	"github.com/cloudreve/Cloudreve/v4/pkg/serializer"
 	diag "github.com/cloudreve/Cloudreve/v4/service/diagnostics"
@@ -164,6 +167,77 @@ func RedirectFolderDirectLink(c *gin.Context, name string) error {
 	c.Header("Content-Type", "text/html; charset=utf-8")
 	c.Status(http.StatusOK)
 	return folderDirectLinkTemplate.Execute(c.Writer, page)
+}
+
+// RedirectFolderSubLink resolves a relative path under a folder direct link
+// ("/f/{folder}/{folderName}/{sub/path}") to that child's own direct link and
+// redirects the visitor to it. Intermediate segments must be folders; the last
+// segment may be a file (302 to its direct link) or a folder (302 to the
+// browsable listing of the whole folder).
+func RedirectFolderSubLink(c *gin.Context, name, subpath string) error {
+	dep := dependency.FromContext(c)
+
+	sourceLinkID := hashid.FromContext(c)
+	ctx := context.WithValue(c, inventory.LoadDirectLinkFile{}, true)
+	ctx = context.WithValue(ctx, inventory.LoadFileEntity{}, true)
+	ctx = context.WithValue(ctx, inventory.LoadFileUser{}, true)
+	ctx = context.WithValue(ctx, inventory.LoadUserGroup{}, true)
+	dl, err := dep.DirectLinkClient().GetByNameID(ctx, sourceLinkID, name)
+	if err != nil {
+		// Dead paths follow the same repair flow as every other direct link.
+		if target, ok := diag.LookupRedirect(c.Request.Context(), dep, c.Request.URL.Path); ok {
+			c.Header("Cache-Control", "no-store")
+			c.Redirect(http.StatusFound, target)
+			return nil
+		}
+		return serializer.NewError(serializer.CodeNotFound, "direct link not found", err)
+	}
+
+	if linkType, typeErr := dep.DirectLinkClient().GetType(ctx, dl.ID); typeErr != nil ||
+		linkType != inventory.DirectLinkTypeFolder {
+		return serializer.NewError(serializer.CodeNotFound, "direct link is not a folder", nil)
+	}
+
+	owner := dl.Edges.File.Edges.Owner
+	m := manager.NewFileManager(dep, owner)
+	defer m.Recycle()
+
+	child, childErr := m.GetFolderDirectLinkChild(ctx, dl, subpath)
+	if childErr != nil {
+		var serErr *serializer.AppError
+		if errors.As(childErr, &serErr) && serErr.Code == serializer.CodeEntityNotExist {
+			// Dead child paths follow the same repair flow.
+			if target, ok := diag.LookupRedirect(c.Request.Context(), dep, c.Request.URL.Path); ok {
+				c.Header("Cache-Control", "no-store")
+				c.Redirect(http.StatusFound, target)
+				return nil
+			}
+		}
+		return childErr
+	}
+
+	childUri := child.Uri(false)
+	if childUri == nil {
+		return serializer.NewError(serializer.CodeNotFound, "child has no resolvable URI", nil)
+	}
+
+	if child.Type() == types.FileTypeFolder {
+		// Direct the visitor to the browsable listing of that sub folder.
+		childHash := hashid.EncodeSourceLinkID(dep.HashIDEncoder(), dl.ID)
+		c.Header("Cache-Control", "no-store")
+		c.Redirect(http.StatusFound, routes.MasterFolderDirectLink(
+			dep.SettingProvider().SiteURL(c), childHash, name).String())
+		return nil
+	}
+
+	reuseCtx := context.WithValue(ctx, manager.DirectLinkReuseCtx{}, true)
+	links, linkErr := m.GetDirectLink(reuseCtx, childUri)
+	if linkErr != nil || len(links) == 0 {
+		return serializer.NewError(serializer.CodeNotFound, "failed to generate the child direct link", linkErr)
+	}
+	c.Header("Cache-Control", "no-store")
+	c.Redirect(http.StatusFound, links[0].Url)
+	return nil
 }
 
 func firstNonEmpty(values ...string) string {

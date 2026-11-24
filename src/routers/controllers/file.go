@@ -144,6 +144,21 @@ func AnonymousFolderPermLink() gin.HandlerFunc {
 	}
 }
 
+// AnonymousFolderSubLink serves a child of a folder direct link addressed by
+// its relative path: /f/{folder}/{folderName}/{sub/path}. The child's direct
+// link is created (or reused) on demand and the visitor is redirected to it.
+func AnonymousFolderSubLink(download bool) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		name := c.Param("name")
+		subpath := c.Param("subpath")
+		if err := explorer.RedirectFolderSubLink(c, name, subpath); err != nil {
+			c.JSON(404, serializer.Err(c, err))
+			c.Abort()
+			return
+		}
+	}
+}
+
 // GetSource 获取文件的外链地址
 func GetSource(c *gin.Context) {
 	service := ParametersFromContext[*explorer.GetDirectLinkService](c, explorer.GetDirectLinkParamCtx{})

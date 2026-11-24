@@ -273,6 +273,12 @@ func initMasterRouter(dep dependency.Dep) *gin.Engine {
 			source.GET(":id/:name",
 				middleware.HashID(hashid.SourceLinkID),
 				controllers.AnonymousPermLink(false))
+			// Folder direct links also serve their children by path:
+			// /f/{folder}/{folderName}/{sub/path/file.ext} resolves to that
+			// child's direct link and redirects to it.
+			source.GET(":id/:name/*subpath",
+				middleware.HashID(hashid.SourceLinkID),
+				controllers.AnonymousFolderSubLink(false))
 			source.GET("d/:id/:name",
 				middleware.HashID(hashid.SourceLinkID),
 				controllers.AnonymousPermLink(true))
