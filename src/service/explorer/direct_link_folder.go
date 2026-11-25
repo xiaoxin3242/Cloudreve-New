@@ -1,4 +1,4 @@
-﻿package explorer
+package explorer
 
 import (
 	"context"
@@ -93,7 +93,7 @@ h1{font-size:20px;font-weight:600;margin:0 0 4px;word-break:break-all}
 <body>
 <div class="wrap">
    <h1>{{.Folder}}</h1>
-  <div class="meta">{{.SiteName}} &middot; {{len .Entries}} 涓枃浠?/ items</div>
+  <div class="meta">{{.SiteName}} &middot; {{len .Entries}} 个文件 / items</div>
   {{if .Readme}}<div class="readme">{{.Readme}}</div>{{end}}
   <div class="list">
     {{if .HasUp}}<a class="row" href="{{.Parent}}"><span class="icon folder">..</span><span class="name">..</span></a>{{end}}
@@ -105,7 +105,7 @@ h1{font-size:20px;font-weight:600;margin:0 0 4px;word-break:break-all}
       <span class="updated">{{.Updated}}</span>
     </a>
     {{else}}
-    <div class="empty">姝ゆ枃浠跺す涓虹┖ / This folder is empty.</div>
+    <div class="empty">此文件夹为空 / This folder is empty.</div>
     {{end}}
   </div>
 </div>
