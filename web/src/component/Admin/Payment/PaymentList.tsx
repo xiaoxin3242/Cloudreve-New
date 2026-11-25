@@ -69,6 +69,8 @@ const statusColor = (status?: PaymentStatus): string => {
       return "success.light";
     case PaymentStatus.fulfill_failed:
       return "error.main";
+    case PaymentStatus.refunded:
+      return "warning.main";
     default:
       return "text.primary";
   }
@@ -92,6 +94,7 @@ const usePaymentLabels = () => {
         [PaymentStatus.fulfilled]: t("application:setting.finished"),
         [PaymentStatus.fulfill_failed]: t("application:vas.fulfillFailedStatus"),
         [PaymentStatus.canceled]: t("application:setting.canceled"),
+        [PaymentStatus.refunded]: t("application:vas.refunded"),
       } as Record<string, string>,
     }),
     [t],

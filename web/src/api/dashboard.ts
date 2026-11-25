@@ -386,6 +386,7 @@ export enum PaymentStatus {
   fulfilling = "fulfilling",
   fulfilled = "fulfilled",
   fulfill_failed = "fulfill_failed",
+  refunded = "refunded",
 }
 
 export interface Payment {

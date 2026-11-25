@@ -328,6 +328,19 @@ type epayAPIResponse struct {
 	Status epayInt `json:"status"`
 }
 
+// epayOrderMissing reports whether a gateway query error message means the
+// order simply does not exist yet (buyer has not submitted the cashier page).
+// Such a state is "unpaid", never a transport failure.
+func epayOrderMissing(msg string) bool {
+	m := strings.ToLower(msg)
+	for _, marker := range []string{"不存在", "not found", "not exist", "no such order", "订单号无效"} {
+		if strings.Contains(m, marker) {
+			return true
+		}
+	}
+	return false
+}
+
 // epayOrderPaid asks the gateway whether a merchant order reference is paid.
 // It is the authoritative settlement path for the status poll when the
 // asynchronous notification cannot reach the server.
@@ -357,6 +370,14 @@ func epayOrderPaid(ctx context.Context, cfg epayConfig, outTradeNo string) (bool
 		return false, "", fmt.Errorf("unexpected easypay reply: %w", err)
 	}
 	if int(r.Code) != 1 {
+		// Gateways answer "order not found" until the buyer actually submits
+		// the cashier page (or when checkout fell back to the signed form URL,
+		// which creates the gateway order only on submit). That is a normal
+		// unpaid state: report it as unpaid so polling continues instead of
+		// surfacing a spurious error on the storefront.
+		if epayOrderMissing(r.Msg) {
+			return false, "", nil
+		}
 		return false, "", fmt.Errorf("easypay order query failed: code=%d msg=%s", int(r.Code), r.Msg)
 	}
 	if r.OutTradeNo != "" && r.OutTradeNo != outTradeNo {

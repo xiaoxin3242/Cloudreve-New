@@ -1173,6 +1173,10 @@ func initMasterRouter(dep dependency.Dep) *gin.Engine {
 				middleware.LoginRequired(),
 				controllers.RefundUploadQRCode,
 			)
+			refundGroup.GET("qrcodes/:id/preview",
+				controllers.FromUri[refundsvc.QRCodePreviewService](refundsvc.QRCodePreviewParamCtx{}),
+				controllers.RefundQRCodePreview,
+			)
 			refundGroup.POST("qrcodes/delete",
 				middleware.LoginRequired(),
 				controllers.FromJSON[refundsvc.DeleteQRCodeService](refundsvc.DeleteQRCodeParamCtx{}),
@@ -1215,7 +1219,11 @@ func initMasterRouter(dep dependency.Dep) *gin.Engine {
 				// 退款管理
 				adminRefund := admin.Group("refund")
 				{
-					adminRefund.GET("list",
+					adminRefund.GET("qrcodes/:id/preview",
+					controllers.FromUri[refundsvc.QRCodePreviewService](refundsvc.QRCodePreviewParamCtx{}),
+					controllers.RefundAdminQRCodePreview,
+				)
+				adminRefund.GET("list",
 						controllers.FromQuery[refundsvc.AdminListRefundService](refundsvc.AdminListRefundParamCtx{}),
 						controllers.RefundAdminList,
 					)

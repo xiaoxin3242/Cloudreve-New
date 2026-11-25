@@ -9,6 +9,7 @@ import {
   refundDeleteQRCode,
   refundListOrders,
   refundListQRCodes,
+  refundQRCodePreview,
   refundUploadQRCode,
   RefundChannel,
   RefundOrderView,
@@ -21,6 +22,7 @@ import { sanitizeHtml } from "../../../util/sanitizeHtml.ts";
 import SessionManager from "../../../session";
 import DraggableDialog from "../../Dialogs/DraggableDialog.tsx";
 import { DefaultCloseAction } from "../../Common/Snackbar/snackbar.tsx";
+import QRCodePreview from "../../Common/QRCodePreview.tsx";
 
 const REFUND_STATUS_KEYS: Record<string, string> = {
   pending: "application:refund.statusPending",
@@ -162,6 +164,10 @@ const OrderRow = ({
   const dispatch = useAppDispatch();
   const [canceling, setCanceling] = useState(false);
   const payment = order.payment;
+  // 积分单的 amount 是积分数量（单位为 1），不能按货币最小单位（如 100）换算，标记也不该是货币符号。
+  const isPoints = payment.provider === "points";
+  const priceUnit = isPoints ? 1 : currencyUnit;
+  const priceMark = payment.price_mark || (isPoints ? t("application:vas.points") : currencyMark);
 
   const cancel = () => {
     if (!order.refund_id) return;
@@ -204,7 +210,7 @@ const OrderRow = ({
         {new Date(payment.created_at).toLocaleString()}
       </Typography>
       <Typography variant="body2" fontWeight={600} sx={{ width: { xs: 80, sm: 90 } }}>
-        {formatPrice(payment.price_mark || currencyMark, payment.amount, currencyUnit)}
+        {formatPrice(priceMark, payment.amount, priceUnit)}
       </Typography>
       <Box sx={{ width: 110 }}>
         {order.refund_status ? (
@@ -270,6 +276,13 @@ const RefundDialog = ({
   const [note, setNote] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [uploading, setUploading] = useState(false);
+  const loadQRCodeUrl = useCallback(
+    (id: number) =>
+      dispatch(refundQRCodePreview(id)).then((res) =>
+        res?.url ? { url: res.url, expires: res.expires } : undefined,
+      ),
+    [dispatch],
+  );
   const [codes, setCodes] = useState<RefundQRCode[]>();
   const [maxSize, setMaxSize] = useState<number>();
   const [selectedCode, setSelectedCode] = useState<RefundQRCode>();
@@ -444,6 +457,8 @@ const RefundDialog = ({
                       {selectedCode ? (
                         <Typography variant="caption" color="success.main">
                           {t("application:refund.qrcodeReady", { path: selectedCode.path })}
+                          {" "}
+                          {t("application:refund.qrcodeClickToZoom")}
                         </Typography>
                       ) : null}
                     </Stack>
@@ -460,6 +475,7 @@ const RefundDialog = ({
                           {codes.map((code) => (
                             <Box
                               key={code.id}
+                              onClick={() => setSelectedCode(code)}
                               sx={{
                                 border: "1px solid",
                                 borderColor: selectedCode?.id === code.id ? "primary.main" : "divider",
@@ -467,9 +483,14 @@ const RefundDialog = ({
                                 p: 1,
                                 textAlign: "center",
                                 cursor: "pointer",
+                                width: 156,
+                                display: "flex",
+                                flexDirection: "column",
+                                alignItems: "center",
+                                gap: 0.5,
                               }}
-                              onClick={() => setSelectedCode(code)}
                             >
+                              <QRCodePreview id={code.id} loader={loadQRCodeUrl} size={120} caption={code.path} />
                               <Typography variant="caption" noWrap sx={{ display: "block", maxWidth: 140 }}>
                                 {code.path.split("/").pop()}
                               </Typography>

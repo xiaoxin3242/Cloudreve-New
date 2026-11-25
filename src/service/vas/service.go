@@ -58,6 +58,7 @@ const (
 	PaymentStatusFulfilled     = "fulfilled"
 	PaymentStatusFulfillFailed = "fulfill_failed"
 	PaymentStatusCanceled      = "canceled"
+	PaymentStatusRefunded      = "refunded"
 )
 
 type (
@@ -1165,7 +1166,8 @@ func attachPaymentCompatibility(res *PaymentResponse) {
 	qrPreferred := res.QRCode != ""
 	res.QRCodePreferred = qrPreferred
 	res.Request = &PaymentRequestView{
-		PaymentNeeded:   res.Status != PaymentStatusFulfilled && res.Status != PaymentStatusPaid,
+		PaymentNeeded: res.Status != PaymentStatusFulfilled && res.Status != PaymentStatusPaid &&
+			res.Status != PaymentStatusRefunded && res.Status != PaymentStatusCanceled,
 		URL:             firstNonEmpty(res.PaymentURL, res.QRCode),
 		QRCodePreferred: qrPreferred,
 	}

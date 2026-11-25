@@ -1133,6 +1133,7 @@
     "cancelSubscriptionWarning": "取消後將回到初始使用者群組，已支付的點數不可退還，確定要繼續嗎？",
     "paid": "已支付",
     "fulfillFailedStatus": "履行失敗",
+    "refunded": "已退款",
     "unpaid": "未支付",
     "amount": "金額",
     "tradeNo": "交易號",
@@ -1248,5 +1249,9 @@
     "fileOwnedBy": "綁定檔案屬於：{{owner}}",
     "folderLinkPasswordSetting": "資料夾直連密碼保護",
     "folderLinkReadmeSetting": "資料夾直連 README.md 公告"
+  },
+  "refund": {
+    "qrcodePreviewFailed": "預覽載入失敗",
+    "qrcodeClickToZoom": "點擊圖片可放大檢視"
   }
 }

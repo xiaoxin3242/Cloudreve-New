@@ -65,3 +65,15 @@ func RefundAdminResolve(c *gin.Context) {
 }
 
 var _ = serializer.CodeParamErr
+
+// RefundQRCodePreview returns the owner-visible QR code image URL.
+func RefundQRCodePreview(c *gin.Context) {
+	service := ParametersFromContext[*refund.QRCodePreviewService](c, refund.QRCodePreviewParamCtx{})
+	c.JSON(200, service.Preview(c, false))
+}
+
+// RefundAdminQRCodePreview returns the QR code image URL for admins.
+func RefundAdminQRCodePreview(c *gin.Context) {
+	service := ParametersFromContext[*refund.QRCodePreviewService](c, refund.QRCodePreviewParamCtx{})
+	c.JSON(200, service.Preview(c, true))
+}

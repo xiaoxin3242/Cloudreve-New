@@ -1,6 +1,7 @@
 package refund
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"strings"
@@ -52,6 +53,7 @@ const (
 	productTypePoints    inventory.ProductType = 4
 
 	paymentStatusFulfilled = "fulfilled"
+	paymentStatusRefunded  = "refunded"
 )
 
 type (
@@ -86,6 +88,13 @@ type (
 		PageSize int    `json:"page_size"`
 		Status   string `json:"status"`
 	}
+
+	// QRCodePreviewService resolves a short-lived image URL for one QR code;
+	// owners and (with allowAny) admins may view it.
+	QRCodePreviewService struct {
+		ID int `json:"id" uri:"id" binding:"required"`
+	}
+	QRCodePreviewParamCtx struct{}
 
 	// AdminResolveRefundService approves or rejects a request.
 	AdminResolveRefundService struct {
@@ -301,7 +310,29 @@ func (s *CreateRefundService) Create(c *gin.Context) serializer.Response {
 		calc.Amount = calc.BaseAmount
 	}
 
-	req, err := dep.VASClient().CreateRefundRequest(c, &inventory.RefundRequest{
+	// Serialize submissions for the same order. The row lock makes a second
+	// concurrent submit wait until the first transaction commits, so the
+	// duplicate check below sees the request the first one inserted instead of
+	// racing past it. The lock is released by the deferred Rollback on every
+	// early return, including the duplicate rejection.
+	vas, tx, txCtx, err := inventory.WithTx(c, dep.VASClient())
+	if err != nil {
+		return serviceError(err, "Failed to submit refund request")
+	}
+	defer func() {
+		_ = inventory.Rollback(tx)
+	}()
+
+	if err := vas.LockPaymentForRefund(txCtx, payment.ID); err != nil {
+		return serviceError(ErrOrderNotRefundable, "Order is not refundable")
+	}
+	if _, err := vas.GetActiveRefundByPayment(txCtx, payment.ID); err == nil {
+		return serviceError(ErrDuplicateRefund, "A refund request is already being processed")
+	} else if !errors.Is(err, inventory.ErrRefundNotFound) {
+		return serviceError(err, "Failed to check existing refund request")
+	}
+
+	req, err := vas.CreateRefundRequest(txCtx, &inventory.RefundRequest{
 		PaymentID:    payment.ID,
 		UserID:       user.ID,
 		Status:       inventory.RefundStatusPending,
@@ -314,6 +345,11 @@ func (s *CreateRefundService) Create(c *gin.Context) serializer.Response {
 		CalcSnapshot: Snapshot(calc, channelName),
 	})
 	if err != nil {
+		return serviceError(err, "Failed to submit refund request")
+	}
+	// Commit while the order row is still locked so any concurrent submit for
+	// this order only proceeds once our request is visible.
+	if err := inventory.Commit(tx); err != nil {
 		return serviceError(err, "Failed to submit refund request")
 	}
 
@@ -339,7 +375,17 @@ func (s *CancelRefundService) Cancel(c *gin.Context) serializer.Response {
 		return serviceError(ErrRefundPendingGone, "Refund request not found or already processed")
 	}
 	canceled := inventory.RefundStatusCanceled
-	if err := dep.VASClient().UpdateRefundRequest(c, req.ID, &inventory.RefundUpdateFields{Status: &canceled}); err != nil {
+	pending := inventory.RefundStatusPending
+	err = dep.VASClient().UpdateRefundRequest(c, req.ID, &inventory.RefundUpdateFields{
+		Status:       &canceled,
+		ExpectStatus: &pending,
+	})
+	if err != nil {
+		// An admin decided the request between our read and this update: the
+		// withdrawal lost the race and must not overwrite the admin's decision.
+		if errors.Is(err, inventory.ErrRefundStatusConflict) {
+			return serviceError(ErrRefundPendingGone, "Refund request not found or already processed")
+		}
 		return serviceError(err, "Failed to cancel refund request")
 	}
 	audit.Record(c, audit.EventRefundRequested, &audit.LogEntry{
@@ -490,6 +536,44 @@ func (s *DeleteQRCodeService) Delete(c *gin.Context) serializer.Response {
 	return serializer.Response{}
 }
 
+// Preview returns a short-lived direct image URL for one QR code so the
+// storefront and the admin console can render a real preview instead of just
+// the file name. allowAny is set for the admin route.
+func (s *QRCodePreviewService) Preview(c *gin.Context, allowAny bool) serializer.Response {
+	dep := dependency.FromContext(c)
+	user := inventory.UserFromContext(c)
+	if user == nil || inventory.IsAnonymousUser(user) {
+		return serializer.Response{Code: serializer.CodeNoPermissionErr, Msg: "Login required"}
+	}
+	qr, err := dep.VASClient().GetRefundQRCodeByID(c, s.ID)
+	if err != nil {
+		return serviceError(ErrRefundPendingGone, "QR code not found")
+	}
+	if !allowAny && qr.UserID != user.ID {
+		return serializer.Response{Code: serializer.CodeNoPermissionErr, Msg: "Forbidden"}
+	}
+	// The image lives in the archive owner's drive; resolve it with that
+	// account so a short-lived signed URL can be generated.
+	owner, err := dep.UserClient().GetByIDWithGroup(c, qr.UserID)
+	if err != nil || owner == nil || owner.ID <= 0 {
+		return serviceError(err, "Archive account not found")
+	}
+	uri, err := fs.NewUriFromString("cloudreve://my" + qr.Path)
+	if err != nil {
+		return fail(serializer.NewError(serializer.CodeParamErr, "Invalid QR code path", err))
+	}
+	mgr := manager.NewFileManager(dep, owner)
+	defer mgr.Recycle()
+	urls, expire, err := mgr.GetEntityUrls(c, []manager.GetEntityUrlArgs{{URI: uri}}, fs.WithIsDownload(false))
+	if err != nil || len(urls) == 0 {
+		return fail(serializer.NewError(serializer.CodeUploadFailed, "Failed to resolve QR code image", err))
+	}
+	return serializer.Response{Data: map[string]any{
+		"url":     urls[0].Url,
+		"expires": expire,
+	}}
+}
+
 // AdminList returns refund requests for the admin console.
 func (s *AdminListRefundService) List(c *gin.Context) serializer.Response {
 	dep := dependency.FromContext(c)
@@ -526,8 +610,9 @@ func (s *AdminListRefundService) List(c *gin.Context) serializer.Response {
 				"name":      p.Name,
 				"trade_no":  p.TradeNo,
 				"amount":    p.PriceUnit,
-				"price_mark": p.PriceMark,
-				"created_at": p.CreatedAt,
+				"price_mark":  p.PriceMark,
+				"provider_id": ProviderID(p),
+				"created_at":  p.CreatedAt,
 			}
 		}
 		if u, err := dep.UserClient().GetByID(c, r.UserID); err == nil {
@@ -574,15 +659,42 @@ func (s *AdminResolveRefundService) Resolve(c *gin.Context) serializer.Response 
 		if s.Amount != nil && *s.Amount >= 0 {
 			amount = *s.Amount
 		}
+		// Never pay out more than the buyer actually paid: the admin amount
+		// field is free-form and a typo must not create a loss.
+		if payment.PriceUnit > 0 && amount > payment.PriceUnit {
+			return serviceError(ErrOrderNotRefundable, "Refund amount exceeds the paid amount")
+		}
+
+		// Claim the order atomically. Concurrent approvals (or a duplicated
+		// pending request left by a double submit) can only have one winner,
+		// which is what prevents double payouts and double points returns.
+		claimed, claimErr := dep.VASClient().MarkPaymentRefunded(c, payment.ID)
+		if claimErr != nil {
+			return serviceError(claimErr, "Failed to claim the order for refund")
+		}
+		if !claimed {
+			return serviceError(ErrDuplicateRefund, "This order has already been refunded")
+		}
+
 		approved := inventory.RefundStatusApproved
+		pending := inventory.RefundStatusPending
 		fields := &inventory.RefundUpdateFields{
-			Status:    &approved,
-			Amount:    &amount,
-			AdminNote: &s.Reason,
-			HandledBy: &admin.ID,
-			HandledAt: &now,
+			Status:       &approved,
+			Amount:       &amount,
+			AdminNote:    &s.Reason,
+			HandledBy:    &admin.ID,
+			HandledAt:    &now,
+			ExpectStatus: &pending,
 		}
 		if err := dep.VASClient().UpdateRefundRequest(c, req.ID, fields); err != nil {
+			// Give the order back so the request can be retried, otherwise it
+			// would stay marked as refunded without an approved request.
+			_ = dep.VASClient().UpdatePaymentStatus(c, payment.ID, paymentStatusFulfilled)
+			// The buyer withdrew the request between our read and this update;
+			// the approval lost the race and nothing was paid out.
+			if errors.Is(err, inventory.ErrRefundStatusConflict) {
+				return serviceError(ErrRefundPendingGone, "Refund request not found or already processed")
+			}
 			return serviceError(err, "Failed to update refund request")
 		}
 
@@ -622,13 +734,20 @@ func (s *AdminResolveRefundService) Resolve(c *gin.Context) serializer.Response 
 
 	case "reject":
 		rejected := inventory.RefundStatusRejected
+		pending := inventory.RefundStatusPending
 		fields := &inventory.RefundUpdateFields{
-			Status:    &rejected,
-			AdminNote: &s.Reason,
-			HandledBy: &admin.ID,
-			HandledAt: &now,
+			Status:       &rejected,
+			AdminNote:    &s.Reason,
+			HandledBy:    &admin.ID,
+			HandledAt:    &now,
+			ExpectStatus: &pending,
 		}
 		if err := dep.VASClient().UpdateRefundRequest(c, req.ID, fields); err != nil {
+			// The buyer withdrew the request between our read and this update;
+			// the rejection lost the race and must not relabel a canceled request.
+			if errors.Is(err, inventory.ErrRefundStatusConflict) {
+				return serviceError(ErrRefundPendingGone, "Refund request not found or already processed")
+			}
 			return serviceError(err, "Failed to update refund request")
 		}
 		if cfg.MailRejected {

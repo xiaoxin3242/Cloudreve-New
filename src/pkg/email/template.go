@@ -157,6 +157,7 @@ type ReceiptContext struct {
 	User    *ent.User
 	Payment map[string]any
 	Url     string
+	PaidWith string
 }
 
 // QuotaExceedContext contains the variables available to quota exceeded emails.
@@ -173,6 +174,7 @@ type RefundEmailContext struct {
 	User    *ent.User
 	Payment map[string]any
 	Refund  map[string]any
+	PaidWith string
 }
 
 // NewActivationEmail generates activation email from template
@@ -224,6 +226,8 @@ type ReceiptPayment struct {
 	PriceID      string
 	PriceUnit    int64
 	Qyt          int64
+	ProviderID   string
+	CurrencyUnit int64
 }
 
 // NewReceiptEmail generates a payment receipt email from the configured template.
@@ -235,11 +239,16 @@ func NewReceiptEmail(ctx context.Context, settings setting.Provider, user *ent.U
 	}
 
 	selected := selectTemplate(templates, user)
+	paymentData := receiptPaymentData(payment)
+	paymentData["PriceOneUnit"] = currencyUnit(ctx, settings)
+	paymentData["PriceSingle"] = paymentSingleAmount(paymentData)
+	paymentData["PriceTotal"] = paymentUnitAmount(paymentData)
 	receiptCtx := ReceiptContext{
 		CommonContext: commonContext(ctx, settings),
 		User:          user,
-		Payment:       receiptPaymentData(payment),
+		Payment:       paymentData,
 		Url:           "",
+		PaidWith:      paymentChannelName(ctx, settings, paymentData),
 	}
 	return renderEmailTemplates("receipt", selected, receiptCtx.templateData())
 }
@@ -268,6 +277,11 @@ func ReceiptPaymentFromInventory(payment *inventory.Payment) ReceiptPayment {
 		return ReceiptPayment{}
 	}
 
+	providerID := ""
+	if payment.ProviderID != nil {
+		providerID = *payment.ProviderID
+	}
+
 	return ReceiptPayment{
 		ID:           payment.ID,
 		TradeNo:      payment.TradeNo,
@@ -277,6 +291,7 @@ func ReceiptPaymentFromInventory(payment *inventory.Payment) ReceiptPayment {
 		PriceID:      payment.PriceID,
 		PriceUnit:    payment.PriceUnit,
 		Qyt:          payment.Qyt,
+		ProviderID:   providerID,
 	}
 }
 
@@ -294,7 +309,8 @@ func NewRefundApprovedEmail(ctx context.Context, settings setting.Provider, user
 	ctxData := RefundEmailContext{
 		CommonContext: commonContext(ctx, settings),
 		User:          user,
-		Payment:       receiptPaymentData(payment),
+		Payment:       refundPaymentData(ctx, settings, payment),
+		PaidWith:      paymentChannelName(ctx, settings, refundPaymentData(ctx, settings, payment)),
 		Refund: map[string]any{
 			"Amount":          strconv.FormatInt(amountMinor, 10),
 			"AmountFormatted": formatMinorAmount(ctx, settings, amountMinor),
@@ -302,6 +318,72 @@ func NewRefundApprovedEmail(ctx context.Context, settings setting.Provider, user
 		},
 	}
 	return renderEmailTemplates("refund_approved", selected, ctxData.templateData())
+}
+
+
+
+// currencyUnit resolves the configured currency minor-unit divisor (e.g. 100).
+func currencyUnit(ctx context.Context, settings setting.Provider) int64 {
+	unit := settings.VAS(ctx).CurrencyUnit
+	if unit <= 0 {
+		unit = 100
+	}
+	return unit
+}
+
+// paymentSingleAmount derives the per-unit amount from receipt data.
+func paymentSingleAmount(data map[string]any) int64 {
+	total, _ := data["PriceTotal"].(int64)
+	if total == 0 {
+		total, _ = data["PriceUnit"].(int64)
+	}
+	qty, _ := data["Qyt"].(int64)
+	if qty <= 0 {
+		qty = 1
+	}
+	return total / qty
+}
+
+// paymentUnitAmount returns the order total in minor units.
+func paymentUnitAmount(data map[string]any) int64 {
+	if total, ok := data["PriceTotal"].(int64); ok && total != 0 {
+		return total
+	}
+	total, _ := data["PriceUnit"].(int64)
+	return total
+}
+
+// refundPaymentData prepares official-template-compatible payment data for
+// refund mails, so receipt-style snippets pasted into refund slots render
+// amounts and the payment channel correctly.
+func refundPaymentData(ctx context.Context, settings setting.Provider, payment *inventory.Payment) map[string]any {
+	data := receiptPaymentData(payment)
+	data["PriceOneUnit"] = currencyUnit(ctx, settings)
+	data["PriceSingle"] = paymentSingleAmount(data)
+	data["PriceTotal"] = paymentUnitAmount(data)
+	return data
+}
+
+// paymentChannelName resolves the display name of the payment channel used by
+// an order. Points-settled orders (no provider id) yield an empty name; the
+// official receipt template already renders the points branch for them.
+func paymentChannelName(ctx context.Context, settings setting.Provider, paymentData map[string]any) string {
+	providerID, _ := paymentData["ProviderID"].(string)
+	if providerID == "" {
+		return ""
+	}
+	if providerID == "local" {
+		return "Local"
+	}
+	for _, provider := range settings.VAS(ctx).Payment.Providers {
+		if provider.ID == providerID {
+			if provider.Name != "" {
+				return provider.Name
+			}
+			return provider.ID
+		}
+	}
+	return providerID
 }
 
 // formatMinorAmount renders an amount stored in the currency min unit as a
@@ -332,7 +414,8 @@ func NewRefundRejectedEmail(ctx context.Context, settings setting.Provider, user
 	ctxData := RefundEmailContext{
 		CommonContext: commonContext(ctx, settings),
 		User:          user,
-		Payment:       receiptPaymentData(payment),
+		Payment:       refundPaymentData(ctx, settings, payment),
+		PaidWith:      paymentChannelName(ctx, settings, refundPaymentData(ctx, settings, payment)),
 		Refund: map[string]any{
 			"Reason": reason,
 		},
@@ -382,15 +465,31 @@ func renderEmailTemplates(name string, selected setting.EmailTemplate, data map[
 }
 
 func (p ReceiptPayment) templateData() map[string]any {
+	// Official receipt templates use PriceOneUnit as the currency divisor
+	// (e.g. 100 for CNY), while PriceSingle/PriceTotal are amounts in minor
+	// units. Keep that contract so official template snippets render amounts
+	// instead of dividing by the unit price.
+	unit := p.CurrencyUnit
+	if unit <= 0 {
+		unit = 100
+	}
+	qty := p.Qyt
+	if qty <= 0 {
+		qty = 1
+	}
+	priceSingle := p.PriceUnit / qty
 	return map[string]any{
 		"ID":           p.ID,
 		"TradeNo":      p.TradeNo,
 		"Name":         p.Name,
-		"PriceOneUnit": p.PriceOneUnit,
+		"PriceOneUnit": unit,
 		"PriceMark":    p.PriceMark,
 		"PriceID":      p.PriceID,
 		"PriceUnit":    p.PriceUnit,
 		"Qyt":          p.Qyt,
+		"ProviderID":   p.ProviderID,
+		"PriceSingle":  priceSingle,
+		"PriceTotal":   p.PriceUnit,
 	}
 }
 
@@ -463,20 +562,32 @@ func (c ActivationContext) TemplateData() map[string]any {
 }
 
 func (c ReceiptContext) templateData() map[string]any {
+	priceSingle, _ := c.Payment["PriceSingle"].(int64)
+	priceTotal, _ := c.Payment["PriceTotal"].(int64)
 	return map[string]any{
 		"CommonContext": c.CommonContext.templateData(),
 		"User":          c.User,
 		"Payment":       c.Payment,
 		"Url":           c.Url,
+		// Receipt templates (official style) reference these top-level names.
+		"PriceSingle": priceSingle,
+		"PriceTotal":  priceTotal,
+		"PaidWith":    c.PaidWith,
 	}
 }
 
 func (c RefundEmailContext) templateData() map[string]any {
+	priceSingle, _ := c.Payment["PriceSingle"].(int64)
+	priceTotal, _ := c.Payment["PriceTotal"].(int64)
 	return map[string]any{
 		"CommonContext": c.CommonContext.templateData(),
 		"User":          c.User,
 		"Payment":       c.Payment,
 		"Refund":        c.Refund,
+		// Receipt-style templates pasted into refund slots keep working.
+		"PriceSingle": priceSingle,
+		"PriceTotal":  priceTotal,
+		"PaidWith":    c.PaidWith,
 	}
 }
 

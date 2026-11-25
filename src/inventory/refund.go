@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"time"
 
+	"entgo.io/ent/dialect"
 	entsql "entgo.io/ent/dialect/sql"
 )
 
@@ -68,6 +69,10 @@ type RefundUpdateFields struct {
 	AdminNote *string
 	HandledBy *int
 	HandledAt *time.Time
+	// ExpectStatus, when set, makes the update conditional on the row still
+	// being in that status. A concurrent approve/reject/cancel therefore
+	// cannot overwrite the state decided by the operation that won the race.
+	ExpectStatus *string
 }
 
 const refundColumns = `id, created_at, updated_at, payment_id, user_id, status, amount,
@@ -141,6 +146,29 @@ func (c *vasClient) GetRefundRequestByID(ctx context.Context, id int) (*RefundRe
 		return nil, ErrRefundNotFound
 	}
 	return c.refundScan(rows)
+}
+
+// LockPaymentForRefund takes an exclusive row lock on a fulfilled order so
+// concurrent refund submissions for the same order are serialized: the second
+// transaction blocks until the first commits, then sees the request the first
+// one inserted. It must be called inside a transaction, otherwise the lock is
+// released immediately.
+func (c *vasClient) LockPaymentForRefund(ctx context.Context, id int) error {
+	query := `SELECT id FROM payments WHERE id = ? AND status = ?`
+	// SQLite does not understand FOR UPDATE; it serializes writers on its own.
+	if c.client.Driver().Dialect() == dialect.MySQL || c.client.Driver().Dialect() == dialect.Postgres {
+		query += ` FOR UPDATE`
+	}
+	query, args := c.rebind(query, id, "fulfilled")
+	rows := new(entsql.Rows)
+	if err := c.client.Driver().Query(ctx, query, args, rows); err != nil {
+		return fmt.Errorf("failed to lock payment: %w", err)
+	}
+	defer rows.Close()
+	if !rows.Next() {
+		return ErrPaymentNotFound
+	}
+	return nil
 }
 
 // GetActiveRefundByPayment returns the PENDING or APPROVED request of an
@@ -260,11 +288,28 @@ func (c *vasClient) UpdateRefundRequest(ctx context.Context, id int, fields *Ref
 		sets += ", handled_at = ?"
 		queryArgs = append(queryArgs, *fields.HandledAt)
 	}
-	query, args := c.rebind("UPDATE refund_requests SET "+sets+" WHERE id = ? AND deleted_at IS NULL",
-		append(queryArgs, id)...)
+	where := "id = ? AND deleted_at IS NULL"
+	queryArgs = append(queryArgs, id)
+	// A conditional update lets the caller assert the status it decided on.
+	// If another operation (another admin, or the user canceling) already moved
+	// the row, the update matches nothing and the caller learns it lost the race.
+	if fields.ExpectStatus != nil {
+		where += " AND status = ?"
+		queryArgs = append(queryArgs, *fields.ExpectStatus)
+	}
+	query, args := c.rebind("UPDATE refund_requests SET "+sets+" WHERE "+where, queryArgs...)
 	var res sql.Result
 	if err := c.client.Driver().Exec(ctx, query, args, &res); err != nil {
 		return fmt.Errorf("failed to update refund request: %w", err)
+	}
+	if fields.ExpectStatus != nil {
+		affected, err := res.RowsAffected()
+		if err != nil {
+			return fmt.Errorf("failed to check refund request update: %w", err)
+		}
+		if affected == 0 {
+			return ErrRefundStatusConflict
+		}
 	}
 	return nil
 }
@@ -335,6 +380,22 @@ func (c *vasClient) ListRefundQRCodes(ctx context.Context, userID int) ([]*Refun
 func (c *vasClient) GetRefundQRCode(ctx context.Context, id, userID int) (*RefundQRCode, error) {
 	query, args := c.rebind(
 		`SELECT `+qrcodeColumns+` FROM refund_qrcodes WHERE id = ? AND user_id = ? AND deleted_at IS NULL`, id, userID)
+	rows := new(entsql.Rows)
+	if err := c.client.Driver().Query(ctx, query, args, rows); err != nil {
+		return nil, fmt.Errorf("failed to query refund qr code: %w", err)
+	}
+	defer rows.Close()
+	if !rows.Next() {
+		return nil, ErrRefundQRCodeNotFound
+	}
+	return c.qrScan(rows)
+}
+
+// GetRefundQRCodeByID looks up one QR code without an ownership filter; callers
+// are responsible for authorization (owner or admin).
+func (c *vasClient) GetRefundQRCodeByID(ctx context.Context, id int) (*RefundQRCode, error) {
+	query, args := c.rebind(
+		`SELECT `+qrcodeColumns+` FROM refund_qrcodes WHERE id = ? AND deleted_at IS NULL`, id)
 	rows := new(entsql.Rows)
 	if err := c.client.Driver().Query(ctx, query, args, rows); err != nil {
 		return nil, fmt.Errorf("failed to query refund qr code: %w", err)
@@ -484,7 +545,7 @@ func (c *vasClient) ListPaymentsByCreator(ctx context.Context, userID int) ([]*P
 		`SELECT id, created_at, updated_at, trade_no, product_type, product_props, provider_id, name,
 		 price_unit, price_mark, price_id, provider_reference_id, price_one_unit, qyt, status,
 		 anonymous_email, language, creator
-		 FROM payments WHERE creator = ? AND status = 'fulfilled' AND deleted_at IS NULL ORDER BY id DESC`, userID)
+		 FROM payments WHERE creator = ? AND status IN ('fulfilled', 'refunded') AND deleted_at IS NULL ORDER BY id DESC`, userID)
 	rows := new(entsql.Rows)
 	if err := c.client.Driver().Query(ctx, query, args, rows); err != nil {
 		return nil, fmt.Errorf("failed to list user payments: %w", err)

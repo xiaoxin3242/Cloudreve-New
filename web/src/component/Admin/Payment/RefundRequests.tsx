@@ -12,13 +12,14 @@ import {
   Tooltip,
   Typography,
 } from "@mui/material";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useAppDispatch, useAppSelector } from "../../../redux/hooks.ts";
 import { DenseFilledTextField, SecondaryButton, StyledTableContainerPaper } from "../../Common/StyledComponents";
 import DraggableDialog from "../../Dialogs/DraggableDialog";
 import TablePagination from "../Common/TablePagination";
-import { refundAdminList, refundAdminResolve } from "../../../api/refund";
+import { refundAdminList, refundAdminQRCodePreview, refundAdminResolve } from "../../../api/refund";
+import QRCodePreview from "../../Common/QRCodePreview";
 
 /** Ellipsis-clamped cell content that never stretches the row height. */
 const ClampedText = ({ text, maxWidth }: { text?: string; maxWidth: number }) => (
@@ -52,6 +53,14 @@ const RefundRequests = () => {
   );
   const format = (min: number) => `${priceMark}${(min / currencyUnit).toFixed(2)}`;
 
+  const loadQRCodeUrl = useCallback(
+    (id: number) =>
+      dispatch(refundAdminQRCodePreview(id)).then((res) =>
+        res?.url ? { url: res.url, expires: res.expires } : undefined,
+      ),
+    [dispatch],
+  );
+
   const [requests, setRequests] = useState<any[]>();
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
@@ -61,6 +70,37 @@ const RefundRequests = () => {
   const [resolving, setResolving] = useState<any>();
   const [decision, setDecision] = useState<"approve" | "reject">("approve");
   const [amount, setAmount] = useState<number>(0);
+  // 订单实付金额（元）；未知时退回申请金额，避免上限为 0 卡死审核。
+  // 积分订单的 “amount” 是积分数量而不是分，换算单位不同。
+  const unitOf = useCallback(
+    (payment?: any) => (payment?.provider_id === "points" ? 1 : currencyUnit),
+    [currencyUnit],
+  );
+  const markOf = useCallback(
+    (payment?: any) =>
+      payment?.provider_id === "points"
+        ? t("application:vas.points")
+        : payment?.price_mark || priceMark,
+    [t, priceMark],
+  );
+  const formatAmount = useCallback(
+    (payment: any, value: number) =>
+      `${markOf(payment)}${(value / unitOf(payment)).toFixed(
+        payment?.provider_id === "points" ? 0 : 2,
+      )}`,
+    [markOf, unitOf],
+  );
+  const maxAmount = useMemo(() => {
+    const paid = Number(resolving?.payment?.amount ?? 0) / unitOf(resolving?.payment);
+    return paid > 0 ? paid : amount;
+  }, [resolving, unitOf, amount]);
+  const maxAmountLabel = useMemo(
+    () =>
+      `${markOf(resolving?.payment)}${maxAmount.toFixed(
+        resolving?.payment?.provider_id === "points" ? 0 : 2,
+      )}`,
+    [markOf, resolving, maxAmount],
+  );
   const [reason, setReason] = useState("");
   const loadSeq = useRef(0);
 
@@ -86,7 +126,7 @@ const RefundRequests = () => {
     if (!resolving) return;
     setLoading(true);
     dispatch(
-      refundAdminResolve({ id: resolving.id, decision, amount: Math.round(amount * currencyUnit), reason }),
+      refundAdminResolve({ id: resolving.id, decision, amount: Math.round(amount * unitOf(resolving?.payment)), reason }),
     )
       .then(() => {
         setResolving(undefined);
@@ -144,7 +184,7 @@ const RefundRequests = () => {
                 <TableCell>
                   <ClampedText text={r.email} maxWidth={160} />
                 </TableCell>
-                <TableCell>{format(r.amount)}</TableCell>
+                <TableCell>{formatAmount(r.payment, r.amount)}</TableCell>
                 <TableCell>
                   <Chip size="small" label={t("application:refund.status." + r.status)} color={statusColor(r.status)} />
                 </TableCell>
@@ -161,7 +201,7 @@ const RefundRequests = () => {
                       onClick={() => {
                         setResolving(r);
                         setDecision("approve");
-                        setAmount(r.amount / currencyUnit);
+                        setAmount(r.amount / unitOf(r.payment));
                         setReason("");
                       }}
                     >
@@ -226,12 +266,16 @@ const RefundRequests = () => {
                   {t("settings.refundAuditAccount")}: {resolving.account_info}
                 </Typography>
               ) : null}
-              {resolving.qrcode_path ? (
-                <Typography variant="body2" sx={{ wordBreak: "break-all" }}>
-                  {t("settings.refundAuditQrcode")}: <code>{resolving.qrcode_path}</code>
-                </Typography>
-              ) : resolving.qrcode_id ? (
-                <Typography variant="body2">{t("settings.refundAuditQrcode")}</Typography>
+              {resolving.qrcode_id ? (
+                <Box sx={{ display: "flex", flexDirection: "column", gap: 1, alignItems: "flex-start" }}>
+                  <Typography variant="body2">{t("settings.refundAuditQrcode")}</Typography>
+                  <QRCodePreview id={resolving.qrcode_id} loader={loadQRCodeUrl} size={160} />
+                  {resolving.qrcode_path ? (
+                    <Typography variant="caption" color="text.secondary" sx={{ wordBreak: "break-all" }}>
+                      {resolving.qrcode_path}
+                    </Typography>
+                  ) : null}
+                </Box>
               ) : null}
               {resolving.user_note ? (
                 <Typography variant="body2" color="text.secondary" sx={{ wordBreak: "break-all" }}>
@@ -249,11 +293,16 @@ const RefundRequests = () => {
               </DenseFilledTextField>
               {decision === "approve" && (
                 <DenseFilledTextField
-                  label={`${t("settings.refundAuditAmount")} (${priceMark})`}
+                  label={`${t("settings.refundAuditAmount")} (${markOf(resolving?.payment)})`}
                   type="number"
                   value={amount}
                   onChange={(e) => setAmount(parseFloat(e.target.value) || 0)}
-                  inputProps={{ step: "0.01", min: 0 }}
+                  inputProps={{
+                    step: resolving?.payment?.provider_id === "points" ? "1" : "0.01",
+                    min: 0,
+                    max: maxAmount,
+                  }}
+                  helperText={`${t("settings.refundAuditAmountMax")}: ${maxAmountLabel}`}
                 />
               )}
               <DenseFilledTextField

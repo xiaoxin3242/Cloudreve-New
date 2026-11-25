@@ -22,6 +22,7 @@ var (
 	ErrSharePurchaseNotFound = errors.New("share purchase not found")
 	ErrInsufficientCredit    = errors.New("insufficient credit")
 	ErrRefundNotFound        = errors.New("refund request not found")
+	ErrRefundStatusConflict  = errors.New("refund request status was changed by another operation")
 	ErrRefundQRCodeNotFound  = errors.New("refund qr code not found")
 	ErrStoragePackNotFound   = errors.New("storage pack not found")
 )
@@ -213,6 +214,7 @@ type (
 		MarkPaymentPaid(ctx context.Context, id int) (bool, error)
 		// MarkPaymentFulfilling atomically claims an order for fulfillment.
 		MarkPaymentFulfilling(ctx context.Context, id int) (bool, error)
+		MarkPaymentRefunded(ctx context.Context, id int) (bool, error)
 		// RecoverStaleFulfillingPayments releases orders abandoned mid-fulfillment.
 		RecoverStaleFulfillingPayments(ctx context.Context, olderThan time.Time) (int64, error)
 		// SetPaymentProviderReference stores the gateway's payment identifier.
@@ -235,6 +237,12 @@ type (
 		GetRefundRequestByID(ctx context.Context, id int) (*RefundRequest, error)
 		// GetActiveRefundByPayment returns the pending or approved request of an order, if any.
 		GetActiveRefundByPayment(ctx context.Context, paymentID int) (*RefundRequest, error)
+		// LockPaymentForRefund takes a row lock on a fulfilled order so concurrent
+		// refund submissions for that order are serialized. Must run in a transaction.
+		LockPaymentForRefund(ctx context.Context, id int) error
+		// GetRefundQRCodeByID looks up a QR code without filtering by owner;
+		// the caller must enforce owner/admin authorization.
+		GetRefundQRCodeByID(ctx context.Context, id int) (*RefundQRCode, error)
 		// ListRefundsForUser lists refund requests of one user.
 		ListRefundsForUser(ctx context.Context, userID int) ([]*RefundRequest, error)
 		// ListRefundsAdmin lists refund requests for the admin console.
@@ -973,6 +981,24 @@ func (c *vasClient) MarkPaymentFulfilling(ctx context.Context, id int) (bool, er
 	affected, err := res.RowsAffected()
 	if err != nil {
 		return false, fmt.Errorf("failed to check payment claim: %w", err)
+	}
+	return affected > 0, nil
+}
+
+// MarkPaymentRefunded atomically moves a fulfilled order to refunded so only
+// one approval can ever pay out a refund for the same order.
+func (c *vasClient) MarkPaymentRefunded(ctx context.Context, id int) (bool, error) {
+	query, args := c.rebind(
+		`UPDATE payments SET status = ?, updated_at = ? WHERE id = ? AND status = ?`,
+		"refunded", time.Now(), id, "fulfilled",
+	)
+	var res sql.Result
+	if err := c.client.Driver().Exec(ctx, query, args, &res); err != nil {
+		return false, fmt.Errorf("failed to mark payment refunded: %w", err)
+	}
+	affected, err := res.RowsAffected()
+	if err != nil {
+		return false, fmt.Errorf("failed to check payment update: %w", err)
 	}
 	return affected > 0, nil
 }

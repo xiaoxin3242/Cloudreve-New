@@ -142,3 +142,22 @@ export function refundUploadQRCode(file: File): ThunkResponse<RefundQRCode> {
     return await dispatch(send(`/refund/qrcodes`, { method: "POST", data: form }, { ...defaultOpts }));
   };
 }
+
+export interface RefundQRCodePreview {
+  url: string;
+  expires: number;
+}
+
+export function refundQRCodePreview(id: number): ThunkResponse<RefundQRCodePreview> {
+  return async (dispatch, _getState) => {
+    return await dispatch(send(`/refund/qrcodes/${id}/preview`, { method: "GET" }, { ...defaultOpts }));
+  };
+}
+
+export function refundAdminQRCodePreview(id: number): ThunkResponse<RefundQRCodePreview> {
+  return async (dispatch, _getState) => {
+    return await dispatch(
+      send(`/admin/refund/qrcodes/${id}/preview`, { method: "GET" }, { ...defaultOpts }),
+    );
+  };
+}
