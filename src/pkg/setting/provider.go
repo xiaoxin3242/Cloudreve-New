@@ -46,6 +46,9 @@ type (
 		EmailProviderFilter(ctx context.Context) (mode int, rules []string)
 		// VAS returns the value added service settings (credits, shop, payment).
 		VAS(ctx context.Context) *VASSetting
+		Refund(ctx context.Context) *RefundSetting
+		RefundApprovedEmailTemplate(ctx context.Context) []EmailTemplate
+		RefundRejectedEmailTemplate(ctx context.Context) []EmailTemplate
 		// CaptchaType returns the type of captcha used.
 		CaptchaType(ctx context.Context) CaptchaType
 		// ReCaptcha returns the Google reCaptcha settings.
@@ -995,6 +998,92 @@ type VASSetting struct {
 	Payment           *PaymentSetting `json:"payment,omitempty"`
 	StorageProducts   string          `json:"storage_products"`
 	GroupProducts     string          `json:"group_sell_data"`
+}
+
+// RefundChannel is one user-facing payout channel configured by the admin.
+type RefundChannel struct {
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	Method      string `json:"method"` // "qrcode" | "account"
+	Placeholder string `json:"placeholder,omitempty"`
+}
+
+// RefundFee is the per-channel refund fee configuration; a "*" entry matches
+// every channel without a dedicated rule.
+type RefundFee struct {
+	ProviderID string `json:"provider_id"`
+	FeePercent int    `json:"fee_percent"`
+	FeeFixed   int64  `json:"fee_fixed"`
+}
+
+// RefundSetting aggregates every configurable knob of the refund feature.
+type RefundSetting struct {
+	Enabled          bool            `json:"refund_enabled"`
+	CalcMode         string          `json:"refund_calc_mode"` // "full" | "prorated"
+	Fees             []RefundFee     `json:"refund_fees"`
+	MinAmount        int64           `json:"refund_min_amount"`
+	Channels         []RefundChannel `json:"refund_channels"`
+	CancelMembership bool            `json:"refund_cancel_membership"`
+	CancelStorage    bool            `json:"refund_cancel_storage"`
+	MailApproved     bool            `json:"refund_mail_approved"`
+	MailRejected     bool            `json:"refund_mail_rejected"`
+	NoticeHTML       string          `json:"refund_notice_html,omitempty"`
+	TermsHTML        string          `json:"refund_terms_html,omitempty"`
+	QRCodeOwnerUID   int             `json:"refund_qrcode_owner_uid"`
+	QRCodeFolder     string          `json:"refund_qrcode_folder"`
+	QRCodeMaxSize    int64           `json:"refund_qrcode_max_size"`
+	QRCodeMaxPerUser int             `json:"refund_qrcode_max_per_user"`
+}
+
+// Refund returns the refund feature settings. Never nil.
+func (s *settingProvider) Refund(ctx context.Context) *RefundSetting {
+	feesRaw := s.getString(ctx, "vas_refund_fees", "[]")
+	var fees []RefundFee
+	if err := json.Unmarshal([]byte(feesRaw), &fees); err != nil || fees == nil {
+		fees = []RefundFee{}
+	}
+	channelsRaw := s.getString(ctx, "vas_refund_channels", "[]")
+	var channels []RefundChannel
+	if err := json.Unmarshal([]byte(channelsRaw), &channels); err != nil || channels == nil {
+		channels = []RefundChannel{}
+	}
+	return &RefundSetting{
+		Enabled:          s.getBooleanCompat(ctx, "refund_enabled", "vas_refund_enabled", false),
+		CalcMode:         s.getStringCompat(ctx, "refund_calc_mode", "vas_refund_calc_mode", "full"),
+		Fees:             fees,
+		MinAmount:        s.getInt64Compat(ctx, "refund_min_amount", "vas_refund_min_amount", 1),
+		Channels:         channels,
+		CancelMembership: s.getBooleanCompat(ctx, "refund_cancel_membership", "vas_refund_cancel_membership", false),
+		CancelStorage:    s.getBooleanCompat(ctx, "refund_cancel_storage", "vas_refund_cancel_storage", false),
+		MailApproved:     s.getBooleanCompat(ctx, "refund_mail_approved", "vas_refund_mail_approved", false),
+		MailRejected:     s.getBooleanCompat(ctx, "refund_mail_rejected", "vas_refund_mail_rejected", false),
+		NoticeHTML:       s.getStringCompat(ctx, "refund_notice_html", "vas_refund_notice_html", ""),
+		TermsHTML:        s.getStringCompat(ctx, "refund_terms_html", "vas_refund_terms_html", ""),
+		QRCodeOwnerUID:   s.getIntCompat(ctx, "refund_qrcode_owner_uid", "vas_refund_qrcode_owner_uid", 1),
+		QRCodeFolder:     s.getStringCompat(ctx, "refund_qrcode_folder", "vas_refund_qrcode_folder", "/退款收款码"),
+		QRCodeMaxSize:    s.getInt64Compat(ctx, "refund_qrcode_max_size", "vas_refund_qrcode_max_size", 2097152),
+		QRCodeMaxPerUser: s.getIntCompat(ctx, "refund_qrcode_max_per_user", "vas_refund_qrcode_max_per_user", 3),
+	}
+}
+
+// RefundApprovedEmailTemplate returns the configured approval mail templates.
+func (s *settingProvider) RefundApprovedEmailTemplate(ctx context.Context) []EmailTemplate {
+	src := s.getString(ctx, "mail_refund_approved_template", "[]")
+	var templates []EmailTemplate
+	if err := json.Unmarshal([]byte(src), &templates); err != nil {
+		return []EmailTemplate{}
+	}
+	return templates
+}
+
+// RefundRejectedEmailTemplate returns the configured rejection mail templates.
+func (s *settingProvider) RefundRejectedEmailTemplate(ctx context.Context) []EmailTemplate {
+	src := s.getString(ctx, "mail_refund_rejected_template", "[]")
+	var templates []EmailTemplate
+	if err := json.Unmarshal([]byte(src), &templates); err != nil {
+		return []EmailTemplate{}
+	}
+	return templates
 }
 
 // PaymentSetting mirrors Pro's JSON `payment` setting.

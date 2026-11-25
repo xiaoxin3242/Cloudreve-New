@@ -28,6 +28,7 @@ import (
 	ssosvc "github.com/cloudreve/Cloudreve/v4/service/sso"
 	usersvc "github.com/cloudreve/Cloudreve/v4/service/user"
 	vasvc "github.com/cloudreve/Cloudreve/v4/service/vas"
+	refundsvc "github.com/cloudreve/Cloudreve/v4/service/refund"
 	"github.com/gin-contrib/cors"
 	"github.com/gin-contrib/gzip"
 	"github.com/gin-gonic/gin"
@@ -1145,6 +1146,40 @@ func initMasterRouter(dep dependency.Dep) *gin.Engine {
 			controllers.PurchaseShare,
 		)
 
+		// Refunds: user-side order management and refund requests
+		refundGroup := v4.Group("refund")
+		{
+			refundGroup.GET("orders",
+				middleware.LoginRequired(),
+				controllers.FromQuery[refundsvc.ListOrdersService](refundsvc.ListOrdersParamCtx{}),
+				controllers.RefundListOrders,
+			)
+			refundGroup.POST("request",
+				middleware.LoginRequired(),
+				controllers.FromJSON[refundsvc.CreateRefundService](refundsvc.CreateRefundParamCtx{}),
+				controllers.RefundCreateRequest,
+			)
+			refundGroup.POST("cancel",
+				middleware.LoginRequired(),
+				controllers.FromJSON[refundsvc.CancelRefundService](refundsvc.CancelRefundParamCtx{}),
+				controllers.RefundCancelRequest,
+			)
+			refundGroup.GET("qrcodes",
+				middleware.LoginRequired(),
+				controllers.FromQuery[refundsvc.UploadQRCodeService](refundsvc.UploadQRCodeParamCtx{}),
+				controllers.RefundListQRCodes,
+			)
+			refundGroup.POST("qrcodes",
+				middleware.LoginRequired(),
+				controllers.RefundUploadQRCode,
+			)
+			refundGroup.POST("qrcodes/delete",
+				middleware.LoginRequired(),
+				controllers.FromJSON[refundsvc.DeleteQRCodeService](refundsvc.DeleteQRCodeParamCtx{}),
+				controllers.RefundDeleteQRCode,
+			)
+		}
+
 		// Group picker used by Pro's user/group management forms.
 		v4.GET("group/list",
 			middleware.LoginRequired(),
@@ -1177,6 +1212,20 @@ func initMasterRouter(dep dependency.Dep) *gin.Engine {
 			admin := auth.Group("admin", middleware.IsAdmin())
 			admin.Use(middleware.RequiredScopes(types.ScopeAdminRead))
 			{
+				// 退款管理
+				adminRefund := admin.Group("refund")
+				{
+					adminRefund.GET("list",
+						controllers.FromQuery[refundsvc.AdminListRefundService](refundsvc.AdminListRefundParamCtx{}),
+						controllers.RefundAdminList,
+					)
+					adminRefund.POST("resolve",
+						middleware.RequiredScopes(types.ScopeAdminWrite),
+						controllers.FromJSON[refundsvc.AdminResolveRefundService](refundsvc.AdminResolveRefundParamCtx{}),
+						controllers.RefundAdminResolve,
+					)
+				}
+
 				// 实名认证管理
 				adminRealname := admin.Group("realname")
 				{

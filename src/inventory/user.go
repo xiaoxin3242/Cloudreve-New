@@ -148,10 +148,11 @@ type (
 		Language      string // Optional
 	}
 	CreateStoragePackArgs struct {
-		UserID   int
-		Name     string
-		Size     int64
-		ExpireAt time.Time
+		UserID    int
+		Name      string
+		Size      int64
+		ExpireAt  time.Time
+		PaymentID *int // Set when the pack is purchased via an order, so refunds can revoke it.
 	}
 )
 

@@ -21,6 +21,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { createPayment, getPaymentStatus } from "../../../api/api";
 import { Payment, PaymentStatus, ProductType } from "../../../api/dashboard";
+import { discountedSpecPrice, ProductSpec } from "../../../api/site";
 import { useAppDispatch, useAppSelector } from "../../../redux/hooks";
 import { loadSiteConfig } from "../../../redux/thunks/site";
 import SessionManager from "../../../session";
@@ -37,6 +38,10 @@ export interface PurchaseDialogProps {
   priceCashUnit: number;
   pricePoints: number;
   duration: number;
+  /** Selectable duration specs; when present the quantity input is replaced. */
+  specs?: ProductSpec[];
+  /** SKU-level discount rate (percent) applied to the spec list prices. */
+  discount?: number;
   onClose: () => void;
   onPaymentCompleted?: (payment: Payment) => void;
 }
@@ -55,6 +60,8 @@ const PurchaseDialog = ({
   priceCashUnit,
   pricePoints,
   duration,
+  specs,
+  discount,
   onClose,
   onPaymentCompleted,
 }: PurchaseDialogProps) => {
@@ -64,6 +71,7 @@ const PurchaseDialog = ({
   const pointsEnabled = useAppSelector((state) => state.siteConfig.vas?.config?.point_enabled);
   const [step, setStep] = useState(0);
   const [quantity, setQuantity] = useState(1);
+  const [selectedSpec, setSelectedSpec] = useState<ProductSpec>();
   const [providerID, setProviderID] = useState("");
   const [email, setEmail] = useState("");
   const [payment, setPayment] = useState<Payment>();
@@ -84,6 +92,25 @@ const PurchaseDialog = ({
   const completedRef = useRef(false);
   const loggedIn = useMemo(() => !!SessionManager.currentLoginOrNull(), []);
 
+  // Duration-spec mode replaces the quantity multiplier: the buyer picks one
+  // priced spec instead of "N × base duration". Duration specs must win even
+  // for permanent products (time=0) — otherwise the backend would reject the
+  // purchase for a missing spec.
+  const specsMode = useMemo(() => !!specs && specs.length > 0, [specs]);
+  const effectivePriceUnit = useMemo(
+    () => (specsMode && selectedSpec ? discountedSpecPrice(selectedSpec.price, discount) : priceCashUnit),
+    [specsMode, selectedSpec, discount, priceCashUnit],
+  );
+  const effectivePoints = useMemo(() => {
+    if (!specsMode) {
+      return pricePoints;
+    }
+    if (!selectedSpec?.points) {
+      return 0;
+    }
+    return discountedSpecPrice(selectedSpec.points, discount);
+  }, [specsMode, selectedSpec, discount, pricePoints]);
+
   const paymentOptions = useMemo<PaymentOption[]>(() => {
     let options: PaymentOption[] = [...(paymentSetting?.providers ?? [])].map((provider) => ({
       id: provider.id,
@@ -92,15 +119,15 @@ const PurchaseDialog = ({
     if (type === ProductType.share_link) {
       options = [];
     }
-    if (pricePoints > 0 && pointsEnabled) {
+    if (effectivePoints > 0 && pointsEnabled) {
       options.push({
         id: "points",
         name: t("application:vas.payWithPoints"),
-        points: pricePoints,
+        points: effectivePoints,
       });
     }
     return options;
-  }, [paymentSetting, pointsEnabled, pricePoints, t, type]);
+  }, [paymentSetting, pointsEnabled, effectivePoints, t, type]);
 
   const clearPolling = useCallback(() => {
     if (pollTimer.current) {
@@ -116,6 +143,7 @@ const PurchaseDialog = ({
     completedRef.current = false;
     setStep(0);
     setQuantity(1);
+    setSelectedSpec(undefined);
     setProviderID("");
     setEmail("");
     setPayment(undefined);
@@ -231,6 +259,7 @@ const PurchaseDialog = ({
           },
           type,
           sku_id: productId,
+          spec: specsMode && selectedSpec ? String(selectedSpec.days) : undefined,
           quantity,
           email,
           provider_id: provider,
@@ -281,6 +310,8 @@ const PurchaseDialog = ({
       productId,
       providerID,
       quantity,
+      specsMode,
+      selectedSpec,
       t,
       type,
     ],
@@ -297,9 +328,9 @@ const PurchaseDialog = ({
     if (paymentStarted.current) {
       return;
     }
-    // 积分充值与按时长计费的商品必须先让用户选择数量/时长，
+    // 积分充值与按时长计费的商品必须先让用户选择数量/时长/规格，
     // 不能直接跳到支付方式，否则多渠道时会直接进入下单流程。
-    const firstStep = type === ProductType.points || duration > 0 ? 0 : 1;
+    const firstStep = type === ProductType.points || duration > 0 || specsMode ? 0 : 1;
     // The dialog can be opened from pages that never load the VAS section (the
     // real-name page, for example). Without that section paymentSetting stays
     // undefined and the dialog showed an empty step with a disabled button, so
@@ -320,6 +351,15 @@ const PurchaseDialog = ({
       return;
     }
     if (paymentOptions.length === 0) {
+      // Spec-priced products may carry a points price on the spec itself while
+      // the SKU base price has none — the option list only fills in after the
+      // buyer picks a spec. Failing here would make such products unpurchasable.
+      if (specsMode) {
+        setEmail("");
+        setProviderID("");
+        setStep(firstStep);
+        return;
+      }
       setStep(4);
       setError(t("application:vas.noAvailableSharePurchaseMethod"));
       return;
@@ -327,7 +367,7 @@ const PurchaseDialog = ({
     setEmail("");
     setProviderID(paymentOptions[0]?.id ?? "");
     setStep(firstStep);
-  }, [dispatch, duration, loggedIn, open, paymentOptions, paymentSetting, reset, t, type]);
+  }, [dispatch, duration, loggedIn, open, paymentOptions, paymentSetting, reset, specsMode, t, type]);
 
   useEffect(() => {
     if (step === 1 && paymentOptions.length === 1 && loggedIn && !paymentStarted.current) {
@@ -378,11 +418,16 @@ const PurchaseDialog = ({
     onClose();
   };
 
+  const discountActive = !!discount && discount > 0 && discount < 100;
   const cashPrice = formatPrice(
     paymentSetting?.currency_mark ?? "¥",
-    priceCashUnit * (Number.isNaN(quantity) ? 1 : quantity),
+    specsMode
+      ? effectivePriceUnit
+      : priceCashUnit * (Number.isNaN(quantity) ? 1 : quantity),
     paymentSetting?.currency_unit ?? 100,
   );
+  const specCurrencyUnit = paymentSetting?.currency_unit ?? 100;
+  const specCurrencyMark = paymentSetting?.currency_mark ?? "¥";
 
   return (
     <DraggableDialog
@@ -398,7 +443,78 @@ const PurchaseDialog = ({
         )}
         {step === 0 && paymentSetting && (
           <Stack spacing={2} sx={{ pt: 1 }}>
-            {duration > 0 && (
+            {specsMode && (
+              <Stack spacing={1}>
+                <Typography variant="body2" color="text.secondary">
+                  {t("application:vas.selectDurationSpec")}
+                </Typography>
+                <Box sx={{ display: "flex", flexWrap: "wrap", gap: 1 }}>
+                {specs!.map((spec) => {
+                  const finalPrice = discountedSpecPrice(spec.price, discount);
+                  const specPoints = spec.points ? discountedSpecPrice(spec.points, discount) : 0;
+                  const selected = selectedSpec?.days === spec.days;
+                  return (
+                    <Box
+                      key={spec.days}
+                      onClick={() => setSelectedSpec(spec)}
+                      sx={{
+                        flex: "1 1 120px",
+                        minWidth: 110,
+                        px: 1.5,
+                        py: 1,
+                        borderRadius: 1.5,
+                        textAlign: "center",
+                        cursor: "pointer",
+                        border: "1px solid",
+                        borderColor: selected ? "primary.main" : "divider",
+                        bgcolor: selected ? "primary.main" : "transparent",
+                        color: selected ? "primary.contrastText" : "text.primary",
+                        transition: (theme) => theme.transitions.create(["background-color", "border-color"]),
+                        "&:hover": { borderColor: "primary.main" },
+                      }}
+                    >
+                      <Typography variant="body2" fontWeight={600} noWrap>
+                        {spec.label || t("application:vas.specDayUnit", { num: spec.days })}
+                      </Typography>
+                      <Typography variant="body2" fontWeight={600}>
+                        {formatPrice(specCurrencyMark, finalPrice, specCurrencyUnit)}
+                      </Typography>
+                      {discountActive && (
+                        <Typography
+                          variant="caption"
+                          sx={{
+                            textDecoration: "line-through",
+                            color: selected ? "primary.contrastText" : "text.secondary",
+                            opacity: selected ? 0.8 : 1,
+                          }}
+                        >
+                          {formatPrice(specCurrencyMark, spec.price, specCurrencyUnit)}
+                        </Typography>
+                      )}
+                      {specPoints > 0 && pointsEnabled && (
+                        <Box
+                          component="span"
+                          sx={{
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: 0.5,
+                            ml: 0.5,
+                            color: selected ? "primary.contrastText" : "text.secondary",
+                          }}
+                        >
+                          <CoinStack sx={{ fontSize: 14 }} />
+                          <Typography variant="caption" component="span">
+                            {specPoints}
+                          </Typography>
+                        </Box>
+                      )}
+                    </Box>
+                  );
+                })}
+                </Box>
+              </Stack>
+            )}
+            {duration > 0 && !specsMode && (
               <TextField
                 label={t("application:vas.purchaseDuration")}
                 type="number"
@@ -448,7 +564,7 @@ const PurchaseDialog = ({
                 </Stack>
               </>
             )}
-            {pricePoints > 0 && pointsEnabled && (
+            {pricePoints > 0 && pointsEnabled && !specsMode && (
               <Typography
                 variant="caption"
                 color="text.secondary"
@@ -465,7 +581,35 @@ const PurchaseDialog = ({
                 />
               </Typography>
             )}
-            <Button variant="contained" disabled={!quantity || quantity <= 0} onClick={() => setStep(1)}>
+            {specsMode && effectivePoints > 0 && pointsEnabled && (
+              <Typography
+                variant="caption"
+                color="text.secondary"
+                sx={{ display: "flex", alignItems: "center", gap: 0.5 }}
+              >
+                <Trans
+                  i18nKey="application:vas.pointsPayAvailable"
+                  components={[
+                    <Box key="points" component="span" sx={{ display: "inline-flex", alignItems: "center", gap: 0.5 }}>
+                      <CoinStack sx={{ fontSize: 16 }} />
+                      {effectivePoints}
+                    </Box>,
+                  ]}
+                />
+              </Typography>
+            )}
+            {specsMode && selectedSpec && paymentOptions.length === 0 && (
+              <Alert severity="error">{t("application:vas.noAvailableSharePurchaseMethod")}</Alert>
+            )}
+            <Button
+              variant="contained"
+              disabled={
+                specsMode
+                  ? !selectedSpec || paymentOptions.length === 0
+                  : !quantity || quantity <= 0
+              }
+              onClick={() => setStep(1)}
+            >
               {t("application:vas.payAmount", { price: cashPrice })}
             </Button>
           </Stack>

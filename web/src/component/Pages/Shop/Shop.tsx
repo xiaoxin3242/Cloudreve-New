@@ -20,16 +20,25 @@ import { useTranslation } from "react-i18next";
 import { useSnackbar } from "notistack";
 import { getCredit, getGiftCode, redeemGiftCode } from "../../../api/api.ts";
 import { ProductType } from "../../../api/dashboard.ts";
-import { GroupProduct, StorageProduct } from "../../../api/site.ts";
+import {
+  discountedSpecPrice,
+  GroupProduct,
+  hasDurationSpecs,
+  ProductSpec,
+  StorageProduct,
+} from "../../../api/site.ts";
 import { useAppDispatch, useAppSelector } from "../../../redux/hooks.ts";
 import { loadSiteConfig } from "../../../redux/thunks/site.ts";
 import { formatPrice, sizeToString } from "../../../util/index.ts";
+import { sanitizeHtml } from "../../../util/sanitizeHtml.ts";
 import ResponsiveTabs, { Tab } from "../../Common/ResponsiveTabs.tsx";
 import { DefaultCloseAction } from "../../Common/Snackbar/snackbar.tsx";
 import DraggableDialog from "../../Dialogs/DraggableDialog.tsx";
 import PersonStar from "../../Icons/PersonStar.tsx";
 import Storage from "../../Icons/Storage.tsx";
 import TicketDiagonal from "../../Icons/TicketDiagonal.tsx";
+import ReceiptLong from "../../Icons/ReceiptLong.tsx";
+import OrdersPanel from "./OrdersPanel.tsx";
 import PageContainer from "../PageContainer.tsx";
 import PageHeader, { PageTabQuery } from "../PageHeader.tsx";
 import PurchaseDialog from "./PurchaseDialog.tsx";
@@ -38,6 +47,7 @@ enum ShopTab {
   Group = "group",
   Storage = "storage",
   Redeem = "redeem",
+  Orders = "orders",
 }
 
 interface PurchaseTarget {
@@ -47,7 +57,34 @@ interface PurchaseTarget {
   priceCashUnit: number;
   pricePoints: number;
   duration: number;
+  specs?: ProductSpec[];
+  discount?: number;
 }
+
+/** Cheapest discounted spec of a product, or undefined when it has none. */
+const cheapestSpec = (product: GroupProduct | StorageProduct): ProductSpec | undefined => {
+  if (!hasDurationSpecs(product)) {
+    return undefined;
+  }
+  return [...(product.specs ?? [])].sort(
+    (a, b) => discountedSpecPrice(a.price, product.discount) - discountedSpecPrice(b.price, product.discount),
+  )[0];
+};
+
+/** Formatted price of the cheapest spec, e.g. "¥15.00". Falls back to the
+ * base price when every spec is free (defends against hand-edited configs). */
+const cheapestSpecPrice = (
+  product: GroupProduct | StorageProduct,
+  currencyMark: string,
+  currencyUnit: number,
+): string | undefined => {
+  const spec = cheapestSpec(product);
+  const price = spec && spec.price > 0 ? discountedSpecPrice(spec.price, product.discount) : product.price;
+  if (price <= 0) {
+    return undefined;
+  }
+  return formatPrice(currencyMark, price, currencyUnit);
+};
 
 const StorageToggle = styled(ToggleButton)(({ theme }) => ({
   boxShadow: `0 0 0 1px ${theme.palette.divider}`,
@@ -89,13 +126,27 @@ const StorageProductCard = ({
         <Typography variant="subtitle2" color="text.primary">
           {product.name}
         </Typography>
-        <Typography color="primary" sx={{ py: 1, fontWeight: 600 }} variant="h5">
-          {payment ? formatPrice(payment.currency_mark, product.price, payment.currency_unit) : "-"}
-        </Typography>
-        <Typography variant="subtitle2">
-          {sizeToString(product.size)} -{" "}
-          {t("application:vas.validDurationDays", { num: Math.ceil((product.time ?? 0) / 86400) })}
-        </Typography>
+        {hasDurationSpecs(product) ? (
+          <>
+            <Typography color="primary" sx={{ py: 1, fontWeight: 600 }} variant="h5">
+              {t("application:vas.specPriceFrom", {
+                price:
+                  cheapestSpecPrice(product, payment?.currency_mark ?? "¥", payment?.currency_unit ?? 100) ?? "-",
+              })}
+            </Typography>
+            <Typography variant="subtitle2">{sizeToString(product.size)}</Typography>
+          </>
+        ) : (
+          <>
+            <Typography color="primary" sx={{ py: 1, fontWeight: 600 }} variant="h5">
+              {payment ? formatPrice(payment.currency_mark, product.price, payment.currency_unit) : "-"}
+            </Typography>
+            <Typography variant="subtitle2">
+              {sizeToString(product.size)} -{" "}
+              {t("application:vas.validDurationDays", { num: Math.ceil((product.time ?? 0) / 86400) })}
+            </Typography>
+          </>
+        )}
       </StorageToggle>
     </Badge>
   );
@@ -117,20 +168,44 @@ const GroupProductCard = ({ product, onSelect }: { product: GroupProduct; onSele
           </Typography>
           <Box>
             <Typography component="span" variant="h4" color="primary" fontWeight={600}>
-              {payment ? formatPrice(payment.currency_mark, product.price, payment.currency_unit) : "-"}
+              {hasDurationSpecs(product)
+                ? t("application:vas.specPriceFrom", {
+                    price:
+                      cheapestSpecPrice(
+                        product,
+                        payment?.currency_mark ?? "¥",
+                        payment?.currency_unit ?? 100,
+                      ) ?? "-",
+                  })
+                : payment
+                  ? formatPrice(payment.currency_mark, product.price, payment.currency_unit)
+                  : "-"}
             </Typography>
-            <Typography component="span" variant="subtitle1" color="textSecondary" sx={{ ml: 1 }}>
-              {t("application:vas.validDurationDays", {
-                num: Math.ceil((product.time ?? 0) / 86400),
-              })}
-            </Typography>
+            {!hasDurationSpecs(product) && (
+              <Typography component="span" variant="subtitle1" color="textSecondary" sx={{ ml: 1 }}>
+                {t("application:vas.validDurationDays", {
+                  num: Math.ceil((product.time ?? 0) / 86400),
+                })}
+              </Typography>
+            )}
           </Box>
           <Divider sx={{ my: 2 }} />
-          <Box>
-            {(product.des ?? []).map((line) => (
-              <Typography key={line} variant="subtitle1">
-                {line}
-              </Typography>
+          <Box
+            sx={{
+              "& img": { maxWidth: "100%" },
+              "& p": { my: 0.5 },
+              "& a": { color: "primary.main" },
+              "& h1, & h2, & h3, & h4, & h5, & h6": { fontSize: "1rem", fontWeight: 600, my: 1 },
+              wordBreak: "break-word",
+            }}
+          >
+            {(product.des ?? []).map((line, index) => (
+              <Box
+                key={`${index}-${line.slice(0, 24)}`}
+                component="div"
+                sx={{ fontSize: "1rem", lineHeight: 1.5 }}
+                dangerouslySetInnerHTML={{ __html: sanitizeHtml(line) }}
+              />
             ))}
           </Box>
         </CardContent>
@@ -249,6 +324,7 @@ const Shop = () => {
       });
     }
     result.push({ label: t("application:vas.redeem"), value: ShopTab.Redeem, icon: <TicketDiagonal /> });
+    result.push({ label: t("application:refund.ordersTab"), value: ShopTab.Orders, icon: <ReceiptLong /> });
     return result;
   }, [groupProducts, storageProducts, t]);
 
@@ -294,6 +370,8 @@ const Shop = () => {
                         priceCashUnit: product.price,
                         pricePoints: product.points ?? 0,
                         duration: product.time ?? 0,
+                        specs: hasDurationSpecs(product) ? product.specs : undefined,
+                        discount: product.discount,
                       })
                     }
                   />
@@ -317,6 +395,8 @@ const Shop = () => {
                         priceCashUnit: product.price,
                         pricePoints: product.points ?? 0,
                         duration: product.time ?? 0,
+                        specs: hasDurationSpecs(product) ? product.specs : undefined,
+                        discount: product.discount,
                       })
                     }
                   />
@@ -326,6 +406,7 @@ const Shop = () => {
           </Box>
         )}
         {effectiveTab === ShopTab.Redeem && <Redeem />}
+        {effectiveTab === ShopTab.Orders && <OrdersPanel />}
       </Container>
       <PurchaseDialog
         open={purchaseOpen}
@@ -335,6 +416,8 @@ const Shop = () => {
         priceCashUnit={target?.priceCashUnit ?? 0}
         pricePoints={target?.pricePoints ?? 0}
         duration={target?.duration ?? 0}
+        specs={target?.specs}
+        discount={target?.discount}
         onClose={() => setPurchaseOpen(false)}
         onPaymentCompleted={() => {
           dispatch(getCredit()).catch(() => undefined);

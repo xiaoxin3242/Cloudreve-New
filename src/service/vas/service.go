@@ -235,6 +235,10 @@ type (
 		Quantity         int64                 `json:"quantity"`
 		UsePoints        bool                  `json:"use_points"`
 		PaymentMethod    string                `json:"payment_method"`
+		// Spec selects a duration spec of the SKU ("31"/"93"/"365"...). The
+		// matching spec's price and length always come from the server-side
+		// configuration; the client can never name its own price.
+		Spec             string                `json:"spec"`
 		Product          *CreatePaymentProduct `json:"product"`
 	}
 	CreatePaymentProduct struct {
@@ -362,8 +366,107 @@ type (
 		Price       int64
 		Points      int64
 		Props       json.RawMessage
+		// SpecApplied marks orders priced through a duration spec: the unit
+		// price already covers the whole entitlement, so the quantity must be
+		// pinned to one.
+		SpecApplied bool
+	}
+
+	// productSpec is one purchasable duration option of a SKU ("31 days /
+	// monthly", "365 days / yearly"...). Price and points are the LIST prices
+	// in their min units; the SKU-level discount is applied server-side.
+	productSpec struct {
+		Days   int    `json:"days"`
+		Label  string `json:"label,omitempty"`
+		Price  int64  `json:"price"`
+		Points int64  `json:"points,omitempty"`
+	}
+
+	// durationSpecs carries the optional per-SKU spec configuration shared by
+	// storage products and membership SKUs.
+	durationSpecs struct {
+		SpecsEnabled bool          `json:"specs_enabled,omitempty"`
+		Discount     int           `json:"discount,omitempty"`
+		Specs        []productSpec `json:"specs,omitempty"`
 	}
 )
+
+// maxSpecDays caps a single spec at 100 years so an absurd admin value can
+// not overflow the fulfillment date arithmetic.
+const maxSpecDays = 36500
+
+// normalizeDiscount maps the configured discount rate to 1..100; anything
+// missing or out of range means "no discount".
+func normalizeDiscount(discount int) int {
+	if discount <= 0 || discount >= 100 {
+		return 100
+	}
+	return discount
+}
+
+// discountPrice rounds price*discount/100 to the nearest unit. A missing or
+// saturated discount returns the list price unchanged.
+func discountPrice(price int64, discount int) int64 {
+	d := int64(normalizeDiscount(discount))
+	if d >= 100 || price <= 0 {
+		return price
+	}
+	if price > (math.MaxInt64-50)/d {
+		return price
+	}
+	return (price*d + 50) / 100
+}
+
+// applyDurationSpec prices a resolved product through the duration spec the
+// buyer selected. The spec ID is the spec's day count; price, points and the
+// fulfillment duration always come from the server-side SKU configuration so a
+// crafted request can never name its own price or length.
+func applyDurationSpec(rp *resolvedProduct, specs durationSpecs, specID string) error {
+	hasSpecs := specs.SpecsEnabled && len(specs.Specs) > 0
+	if specID == "" {
+		if hasSpecs {
+			return serializer.NewError(serializer.CodeParamErr, "Duration spec is required for this product", nil)
+		}
+		return nil
+	}
+	if !hasSpecs {
+		return serializer.NewError(serializer.CodeParamErr, "Product does not support duration specs", nil)
+	}
+	days, err := strconv.Atoi(strings.TrimSpace(specID))
+	if err != nil || days <= 0 || days > maxSpecDays {
+		return serializer.NewError(serializer.CodeParamErr, "Invalid duration spec", nil)
+	}
+	var chosen *productSpec
+	for i := range specs.Specs {
+		if specs.Specs[i].Days == days {
+			chosen = &specs.Specs[i]
+			break
+		}
+	}
+	if chosen == nil {
+		return serializer.NewError(serializer.CodeParamErr, "Invalid duration spec", nil)
+	}
+	rp.Price = discountPrice(chosen.Price, specs.Discount)
+	if chosen.Points > 0 {
+		rp.Points = discountPrice(chosen.Points, specs.Discount)
+	} else {
+		rp.Points = 0
+	}
+	seconds := chosen.Days * 86400
+	props := map[string]any{}
+	if len(rp.Props) > 0 {
+		_ = json.Unmarshal(rp.Props, &props)
+	}
+	props["duration"] = chosen.Days
+	props["time"] = seconds
+	updated, err := json.Marshal(props)
+	if err != nil {
+		return serializer.NewError(serializer.CodeInternalSetting, "Failed to encode product props", err)
+	}
+	rp.Props = updated
+	rp.SpecApplied = true
+	return nil
+}
 
 type storageProductConfig struct {
 	ID     string `json:"id"`
@@ -373,6 +476,7 @@ type storageProductConfig struct {
 	Time   int    `json:"time"`
 	Points int64  `json:"points"`
 	Chip   string `json:"chip"`
+	durationSpecs
 }
 
 type groupProductConfig struct {
@@ -384,6 +488,7 @@ type groupProductConfig struct {
 	Points  int64    `json:"points"`
 	Chip    string   `json:"chip"`
 	Des     []string `json:"des"`
+	durationSpecs
 }
 
 // GetCredit returns the current user's credit balance.
@@ -730,7 +835,7 @@ func (s *CreatePaymentService) Create(c *gin.Context) (*PaymentResponse, error) 
 		return nil, serializer.NewError(serializer.CodeParamErr, "Quantity is too large", nil)
 	}
 
-	product, err := resolveProduct(c, productType, skuID)
+	product, err := resolveProduct(c, productType, skuID, s.Spec)
 	if err != nil {
 		return nil, err
 	}
@@ -748,6 +853,12 @@ func (s *CreatePaymentService) Create(c *gin.Context) (*PaymentResponse, error) 
 		default:
 			return nil, serializer.NewError(serializer.CodeParamErr, "Invalid product", nil)
 		}
+	}
+	// A spec-priced order covers the whole entitlement in its unit price, so
+	// multiplying by the client-supplied quantity would double-charge without
+	// granting anything extra.
+	if product != nil && product.SpecApplied {
+		quantity = 1
 	}
 
 	name := s.Name
@@ -1494,7 +1605,7 @@ func buildGiftCodeResponse(code *inventory.GiftCode) *GiftCodeResponse {
 	return res
 }
 
-func resolveProduct(c *gin.Context, productType inventory.ProductType, skuID string) (*resolvedProduct, error) {
+func resolveProduct(c *gin.Context, productType inventory.ProductType, skuID string, specID string) (*resolvedProduct, error) {
 	if skuID == "" {
 		return nil, nil
 	}
@@ -1519,6 +1630,12 @@ func resolveProduct(c *gin.Context, productType inventory.ProductType, skuID str
 			if product.ID != skuID {
 				continue
 			}
+			rp := &resolvedProduct{
+				ProductType: ProductTypeStorage,
+				Name:        product.Name,
+				Price:       product.Price,
+				Points:      product.Points,
+			}
 			props, _ := json.Marshal(map[string]any{
 				"id":       product.ID,
 				"name":     product.Name,
@@ -1526,13 +1643,11 @@ func resolveProduct(c *gin.Context, productType inventory.ProductType, skuID str
 				"duration": durationDays(product.Time),
 				"time":     product.Time,
 			})
-			return &resolvedProduct{
-				ProductType: ProductTypeStorage,
-				Name:        product.Name,
-				Price:       product.Price,
-				Points:      product.Points,
-				Props:       props,
-			}, nil
+			rp.Props = props
+			if err := applyDurationSpec(rp, product.durationSpecs, specID); err != nil {
+				return nil, err
+			}
+			return rp, nil
 		}
 	case ProductTypeGroup:
 		var products []groupProductConfig
@@ -1543,6 +1658,12 @@ func resolveProduct(c *gin.Context, productType inventory.ProductType, skuID str
 			if product.ID != skuID {
 				continue
 			}
+			rp := &resolvedProduct{
+				ProductType: ProductTypeGroup,
+				Name:        product.Name,
+				Price:       product.Price,
+				Points:      product.Points,
+			}
 			props, _ := json.Marshal(map[string]any{
 				"id":       product.ID,
 				"name":     product.Name,
@@ -1550,13 +1671,11 @@ func resolveProduct(c *gin.Context, productType inventory.ProductType, skuID str
 				"duration": durationDays(product.Time),
 				"time":     product.Time,
 			})
-			return &resolvedProduct{
-				ProductType: ProductTypeGroup,
-				Name:        product.Name,
-				Price:       product.Price,
-				Points:      product.Points,
-				Props:       props,
-			}, nil
+			rp.Props = props
+			if err := applyDurationSpec(rp, product.durationSpecs, specID); err != nil {
+				return nil, err
+			}
+			return rp, nil
 		}
 	}
 
@@ -1826,7 +1945,9 @@ func normalizeGiftCodeProduct(c *gin.Context, product GiftCodeProduct, qyt int64
 		if product.Type == GiftCodeProductTypeGroup {
 			productType = ProductTypeGroup
 		}
-		resolved, err := resolveProduct(c, productType, product.SKUID)
+		// Gift codes always grant the SKU's base configuration: the code's
+		// quantity multiplies it, and duration specs do not apply here.
+		resolved, err := resolveProduct(c, productType, product.SKUID, "")
 		if err != nil {
 			return product, err
 		}
@@ -1935,10 +2056,11 @@ func fulfillPayment(c context.Context, payment *inventory.Payment) (retErr error
 		}
 
 		_, err := dep.VASClient().CreateStoragePack(c, &inventory.CreateStoragePackArgs{
-			UserID:   userID,
-			Name:     props.Name,
-			Size:     size,
-			ExpireAt: expire,
+			UserID:    userID,
+			Name:      props.Name,
+			Size:      size,
+			ExpireAt:  expire,
+			PaymentID: &payment.ID,
 		})
 		if err != nil {
 			return serializer.NewError(serializer.CodeDBError, "Failed to fulfill storage product", err)

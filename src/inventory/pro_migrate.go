@@ -120,6 +120,38 @@ func EnsureVASSchema(ctx context.Context, client *ent.Client, l logging.Logger) 
   KEY ` + "`credit_changes_user_id`" + ` (` + "`user_id`" + `, ` + "`id`" + `),
   CONSTRAINT ` + "`credit_changes_users_credit_changes`" + ` FOREIGN KEY (` + "`user_id`" + `) REFERENCES ` + "`users`" + ` (` + "`id`" + `) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+			`CREATE TABLE IF NOT EXISTS ` + "`refund_requests`" + ` (
+  ` + "`id`" + ` bigint NOT NULL AUTO_INCREMENT,
+  ` + "`created_at`" + ` datetime NOT NULL,
+  ` + "`updated_at`" + ` datetime NOT NULL,
+  ` + "`deleted_at`" + ` datetime NULL,
+  ` + "`payment_id`" + ` bigint NOT NULL,
+  ` + "`user_id`" + ` bigint NOT NULL,
+  ` + "`status`" + ` varchar(32) NOT NULL DEFAULT 'pending',
+  ` + "`amount`" + ` bigint NOT NULL DEFAULT 0,
+  ` + "`channel_id`" + ` varchar(64) NULL,
+  ` + "`channel_name`" + ` varchar(128) NULL,
+  ` + "`account_info`" + ` text NULL,
+  ` + "`qrcode_id`" + ` bigint NULL,
+  ` + "`user_note`" + ` text NULL,
+  ` + "`admin_note`" + ` text NULL,
+  ` + "`calc_snapshot`" + ` text NULL,
+  ` + "`handled_by`" + ` bigint NULL,
+  ` + "`handled_at`" + ` datetime NULL,
+  PRIMARY KEY (` + "`id`" + `)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+			`CREATE TABLE IF NOT EXISTS ` + "`refund_qrcodes`" + ` (
+  ` + "`id`" + ` bigint NOT NULL AUTO_INCREMENT,
+  ` + "`created_at`" + ` datetime NOT NULL,
+  ` + "`updated_at`" + ` datetime NOT NULL,
+  ` + "`deleted_at`" + ` datetime NULL,
+  ` + "`user_id`" + ` bigint NOT NULL,
+  ` + "`file_id`" + ` bigint NOT NULL,
+  ` + "`path`" + ` text NOT NULL,
+  ` + "`size`" + ` bigint NOT NULL DEFAULT 0,
+  ` + "`mime`" + ` varchar(64) NULL,
+  PRIMARY KEY (` + "`id`" + `)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
 		}
 	case dialect.Postgres:
 		statements = []string{
@@ -191,6 +223,40 @@ func EnsureVASSchema(ctx context.Context, client *ent.Client, l logging.Logger) 
   PRIMARY KEY ("id")
 )`,
 			`CREATE INDEX IF NOT EXISTS "credit_changes_user_id" ON "credit_changes" ("user_id", "id")`,
+			`CREATE TABLE IF NOT EXISTS "refund_requests" (
+  "id" bigserial NOT NULL,
+  "created_at" timestamptz NOT NULL,
+  "updated_at" timestamptz NOT NULL,
+  "deleted_at" timestamptz NULL,
+  "payment_id" bigint NOT NULL,
+  "user_id" bigint NOT NULL,
+  "status" varchar(32) NOT NULL DEFAULT 'pending',
+  "amount" bigint NOT NULL DEFAULT 0,
+  "channel_id" varchar(64) NULL,
+  "channel_name" varchar(128) NULL,
+  "account_info" text NULL,
+  "qrcode_id" bigint NULL,
+  "user_note" text NULL,
+  "admin_note" text NULL,
+  "calc_snapshot" text NULL,
+  "handled_by" bigint NULL,
+  "handled_at" timestamptz NULL,
+  PRIMARY KEY ("id")
+)`,
+			`CREATE INDEX IF NOT EXISTS "refund_requests_user_id" ON "refund_requests" ("user_id", "id")`,
+			`CREATE TABLE IF NOT EXISTS "refund_qrcodes" (
+  "id" bigserial NOT NULL,
+  "created_at" timestamptz NOT NULL,
+  "updated_at" timestamptz NOT NULL,
+  "deleted_at" timestamptz NULL,
+  "user_id" bigint NOT NULL,
+  "file_id" bigint NOT NULL,
+  "path" text NOT NULL,
+  "size" bigint NOT NULL DEFAULT 0,
+  "mime" varchar(64) NULL,
+  PRIMARY KEY ("id")
+)`,
+			`CREATE INDEX IF NOT EXISTS "refund_qrcodes_user_id" ON "refund_qrcodes" ("user_id", "id")`,
 		}
 	default:
 		statements = []string{
@@ -264,6 +330,38 @@ func EnsureVASSchema(ctx context.Context, client *ent.Client, l logging.Logger) 
   CONSTRAINT ` + "`credit_changes_users_credit_changes`" + ` FOREIGN KEY (` + "`user_id`" + `) REFERENCES ` + "`users`" + ` (` + "`id`" + `) ON DELETE CASCADE
 )`,
 			`CREATE INDEX IF NOT EXISTS ` + "`credit_changes_user_id`" + ` ON ` + "`credit_changes`" + ` (` + "`user_id`" + `, ` + "`id`" + `)`,
+			`CREATE TABLE IF NOT EXISTS ` + "`refund_requests`" + ` (
+  ` + "`id`" + ` integer NOT NULL PRIMARY KEY AUTOINCREMENT,
+  ` + "`created_at`" + ` datetime NOT NULL,
+  ` + "`updated_at`" + ` datetime NOT NULL,
+  ` + "`deleted_at`" + ` datetime NULL,
+  ` + "`payment_id`" + ` integer NOT NULL,
+  ` + "`user_id`" + ` integer NOT NULL,
+  ` + "`status`" + ` varchar(32) NOT NULL DEFAULT 'pending',
+  ` + "`amount`" + ` integer NOT NULL DEFAULT 0,
+  ` + "`channel_id`" + ` varchar(64) NULL,
+  ` + "`channel_name`" + ` varchar(128) NULL,
+  ` + "`account_info`" + ` text NULL,
+  ` + "`qrcode_id`" + ` integer NULL,
+  ` + "`user_note`" + ` text NULL,
+  ` + "`admin_note`" + ` text NULL,
+  ` + "`calc_snapshot`" + ` text NULL,
+  ` + "`handled_by`" + ` integer NULL,
+  ` + "`handled_at`" + ` datetime NULL
+)`,
+			`CREATE INDEX IF NOT EXISTS ` + "`refund_requests_user_id`" + ` ON ` + "`refund_requests`" + ` (` + "`user_id`" + `, ` + "`id`" + `)`,
+			`CREATE TABLE IF NOT EXISTS ` + "`refund_qrcodes`" + ` (
+  ` + "`id`" + ` integer NOT NULL PRIMARY KEY AUTOINCREMENT,
+  ` + "`created_at`" + ` datetime NOT NULL,
+  ` + "`updated_at`" + ` datetime NOT NULL,
+  ` + "`deleted_at`" + ` datetime NULL,
+  ` + "`user_id`" + ` integer NOT NULL,
+  ` + "`file_id`" + ` integer NOT NULL,
+  ` + "`path`" + ` text NOT NULL,
+  ` + "`size`" + ` integer NOT NULL DEFAULT 0,
+  ` + "`mime`" + ` varchar(64) NULL
+)`,
+			`CREATE INDEX IF NOT EXISTS ` + "`refund_qrcodes_user_id`" + ` ON ` + "`refund_qrcodes`" + ` (` + "`user_id`" + `, ` + "`id`" + `)`,
 		}
 	}
 
@@ -800,6 +898,7 @@ func EnsureVASColumns(ctx context.Context, client *ent.Client, l logging.Logger)
 		{"storage_packs", "expire_at", "DATETIME NULL", "timestamptz NULL", "datetime NULL"},
 		{"storage_packs", "size", "BIGINT NOT NULL DEFAULT 0", "bigint NOT NULL DEFAULT 0", "integer NOT NULL DEFAULT 0"},
 		{"storage_packs", "user_storage_packs", "BIGINT NULL", "bigint NULL", "integer NULL"},
+		{"storage_packs", "payment_id", "BIGINT NULL", "bigint NULL", "integer NULL"},
 		{"gift_codes", "used", "TINYINT(1) NOT NULL DEFAULT 0", "bool NOT NULL DEFAULT false", "bool NOT NULL DEFAULT 0"},
 		{"gift_codes", "qyt", "BIGINT NOT NULL DEFAULT 0", "bigint NOT NULL DEFAULT 0", "integer NOT NULL DEFAULT 0"},
 		{"gift_codes", "product_props", "JSON NULL", "jsonb NULL", "text NULL"},

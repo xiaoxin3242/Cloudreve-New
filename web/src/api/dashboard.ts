@@ -553,6 +553,8 @@ export interface CreatePaymentService {
   provider_id?: string;
   type?: ProductType;
   sku_id?: string;
+  /** Selected duration spec (the spec's day count as a string). */
+  spec?: string;
   name?: string;
   price_unit?: number;
   price_mark?: string;

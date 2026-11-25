@@ -20,6 +20,7 @@ import { SettingContext } from "../SettingWrapper";
 import GiftCodes from "./GiftCodes";
 import GroupProducts from "./GroupProducts";
 import PaymentProviders from "./PaymentProviders";
+import RefundSettings from "./RefundSettings";
 import StorageProducts from "./StorageProducts";
 
 interface CurrencyOption {
@@ -361,6 +362,22 @@ const VAS = () => {
           </Typography>
           <SettingSectionContent>
             <GiftCodes storageProductsConfig={storageProducts} groupProductsConfig={groupSellData} />
+          </SettingSectionContent>
+        </SettingSection>
+
+        <SettingSection>
+          <Typography variant="h6" gutterBottom>
+            {t("settings.refundSectionTitle")}
+          </Typography>
+          <SettingSectionContent>
+            <RefundSettings
+              settings={values}
+              onChange={setSettings}
+              paymentProviders={(payment.providers ?? []).map((p: { id: string; name?: string }) => ({
+                id: p.id,
+                name: p.name,
+              }))}
+            />
           </SettingSectionContent>
         </SettingSection>
       </Stack>

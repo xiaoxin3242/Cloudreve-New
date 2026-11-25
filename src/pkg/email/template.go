@@ -167,6 +167,14 @@ type QuotaExceedContext struct {
 	Url  string
 }
 
+// RefundEmailContext contains the variables available to refund emails.
+type RefundEmailContext struct {
+	*CommonContext
+	User    *ent.User
+	Payment map[string]any
+	Refund  map[string]any
+}
+
 // NewActivationEmail generates activation email from template
 func NewActivationEmail(ctx context.Context, settings setting.Provider, user *ent.User, url string) (string, string, error) {
 	templates := settings.ActivationEmailTemplate(ctx)
@@ -273,6 +281,47 @@ func ReceiptPaymentFromInventory(payment *inventory.Payment) ReceiptPayment {
 }
 
 // NewQuotaExceedEmail generates a storage quota exceeded notification email.
+// NewRefundApprovedEmail renders the configured approval template. reason is
+// appended to the context so admins can explain the decision; amountMinor is
+// the final approved refund amount in currency minor units.
+func NewRefundApprovedEmail(ctx context.Context, settings setting.Provider, user *ent.User,
+	payment *inventory.Payment, amountMinor int64, reason string) (string, string, error) {
+	templates := settings.RefundApprovedEmailTemplate(ctx)
+	if len(templates) == 0 {
+		return "", "", fmt.Errorf("refund approved email template not configured")
+	}
+	selected := selectTemplate(templates, user)
+	ctxData := RefundEmailContext{
+		CommonContext: commonContext(ctx, settings),
+		User:          user,
+		Payment:       receiptPaymentData(payment),
+		Refund: map[string]any{
+			"Amount": strconv.FormatInt(amountMinor, 10),
+			"Reason": reason,
+		},
+	}
+	return renderEmailTemplates("refund_approved", selected, ctxData.templateData())
+}
+
+// NewRefundRejectedEmail renders the configured rejection template.
+func NewRefundRejectedEmail(ctx context.Context, settings setting.Provider, user *ent.User,
+	payment *inventory.Payment, reason string) (string, string, error) {
+	templates := settings.RefundRejectedEmailTemplate(ctx)
+	if len(templates) == 0 {
+		return "", "", fmt.Errorf("refund rejected email template not configured")
+	}
+	selected := selectTemplate(templates, user)
+	ctxData := RefundEmailContext{
+		CommonContext: commonContext(ctx, settings),
+		User:          user,
+		Payment:       receiptPaymentData(payment),
+		Refund: map[string]any{
+			"Reason": reason,
+		},
+	}
+	return renderEmailTemplates("refund_rejected", selected, ctxData.templateData())
+}
+
 func NewQuotaExceedEmail(ctx context.Context, settings setting.Provider, user *ent.User,
 	days int) (string, string, error) {
 	templates := settings.QuotaExceedEmailTemplate(ctx)
@@ -401,6 +450,15 @@ func (c ReceiptContext) templateData() map[string]any {
 		"User":          c.User,
 		"Payment":       c.Payment,
 		"Url":           c.Url,
+	}
+}
+
+func (c RefundEmailContext) templateData() map[string]any {
+	return map[string]any{
+		"CommonContext": c.CommonContext.templateData(),
+		"User":          c.User,
+		"Payment":       c.Payment,
+		"Refund":        c.Refund,
 	}
 }
 

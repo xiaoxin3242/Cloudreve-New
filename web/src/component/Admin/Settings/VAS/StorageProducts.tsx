@@ -23,7 +23,8 @@ import Delete from "../../../Icons/Delete";
 import Edit from "../../../Icons/Edit";
 import SettingForm from "../../../Pages/Setting/SettingForm";
 import { formatPrice, sizeToString } from "../../../../util";
-import { StorageProduct } from "./types";
+import DurationSpecsEditor from "./DurationSpecsEditor";
+import { ProductSpec, StorageProduct } from "./types";
 
 export interface StorageProductsProps {
   value: string;
@@ -62,16 +63,25 @@ const ProductDialog = ({ open, onClose, onSave, product, currencySymbol, currenc
   const formRef = useRef<HTMLFormElement>(null);
   const [usePoints, setUsePoints] = useState(false);
   const [values, setValues] = useState<StorageProduct>();
+  const [specsEnabled, setSpecsEnabled] = useState(false);
+  const [discount, setDiscount] = useState(100);
+  const [specs, setSpecs] = useState<ProductSpec[]>([]);
 
   useEffect(() => {
     if (product) {
       setValues({ ...product });
       setUsePoints(!!product.points);
+      setSpecsEnabled(!!product.specs_enabled && (product.specs?.length ?? 0) > 0);
+      setDiscount(product.discount && product.discount > 0 ? product.discount : 100);
+      setSpecs(product.specs ?? []);
     }
     if (!open) {
       setTimeout(() => {
         setValues(undefined);
         setUsePoints(false);
+        setSpecsEnabled(false);
+        setDiscount(100);
+        setSpecs([]);
       }, 100);
     }
   }, [open, product]);
@@ -87,6 +97,33 @@ const ProductDialog = ({ open, onClose, onSave, product, currencySymbol, currenc
     const next = { ...values };
     next.chip = values.chip?.trim() ? values.chip : undefined;
     next.points = usePoints && values.points ? values.points : undefined;
+    // Clean the spec list: drop incomplete rows, keep the first entry per day
+    // count (days double as the spec id), and only persist when enabled.
+    const cleanedSpecs: ProductSpec[] = [];
+    if (specsEnabled) {
+      const seen = new Set<number>();
+      for (const spec of specs) {
+        if (!spec.days || spec.days <= 0 || spec.days > 36500 || spec.price <= 0 || seen.has(spec.days)) {
+          continue;
+        }
+        seen.add(spec.days);
+        cleanedSpecs.push({
+          days: spec.days,
+          label: spec.label?.trim() ? spec.label.trim() : undefined,
+          price: spec.price,
+          points: spec.points && spec.points > 0 ? spec.points : undefined,
+        });
+      }
+    }
+    if (cleanedSpecs.length > 0) {
+      next.specs_enabled = true;
+      next.discount = discount > 0 && discount < 100 ? discount : undefined;
+      next.specs = cleanedSpecs;
+    } else {
+      next.specs_enabled = undefined;
+      next.discount = undefined;
+      next.specs = undefined;
+    }
     onSave(next);
     onClose();
   };
@@ -188,6 +225,18 @@ const ProductDialog = ({ open, onClose, onSave, product, currencySymbol, currenc
                 </FormControl>
               </SettingForm>
             )}
+            <SettingForm title={t("settings.durationSpecsTitle")} lgWidth={12}>
+              <DurationSpecsEditor
+                enabled={specsEnabled}
+                onEnabledChange={setSpecsEnabled}
+                discount={discount}
+                onDiscountChange={setDiscount}
+                specs={specs}
+                onSpecsChange={setSpecs}
+                currencySymbol={currencySymbol}
+                currencyUnit={currencyUnit}
+              />
+            </SettingForm>
           </Box>
         )}
       </DialogContent>

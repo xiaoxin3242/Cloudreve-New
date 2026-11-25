@@ -1,0 +1,712 @@
+package refund
+
+import (
+	"fmt"
+	"io"
+	"strings"
+	"time"
+
+	"github.com/gin-gonic/gin"
+
+	"github.com/cloudreve/Cloudreve/v4/application/dependency"
+	"github.com/cloudreve/Cloudreve/v4/service/audit"
+	"github.com/cloudreve/Cloudreve/v4/ent"
+	"github.com/cloudreve/Cloudreve/v4/inventory"
+	"github.com/cloudreve/Cloudreve/v4/pkg/email"
+	"github.com/cloudreve/Cloudreve/v4/pkg/filemanager/manager"
+	"github.com/cloudreve/Cloudreve/v4/pkg/filemanager/fs"
+	"github.com/cloudreve/Cloudreve/v4/pkg/serializer"
+	"github.com/cloudreve/Cloudreve/v4/pkg/setting"
+)
+
+
+type (
+	ListOrdersParamCtx         struct{}
+	CreateRefundParamCtx       struct{}
+	CancelRefundParamCtx       struct{}
+	UploadQRCodeParamCtx       struct{}
+	DeleteQRCodeParamCtx       struct{}
+	AdminListRefundParamCtx    struct{}
+	AdminResolveRefundParamCtx struct{}
+)
+
+// Refund feature errors surfaced to the API caller.
+var (
+	ErrFeatureDisabled    = serializer.NewError(serializer.CodeNoPermissionErr, "Refund feature is disabled", nil)
+	ErrOrderNotRefundable = serializer.NewError(serializer.CodeParamErr, "Order is not refundable", nil)
+	ErrDuplicateRefund    = serializer.NewError(serializer.CodeParamErr, "A refund request for this order is already being processed", nil)
+	ErrRefundPendingGone  = serializer.NewError(serializer.CodeNotFound, "Refund request not found or already processed", nil)
+	ErrChannelInvalid     = serializer.NewError(serializer.CodeParamErr, "Invalid refund channel", nil)
+	ErrQrcodeRequired     = serializer.NewError(serializer.CodeParamErr, "QR code is required for this channel", nil)
+	ErrAccountRequired    = serializer.NewError(serializer.CodeParamErr, "Payout account is required for this channel", nil)
+	ErrQrcodeTooLarge     = serializer.NewError(serializer.CodeParamErr, "QR code image exceeds the size limit", nil)
+	ErrQrcodeTooMany      = serializer.NewError(serializer.CodeParamErr, "Too many stored QR codes", nil)
+	ErrQrcodeFormat       = serializer.NewError(serializer.CodeParamErr, "Only PNG and JPEG images are accepted", nil)
+)
+
+// Payment product types (mirror of the vas service constants).
+const (
+	productTypeShareLink inventory.ProductType = 1
+	productTypeGroup     inventory.ProductType = 2
+	productTypeStorage   inventory.ProductType = 3
+	productTypePoints    inventory.ProductType = 4
+
+	paymentStatusFulfilled = "fulfilled"
+)
+
+type (
+	// ListOrdersService lists the current user's fulfilled orders.
+	ListOrdersService struct{}
+
+	// CreateRefundService submits a refund request.
+	CreateRefundService struct {
+		PaymentID   int    `json:"payment_id" binding:"required"`
+		ChannelID   string `json:"channel_id"`
+		AccountInfo string `json:"account_info"`
+		QRCodeID    int    `json:"qrcode_id"`
+		Note        string `json:"note"`
+	}
+
+	// CancelRefundService withdraws a pending refund request.
+	CancelRefundService struct {
+		ID int `json:"id" binding:"required"`
+	}
+
+	// UploadQRCodeService uploads one QR code image into the archive folder.
+	UploadQRCodeService struct{}
+
+	// DeleteQRCodeService deletes one of the user's QR codes.
+	DeleteQRCodeService struct {
+		ID int `json:"id" binding:"required"`
+	}
+
+	// AdminListRefundService lists refund requests for the admin console.
+	AdminListRefundService struct {
+		Page     int    `json:"page"`
+		PageSize int    `json:"page_size"`
+		Status   string `json:"status"`
+	}
+
+	// AdminResolveRefundService approves or rejects a request.
+	AdminResolveRefundService struct {
+		ID       int    `json:"id" binding:"required"`
+		Decision string `json:"decision" binding:"required"` // approve | reject
+		Amount   *int64 `json:"amount,omitempty"`
+		Reason   string `json:"reason"`
+	}
+)
+
+// RefundOrderView is one row of the user's orders page.
+type RefundOrderView struct {
+	Payment      map[string]any `json:"payment"`
+	RefundStatus string         `json:"refund_status,omitempty"`
+	RefundID     int            `json:"refund_id,omitempty"`
+	RefundReason string         `json:"refund_reason,omitempty"`
+	CalcEligible bool           `json:"calc_eligible"`
+	CalcAmount   int64          `json:"calc_amount"`
+	CalcReason   string         `json:"calc_reason,omitempty"`
+}
+
+// fail converts an AppError into an API response.
+func fail(err serializer.AppError) serializer.Response {
+	return serializer.Response{Code: err.Code, Msg: err.Msg}
+}
+
+// truncate clamps free-text inputs to a sane length (rune-safe for CJK).
+func truncate(s string, max int) string {
+	runes := []rune(s)
+	if len(runes) > max {
+		return string(runes[:max])
+	}
+	return s
+}
+
+func serviceError(err error, fallback string) serializer.Response {
+	if se, ok := err.(serializer.AppError); ok {
+		return serializer.Response{Code: se.Code, Msg: se.Msg}
+	}
+	return serializer.Response{Code: serializer.CodeDBError, Msg: fallback, Error: err.Error()}
+}
+
+func paymentView(p *inventory.Payment) map[string]any {
+	return map[string]any{
+		"id":         p.ID,
+		"trade_no":   p.TradeNo,
+		"name":       p.Name,
+		"amount":     p.PriceUnit,
+		"price_mark": p.PriceMark,
+		"created_at": p.CreatedAt,
+		"provider":   ProviderID(p),
+	}
+}
+
+// estimate computes the refund preview for one order. Storage orders look up
+// the expiry recorded on the pack the order created; membership orders use the
+// user's current group expiry.
+func estimate(c *gin.Context, cfg *setting.RefundSetting, p *inventory.Payment, userID int, now time.Time) *RefundCalculation {
+	provider := ProviderID(p)
+	feePercent, feeFixed := FeeForChannel(cfg, provider)
+	totalDays := EntitlementDays(p)
+	var expire *time.Time
+
+	vas := dependency.FromContext(c).VASClient()
+	switch p.ProductType {
+	case productTypeGroup:
+		_, groupExpire, err := vas.GetUserGroupExpiry(c, userID)
+		if err == nil {
+			expire = groupExpire
+		}
+	case productTypeStorage:
+		packs, err := vas.ListStoragePacks(c, userID)
+		if err == nil {
+			for _, pack := range packs {
+				if pack.PaymentID != nil && *pack.PaymentID == p.ID && pack.ExpireAt != nil {
+					expire = pack.ExpireAt
+					break
+				}
+			}
+		}
+	}
+	return Calculate(cfg.CalcMode, p.PriceUnit, totalDays, expire, feePercent, feeFixed, cfg.MinAmount, now)
+}
+
+// ListOrders assembles the orders page payload: fulfilled orders, refund
+// status per order, and the pre-computed refund estimate.
+func (s *ListOrdersService) List(c *gin.Context) serializer.Response {
+	dep := dependency.FromContext(c)
+	user := inventory.UserFromContext(c)
+	if user == nil {
+		return serializer.Response{Code: serializer.CodeNoPermissionErr, Msg: "Login required"}
+	}
+	cfg := dep.SettingProvider().Refund(c)
+
+	orders, err := dep.VASClient().ListPaymentsByCreator(c, user.ID)
+	if err != nil {
+		return serviceError(err, "Failed to list orders")
+	}
+	refunds, err := dep.VASClient().ListRefundsForUser(c, user.ID)
+	if err != nil {
+		return serviceError(err, "Failed to list refunds")
+	}
+	refundMap := map[int]*inventory.RefundRequest{}
+	// refunds are ordered by id DESC: keep only the newest request per order,
+	// otherwise a stale rejected request would shadow a later approved one.
+	for _, r := range refunds {
+		if _, ok := refundMap[r.PaymentID]; !ok {
+			refundMap[r.PaymentID] = r
+		}
+	}
+
+	now := time.Now()
+	views := make([]RefundOrderView, 0, len(orders))
+	for _, p := range orders {
+		view := RefundOrderView{Payment: paymentView(p)}
+		if r, ok := refundMap[p.ID]; ok {
+			view.RefundStatus = r.Status
+			view.RefundID = r.ID
+			if r.Status == inventory.RefundStatusRejected {
+				view.RefundReason = r.AdminNote
+			}
+		}
+		if cfg.Enabled && view.RefundStatus == "" {
+			calc := estimate(c, cfg, p, user.ID, now)
+			view.CalcEligible = calc.Eligible
+			view.CalcAmount = calc.Amount
+			view.CalcReason = calc.Reason
+		}
+		views = append(views, view)
+	}
+	return serializer.Response{Data: map[string]any{
+		"orders":            views,
+		"enabled":           cfg.Enabled,
+		"notice":            cfg.NoticeHTML,
+		"terms":             cfg.TermsHTML,
+		"channels":          cfg.Channels,
+		"cancel_membership": cfg.CancelMembership,
+		"cancel_storage":    cfg.CancelStorage,
+	}}
+}
+
+// Create submits a refund request after running every eligibility check
+// server-side: the client never dictates the amount.
+func (s *CreateRefundService) Create(c *gin.Context) serializer.Response {
+	dep := dependency.FromContext(c)
+	user := inventory.UserFromContext(c)
+	if user == nil {
+		return serializer.Response{Code: serializer.CodeNoPermissionErr, Msg: "Login required"}
+	}
+	cfg := dep.SettingProvider().Refund(c)
+	if !cfg.Enabled {
+		return serviceError(ErrFeatureDisabled, "Refund feature is disabled")
+	}
+
+	payment, err := dep.VASClient().GetPaymentByID(c, s.PaymentID)
+	if err != nil || payment.Creator == nil || *payment.Creator != user.ID {
+		return serviceError(ErrOrderNotRefundable, "Order is not refundable")
+	}
+	if payment.Status != paymentStatusFulfilled {
+		return serviceError(ErrOrderNotRefundable, "Order is not refundable")
+	}
+	if payment.AnonymousEmail != "" {
+		return serviceError(ErrOrderNotRefundable, "Guest orders cannot be refunded")
+	}
+	if _, err := dep.VASClient().GetActiveRefundByPayment(c, payment.ID); err == nil {
+		return serviceError(ErrDuplicateRefund, "A refund request is already being processed")
+	}
+
+	provider := ProviderID(payment)
+	channelID := ""
+	channelName := ""
+	var qrID *int
+
+	if provider != PaymentProviderPoints {
+		var channel *setting.RefundChannel
+		for i := range cfg.Channels {
+			if cfg.Channels[i].ID == s.ChannelID {
+				channel = &cfg.Channels[i]
+				break
+			}
+		}
+		if channel == nil {
+			return serviceError(ErrChannelInvalid, "Invalid refund channel")
+		}
+		channelID = channel.ID
+		channelName = channel.Name
+		switch channel.Method {
+		case ChannelMethodQrcode:
+			if s.QRCodeID <= 0 {
+				return serviceError(ErrQrcodeRequired, "QR code is required for this channel")
+			}
+			qr, qrErr := dep.VASClient().GetRefundQRCode(c, s.QRCodeID, user.ID)
+			if qrErr != nil {
+				return serviceError(ErrQrcodeRequired, "QR code is required for this channel")
+			}
+			qrID = &qr.ID
+		case ChannelMethodAccount:
+			if strings.TrimSpace(s.AccountInfo) == "" {
+				return serviceError(ErrAccountRequired, "Payout account is required for this channel")
+			}
+		default:
+			return serviceError(ErrChannelInvalid, "Invalid refund channel")
+		}
+	}
+
+	calc := estimate(c, cfg, payment, user.ID, time.Now())
+	if !calc.Eligible {
+		return serializer.Response{Code: serializer.CodeParamErr, Msg: "Refund request cannot be submitted: " + calc.Reason, Error: calc.Reason}
+	}
+	// Points-settled orders are refunded to the points balance in full.
+	if provider == PaymentProviderPoints {
+		calc.Fee = 0
+		calc.Amount = calc.BaseAmount
+	}
+
+	req, err := dep.VASClient().CreateRefundRequest(c, &inventory.RefundRequest{
+		PaymentID:    payment.ID,
+		UserID:       user.ID,
+		Status:       inventory.RefundStatusPending,
+		Amount:       calc.Amount,
+		ChannelID:    channelID,
+		ChannelName:  channelName,
+		AccountInfo:  truncate(strings.TrimSpace(s.AccountInfo), 500),
+		QRCodeID:     qrID,
+		UserNote:     truncate(strings.TrimSpace(s.Note), 500),
+		CalcSnapshot: Snapshot(calc, channelName),
+	})
+	if err != nil {
+		return serviceError(err, "Failed to submit refund request")
+	}
+
+	audit.Record(c, audit.EventRefundRequested, &audit.LogEntry{
+		PaymentID: payment.ID,
+		SKU:       payment.TradeNo,
+		Name:      payment.Name,
+		Reason:    fmt.Sprintf("amount=%d channel=%s", calc.Amount, channelName),
+	}, audit.WithUser(user.ID))
+
+	return serializer.Response{Data: req}
+}
+
+// Cancel withdraws a pending refund request.
+func (s *CancelRefundService) Cancel(c *gin.Context) serializer.Response {
+	dep := dependency.FromContext(c)
+	user := inventory.UserFromContext(c)
+	if user == nil {
+		return serializer.Response{Code: serializer.CodeNoPermissionErr, Msg: "Login required"}
+	}
+	req, err := dep.VASClient().GetRefundRequestByID(c, s.ID)
+	if err != nil || req.UserID != user.ID || req.Status != inventory.RefundStatusPending {
+		return serviceError(ErrRefundPendingGone, "Refund request not found or already processed")
+	}
+	canceled := inventory.RefundStatusCanceled
+	if err := dep.VASClient().UpdateRefundRequest(c, req.ID, &inventory.RefundUpdateFields{Status: &canceled}); err != nil {
+		return serviceError(err, "Failed to cancel refund request")
+	}
+	audit.Record(c, audit.EventRefundRequested, &audit.LogEntry{
+		PaymentID: req.PaymentID,
+		Reason:    "refund request canceled by user",
+	}, audit.WithUser(user.ID))
+	return serializer.Response{}
+}
+
+// ListQRCodes returns the user's stored QR codes.
+func (s *UploadQRCodeService) List(c *gin.Context) serializer.Response {
+	dep := dependency.FromContext(c)
+	user := inventory.UserFromContext(c)
+	if user == nil {
+		return serializer.Response{Code: serializer.CodeNoPermissionErr, Msg: "Login required"}
+	}
+	cfg := dep.SettingProvider().Refund(c)
+	codes, err := dep.VASClient().ListRefundQRCodes(c, user.ID)
+	if err != nil {
+		return serviceError(err, "Failed to list QR codes")
+	}
+	return serializer.Response{Data: map[string]any{
+		"codes":        codes,
+		"max_size":     cfg.QRCodeMaxSize,
+		"max_per_user": cfg.QRCodeMaxPerUser,
+	}}
+}
+
+// Upload archives one QR code image into the admin-configured drive folder.
+// The file lands in the archive owner's drive so admins can audit every code.
+func (s *UploadQRCodeService) Upload(c *gin.Context) serializer.Response {
+	dep := dependency.FromContext(c)
+	user := inventory.UserFromContext(c)
+	if user == nil {
+		return serializer.Response{Code: serializer.CodeNoPermissionErr, Msg: "Login required"}
+	}
+	cfg := dep.SettingProvider().Refund(c)
+
+	file, header, err := c.Request.FormFile("file")
+	if err != nil {
+		return fail(serializer.NewError(serializer.CodeParamErr, "No file uploaded", err))
+	}
+	defer file.Close()
+
+	if header.Size > cfg.QRCodeMaxSize {
+		return serviceError(ErrQrcodeTooLarge, "QR code image exceeds the size limit")
+	}
+	mime := header.Header.Get("Content-Type")
+	if mime != "image/png" && mime != "image/jpeg" {
+		return serviceError(ErrQrcodeFormat, "Only PNG and JPEG images are accepted")
+	}
+	// The declared Content-Type is client-controlled; verify the magic bytes
+	// so a renamed executable cannot enter the archive drive.
+	var magic = make([]byte, 8)
+	if _, err := file.ReadAt(magic, 0); err != nil && err != io.EOF {
+		return fail(serializer.NewError(serializer.CodeParamErr, "Failed to read the uploaded file", err))
+	}
+	isPNG := magic[0] == 0x89 && magic[1] == 0x50 && magic[2] == 0x4E && magic[3] == 0x47
+	isJPEG := magic[0] == 0xFF && magic[1] == 0xD8 && magic[2] == 0xFF
+	if !isPNG && !isJPEG {
+		return serviceError(ErrQrcodeFormat, "Only PNG and JPEG images are accepted")
+	}
+	if isPNG && mime != "image/png" {
+		mime = "image/png"
+	}
+	if isJPEG && mime != "image/jpeg" {
+		mime = "image/jpeg"
+	}
+	count, err := dep.VASClient().CountRefundQRCodes(c, user.ID)
+	if err != nil {
+		return serviceError(err, "Failed to count QR codes")
+	}
+	if count >= cfg.QRCodeMaxPerUser {
+		return serviceError(ErrQrcodeTooMany, "Too many stored QR codes")
+	}
+
+	// The archive owner's account hosts every uploaded code. The group edge
+	// must be eager-loaded: dbfs checks Edges.Group permissions on upload.
+	owner, err := dep.UserClient().GetByIDWithGroup(c, cfg.QRCodeOwnerUID)
+	if err != nil || owner == nil || owner.ID <= 0 {
+		return fail(serializer.NewError(serializer.CodeInternalSetting,
+			"Refund QR code archive account is not configured", err))
+	}
+
+	ext := ".png"
+	if mime == "image/jpeg" {
+		ext = ".jpg"
+	}
+	fileName := fmt.Sprintf("refund_%d_%d%s", user.ID, time.Now().UnixMilli(), ext)
+	folder := strings.TrimSuffix(cfg.QRCodeFolder, "/")
+	uri, err := fs.NewUriFromString("cloudreve://my" + folder + "/" + fileName)
+	if err != nil {
+		return fail(serializer.NewError(serializer.CodeInternalSetting, "Invalid archive folder", err))
+	}
+
+	req := &fs.UploadRequest{
+		Props: &fs.UploadProps{
+			Uri:      uri,
+			Size:     header.Size,
+			MimeType: mime,
+		},
+		File: file,
+	}
+	mgr := manager.NewFileManager(dep, owner)
+	session, err := mgr.PrepareUpload(c, req)
+	if err != nil {
+		return fail(serializer.NewError(serializer.CodeUploadFailed, "Failed to store QR code", err))
+	}
+	if err := mgr.Upload(c, req, session.Policy, session); err != nil {
+		_ = mgr.Delete(c, []*fs.URI{uri})
+		return fail(serializer.NewError(serializer.CodeUploadFailed, "Failed to store QR code", err))
+	}
+	if _, err := mgr.CompleteUpload(c, session); err != nil {
+		return fail(serializer.NewError(serializer.CodeUploadFailed, "Failed to store QR code", err))
+	}
+
+	code, err := dep.VASClient().CreateRefundQRCode(c, &inventory.RefundQRCode{
+		UserID: user.ID,
+		FileID: session.FileID,
+		Path:   folder + "/" + fileName,
+		Size:   header.Size,
+		Mime:   mime,
+	})
+	if err != nil {
+		return serviceError(err, "Failed to register QR code")
+	}
+
+	audit.Record(c, audit.EventRefundRequested, &audit.LogEntry{
+		Reason:      "qr code uploaded",
+		Name:        fileName,
+		StorageSize: header.Size,
+	}, audit.WithUser(user.ID))
+
+	return serializer.Response{Data: code}
+}
+
+// DeleteQRCode soft-deletes one of the user's codes. The archived image stays
+// in the admin drive so past refund records keep their evidence.
+func (s *DeleteQRCodeService) Delete(c *gin.Context) serializer.Response {
+	dep := dependency.FromContext(c)
+	user := inventory.UserFromContext(c)
+	if user == nil {
+		return serializer.Response{Code: serializer.CodeNoPermissionErr, Msg: "Login required"}
+	}
+	if err := dep.VASClient().DeleteRefundQRCode(c, s.ID, user.ID); err != nil {
+		return serviceError(err, "Failed to delete QR code")
+	}
+	return serializer.Response{}
+}
+
+// AdminList returns refund requests for the admin console.
+func (s *AdminListRefundService) List(c *gin.Context) serializer.Response {
+	dep := dependency.FromContext(c)
+	page, pageSize := s.Page, s.PageSize
+	if page <= 0 {
+		page = 1
+	}
+	if pageSize <= 0 {
+		pageSize = 20
+	}
+	res, err := dep.VASClient().ListRefundsAdmin(c, &inventory.RefundListArgs{
+		PaginationArgs: &inventory.PaginationArgs{Page: page, PageSize: pageSize},
+		Status:         s.Status,
+	})
+	if err != nil {
+		return serviceError(err, "Failed to list refund requests")
+	}
+	// Attach the order and buyer details each row references, so the admin
+	// console can render the list without extra round trips. The payment is
+	// flattened with explicit lowercase keys (inventory.Payment has no json
+	// tags and would marshal as Go field names).
+	type adminRow struct {
+		inventory.RefundRequest
+		Payment    map[string]any `json:"payment,omitempty"`
+		Email      string         `json:"email,omitempty"`
+		QrcodePath string         `json:"qrcode_path,omitempty"`
+	}
+	rows := make([]adminRow, 0, len(res.Requests))
+	for _, r := range res.Requests {
+		row := adminRow{RefundRequest: *r}
+		if p, err := dep.VASClient().GetPaymentByID(c, r.PaymentID); err == nil {
+			row.Payment = map[string]any{
+				"id":        p.ID,
+				"name":      p.Name,
+				"trade_no":  p.TradeNo,
+				"amount":    p.PriceUnit,
+				"price_mark": p.PriceMark,
+				"created_at": p.CreatedAt,
+			}
+		}
+		if u, err := dep.UserClient().GetByID(c, r.UserID); err == nil {
+			row.Email = u.Email
+		}
+		if r.QRCodeID != nil {
+			if qr, err := dep.VASClient().GetRefundQRCode(c, *r.QRCodeID, r.UserID); err == nil {
+				row.QrcodePath = qr.Path
+			}
+		}
+		rows = append(rows, row)
+	}
+	return serializer.Response{Data: map[string]any{
+		"requests":   rows,
+		"pagination": res.PaginationResults,
+	}}
+}
+
+// AdminResolve approves or rejects one request. Approval may revoke the
+// entitlement (membership days / storage pack / points) per the refund config
+// and sends the configured notification email.
+func (s *AdminResolveRefundService) Resolve(c *gin.Context) serializer.Response {
+	dep := dependency.FromContext(c)
+	admin := inventory.UserFromContext(c)
+	cfg := dep.SettingProvider().Refund(c)
+
+	req, err := dep.VASClient().GetRefundRequestByID(c, s.ID)
+	if err != nil || req.Status != inventory.RefundStatusPending {
+		return serviceError(ErrRefundPendingGone, "Refund request not found or already processed")
+	}
+	payment, err := dep.VASClient().GetPaymentByID(c, req.PaymentID)
+	if err != nil {
+		return serviceError(err, "Failed to load the order")
+	}
+	owner, err := dep.UserClient().GetByID(c, req.UserID)
+	if err != nil {
+		return serviceError(err, "Failed to load the buyer")
+	}
+
+	now := time.Now()
+	switch strings.ToLower(s.Decision) {
+	case "approve":
+		amount := req.Amount
+		if s.Amount != nil && *s.Amount >= 0 {
+			amount = *s.Amount
+		}
+		approved := inventory.RefundStatusApproved
+		fields := &inventory.RefundUpdateFields{
+			Status:    &approved,
+			Amount:    &amount,
+			AdminNote: &s.Reason,
+			HandledBy: &admin.ID,
+			HandledAt: &now,
+		}
+		if err := dep.VASClient().UpdateRefundRequest(c, req.ID, fields); err != nil {
+			return serviceError(err, "Failed to update refund request")
+		}
+
+		// Revoke the entitlement per the refund configuration.
+		cancelErr := revokeEntitlement(c, dep, cfg, payment, owner)
+		if cancelErr != nil {
+			dep.Logger().Warning("Failed to revoke entitlement for refund %d: %s", req.ID, cancelErr)
+		}
+
+		// Points-settled orders have no cash flow: the refund returns the spent
+		// points to the buyer's balance (the entitlement revocation above may
+		// also apply for memberships bought with points).
+		if ProviderID(payment) == PaymentProviderPoints && amount > 0 {
+			if _, creditErr := dep.VASClient().ChangeCredit(c, &inventory.CreditChangeArgs{
+				UserID:    owner.ID,
+				Change:    amount,
+				Reason:    "refund",
+				Detail:    "Refund of order " + payment.TradeNo,
+				PaymentID: &payment.ID,
+			}); creditErr != nil {
+				dep.Logger().Warning("Failed to return points for refund %d: %s", req.ID, creditErr)
+			}
+		}
+
+		if cfg.MailApproved {
+			sendRefundMail(c, dep, owner, payment, func() (string, string, error) {
+				return email.NewRefundApprovedEmail(c, dep.SettingProvider(), owner, payment, amount, s.Reason)
+			})
+		}
+		audit.Record(c, audit.EventRefundApproved, &audit.LogEntry{
+			PaymentID: payment.ID,
+			SKU:       payment.TradeNo,
+			Name:      payment.Name,
+			Reason:    fmt.Sprintf("amount=%d revoked=%v", amount, cancelErr == nil),
+		}, audit.WithUser(owner.ID))
+		return serializer.Response{}
+
+	case "reject":
+		rejected := inventory.RefundStatusRejected
+		fields := &inventory.RefundUpdateFields{
+			Status:    &rejected,
+			AdminNote: &s.Reason,
+			HandledBy: &admin.ID,
+			HandledAt: &now,
+		}
+		if err := dep.VASClient().UpdateRefundRequest(c, req.ID, fields); err != nil {
+			return serviceError(err, "Failed to update refund request")
+		}
+		if cfg.MailRejected {
+			sendRefundMail(c, dep, owner, payment, func() (string, string, error) {
+				return email.NewRefundRejectedEmail(c, dep.SettingProvider(), owner, payment, s.Reason)
+			})
+		}
+		audit.Record(c, audit.EventRefundRejected, &audit.LogEntry{
+			PaymentID: payment.ID,
+			SKU:       payment.TradeNo,
+			Reason:    s.Reason,
+		}, audit.WithUser(owner.ID))
+		return serializer.Response{}
+
+	default:
+		return fail(serializer.NewError(serializer.CodeParamErr, "Invalid decision", nil))
+	}
+}
+
+// revokeEntitlement cancels the benefit an order granted, per configuration.
+func revokeEntitlement(c *gin.Context, dep dependency.Dep, cfg *setting.RefundSetting,
+	payment *inventory.Payment, owner *ent.User) error {
+	switch payment.ProductType {
+	case productTypeGroup:
+		if !cfg.CancelMembership {
+			return nil
+		}
+		days := EntitlementDays(payment)
+		group := EntitlementGroupID(payment)
+		if days <= 0 || group <= 0 {
+			return nil
+		}
+		return dep.VASClient().RefundGroupDays(c, owner.ID, group, days)
+	case productTypeStorage:
+		if !cfg.CancelStorage {
+			return nil
+		}
+		packs, err := dep.VASClient().ListStoragePacks(c, owner.ID)
+		if err != nil {
+			return err
+		}
+		for _, pack := range packs {
+			if pack.PaymentID != nil && *pack.PaymentID == payment.ID {
+				return dep.VASClient().DeleteStoragePackByID(c, pack.ID)
+			}
+		}
+		return nil
+	case productTypePoints:
+		// Points top-ups are refunded by withdrawing the credited points.
+		if payment.Qyt <= 0 {
+			return nil
+		}
+		_, err := dep.VASClient().ChangeCredit(c, &inventory.CreditChangeArgs{
+			UserID:    owner.ID,
+			Change:    -payment.Qyt,
+			Reason:    "refund",
+			Detail:    "Refund of order " + payment.TradeNo,
+			PaymentID: &payment.ID,
+		})
+		return err
+	}
+	return nil
+}
+
+func sendRefundMail(c *gin.Context, dep dependency.Dep, user *ent.User, payment *inventory.Payment,
+	render func() (string, string, error)) {
+	title, body, err := render()
+	if err != nil {
+		dep.Logger().Warning("Failed to render refund email for payment %d: %s", payment.ID, err)
+		return
+	}
+	if err := dep.EmailClient(c).Send(c, user.Email, title, body); err != nil {
+		audit.Record(c, audit.EventEmailSent, &audit.LogEntry{
+			Failed: true, Error: err.Error(), EmailTo: user.Email, EmailTitle: title,
+		}, audit.WithUser(user.ID))
+		return
+	}
+	audit.Record(c, audit.EventEmailSent, &audit.LogEntry{
+		EmailTo: user.Email, EmailTitle: title,
+	}, audit.WithUser(user.ID))
+}

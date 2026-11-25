@@ -122,3 +122,5 @@ Thumbs.db
 desktop.ini
 *.swp
 *~
+
+audit-test/

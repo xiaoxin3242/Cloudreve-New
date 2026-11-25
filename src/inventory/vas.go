@@ -21,6 +21,9 @@ var (
 	ErrPaymentNotFound       = errors.New("payment not found")
 	ErrSharePurchaseNotFound = errors.New("share purchase not found")
 	ErrInsufficientCredit    = errors.New("insufficient credit")
+	ErrRefundNotFound        = errors.New("refund request not found")
+	ErrRefundQRCodeNotFound  = errors.New("refund qr code not found")
+	ErrStoragePackNotFound   = errors.New("storage pack not found")
 )
 
 type (
@@ -54,6 +57,7 @@ type (
 		ActiveSince *time.Time
 		ExpireAt    *time.Time
 		UserID      *int
+		PaymentID   *int
 	}
 
 	// Payment records an order created for a product.
@@ -224,6 +228,46 @@ type (
 		HasSharePurchase(ctx context.Context, shareID, userID int) (bool, error)
 		// DeleteSharePurchasesByShare removes purchases for a deleted share.
 		DeleteSharePurchasesByShare(ctx context.Context, shareID int) error
+
+		// CreateRefundRequest inserts a refund request.
+		CreateRefundRequest(ctx context.Context, req *RefundRequest) (*RefundRequest, error)
+		// GetRefundRequestByID looks up one refund request.
+		GetRefundRequestByID(ctx context.Context, id int) (*RefundRequest, error)
+		// GetActiveRefundByPayment returns the pending or approved request of an order, if any.
+		GetActiveRefundByPayment(ctx context.Context, paymentID int) (*RefundRequest, error)
+		// ListRefundsForUser lists refund requests of one user.
+		ListRefundsForUser(ctx context.Context, userID int) ([]*RefundRequest, error)
+		// ListRefundsAdmin lists refund requests for the admin console.
+		ListRefundsAdmin(ctx context.Context, args *RefundListArgs) (*RefundListResult, error)
+		// UpdateRefundRequest applies status/admin edits to a request.
+		UpdateRefundRequest(ctx context.Context, id int, fields *RefundUpdateFields) error
+		// CountRefundsByUserAndStatus counts a user's requests in one status.
+		CountRefundsByUserAndStatus(ctx context.Context, userID int, status string) (int, error)
+
+		// CreateRefundQRCode registers an uploaded refund QR code.
+		CreateRefundQRCode(ctx context.Context, code *RefundQRCode) (*RefundQRCode, error)
+		// ListRefundQRCodes lists a user's non-deleted codes, newest first.
+		ListRefundQRCodes(ctx context.Context, userID int) ([]*RefundQRCode, error)
+		// GetRefundQRCode looks up one code owned by the user.
+		GetRefundQRCode(ctx context.Context, id, userID int) (*RefundQRCode, error)
+		// DeleteRefundQRCode soft-deletes a user's code.
+		DeleteRefundQRCode(ctx context.Context, id, userID int) error
+		// CountRefundQRCodes counts a user's stored codes.
+		CountRefundQRCodes(ctx context.Context, userID int) (int, error)
+
+		// GetStoragePackByID looks up one storage pack.
+		GetStoragePackByID(ctx context.Context, id int) (*StoragePack, error)
+		// DeleteStoragePackByID removes a storage pack purchased by an order.
+		DeleteStoragePackByID(ctx context.Context, id int) error
+		// RefundGroupDays subtracts purchased membership days from a user's
+		// group expiry, falling back to the previous group when it lapses.
+		RefundGroupDays(ctx context.Context, userID, groupID, days int) error
+		// ListPaymentsByCreator returns a user's paid orders for the orders page.
+		ListPaymentsByCreator(ctx context.Context, userID int) ([]*Payment, error)
+		// ListRefundSnapshotByPayment returns request ids attached to payments.
+		ListActiveRefundIDsByUser(ctx context.Context, userID int) (map[int]string, error)
+		// GetUserGroupExpiry returns the user's current group id and expiry.
+		GetUserGroupExpiry(ctx context.Context, userID int) (int, *time.Time, error)
 	}
 )
 
@@ -636,8 +680,8 @@ func (c *vasClient) CreateStoragePack(ctx context.Context, args *CreateStoragePa
 		expire = args.ExpireAt
 	}
 	query, queryArgs := c.rebind(
-		`INSERT INTO storage_packs (name, active_since, expire_at, size, user_storage_packs) VALUES (?, ?, ?, ?, ?)`,
-		args.Name, now, expire, args.Size, args.UserID,
+		`INSERT INTO storage_packs (name, active_since, expire_at, size, user_storage_packs, payment_id) VALUES (?, ?, ?, ?, ?, ?)`,
+		args.Name, now, expire, args.Size, args.UserID, args.PaymentID,
 	)
 	lastID, err := c.insertReturningID(ctx, query, queryArgs...)
 	if err != nil {

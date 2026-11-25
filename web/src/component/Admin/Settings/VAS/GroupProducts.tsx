@@ -23,7 +23,8 @@ import Delete from "../../../Icons/Delete";
 import Edit from "../../../Icons/Edit";
 import SettingForm from "../../../Pages/Setting/SettingForm";
 import { formatPrice } from "../../../../util";
-import { GroupProduct } from "./types";
+import DurationSpecsEditor from "./DurationSpecsEditor";
+import { GroupProduct, ProductSpec } from "./types";
 
 export interface GroupProductsProps {
   value: string;
@@ -63,18 +64,27 @@ const ProductDialog = ({ open, onClose, onSave, product, currencySymbol, currenc
   const [usePoints, setUsePoints] = useState(false);
   const [values, setValues] = useState<GroupProduct>();
   const [description, setDescription] = useState("");
+  const [specsEnabled, setSpecsEnabled] = useState(false);
+  const [discount, setDiscount] = useState(100);
+  const [specs, setSpecs] = useState<ProductSpec[]>([]);
 
   useEffect(() => {
     if (product) {
       setValues({ ...product });
       setUsePoints(!!product.points);
       setDescription(product.des?.join("\n") ?? "");
+      setSpecsEnabled(!!product.specs_enabled && (product.specs?.length ?? 0) > 0);
+      setDiscount(product.discount && product.discount > 0 ? product.discount : 100);
+      setSpecs(product.specs ?? []);
     }
     if (!open) {
       setTimeout(() => {
         setValues(undefined);
         setUsePoints(false);
         setDescription("");
+        setSpecsEnabled(false);
+        setDiscount(100);
+        setSpecs([]);
       }, 100);
     }
   }, [open, product]);
@@ -94,6 +104,33 @@ const ProductDialog = ({ open, onClose, onSave, product, currencySymbol, currenc
       .split("\n")
       .map((line) => line.trim())
       .filter(Boolean);
+    // Clean the spec list: drop incomplete rows, keep the first entry per day
+    // count (days double as the spec id), and only persist when enabled.
+    const cleanedSpecs: ProductSpec[] = [];
+    if (specsEnabled) {
+      const seen = new Set<number>();
+      for (const spec of specs) {
+        if (!spec.days || spec.days <= 0 || spec.days > 36500 || spec.price <= 0 || seen.has(spec.days)) {
+          continue;
+        }
+        seen.add(spec.days);
+        cleanedSpecs.push({
+          days: spec.days,
+          label: spec.label?.trim() ? spec.label.trim() : undefined,
+          price: spec.price,
+          points: spec.points && spec.points > 0 ? spec.points : undefined,
+        });
+      }
+    }
+    if (cleanedSpecs.length > 0) {
+      next.specs_enabled = true;
+      next.discount = discount > 0 && discount < 100 ? discount : undefined;
+      next.specs = cleanedSpecs;
+    } else {
+      next.specs_enabled = undefined;
+      next.discount = undefined;
+      next.specs = undefined;
+    }
     onSave(next);
     onClose();
   };
@@ -176,12 +213,24 @@ const ProductDialog = ({ open, onClose, onSave, product, currencySymbol, currenc
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
                   multiline
-                  rows={4}
+                  rows={6}
                 />
                 <Typography variant="caption" color="text.secondary" sx={{ mt: 1 }}>
-                  {t("settings.descriptionHelp")}
+                  {t("settings.descriptionHtmlHelp")}
                 </Typography>
               </FormControl>
+            </SettingForm>
+            <SettingForm title={t("settings.durationSpecsTitle")} lgWidth={12}>
+              <DurationSpecsEditor
+                enabled={specsEnabled}
+                onEnabledChange={setSpecsEnabled}
+                discount={discount}
+                onDiscountChange={setDiscount}
+                specs={specs}
+                onSpecsChange={setSpecs}
+                currencySymbol={currencySymbol}
+                currencyUnit={currencyUnit}
+              />
             </SettingForm>
             <SettingForm lgWidth={12}>
               <FormControl>
@@ -322,12 +371,27 @@ const GroupProducts = ({ value, onChange, currencySymbol = "¥", currencyUnit = 
                   )}
                 </NoWrapCell>
                 <NoWrapCell>
-                  {product.price > 0 && <span>{formatPrice(currencySymbol, product.price, currencyUnit)}</span>}
-                  {product.points ? (
-                    <span style={{ marginLeft: product.price > 0 ? 8 : 0 }}>
-                      {product.points} {t("settings.pointsUnit")}
+                  {product.specs_enabled && (product.specs?.length ?? 0) > 0 ? (
+                    <span>
+                      {t("settings.specCount", { num: product.specs!.length })}
+                      {product.discount && product.discount > 0 && product.discount < 100 ? (
+                        <Box component="span" sx={{ ml: 1 }}>
+                          {t("settings.discountTag", { num: product.discount })}
+                        </Box>
+                      ) : null}
                     </span>
-                  ) : null}
+                  ) : (
+                    <>
+                      {product.price > 0 && (
+                        <span>{formatPrice(currencySymbol, product.price, currencyUnit)}</span>
+                      )}
+                      {product.points ? (
+                        <span style={{ marginLeft: product.price > 0 ? 8 : 0 }}>
+                          {product.points} {t("settings.pointsUnit")}
+                        </span>
+                      ) : null}
+                    </>
+                  )}
                 </NoWrapCell>
                 <NoWrapCell>
                   {t("application:vas.validDurationDays", { num: Math.ceil((product.time || 0) / 86400) })}

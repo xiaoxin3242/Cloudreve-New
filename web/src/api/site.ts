@@ -107,6 +107,17 @@ export interface PaymentProvider {
   api_private_key?: string;
 }
 
+export interface ProductSpec {
+  /** Duration in days; also serves as the stable spec id sent on purchase. */
+  days: number;
+  /** Optional display label, e.g. "月付" / "季付". Falls back to "${days}天". */
+  label?: string;
+  /** List price in the currency min unit; the SKU discount applies. */
+  price: number;
+  /** Optional points price; when absent the spec cannot be bought with points. */
+  points?: number;
+}
+
 export interface StorageProduct {
   id: string;
   name: string;
@@ -117,6 +128,9 @@ export interface StorageProduct {
   points?: number;
   chip?: string;
   highlight?: boolean;
+  specs_enabled?: boolean;
+  discount?: number;
+  specs?: ProductSpec[];
 }
 
 export interface GroupProduct {
@@ -132,7 +146,26 @@ export interface GroupProduct {
   des?: string[];
   description?: string;
   highlight?: boolean;
+  specs_enabled?: boolean;
+  discount?: number;
+  specs?: ProductSpec[];
 }
+
+/**
+ * Compute the discounted price of a spec. Must mirror the server-side
+ * integer arithmetic exactly (Go: (price*d+50)/100 floor-division, i.e.
+ * round(price*d/100) with half-up rounding) — a double-rounded variant here
+ * would display a price one unit off from what the buyer is charged.
+ */
+export const discountedSpecPrice = (price: number, discount?: number): number => {
+  const d = !discount || discount <= 0 || discount >= 100 ? 100 : discount;
+  if (d >= 100 || price <= 0) return price;
+  return Math.round((price * d) / 100);
+};
+
+/** True when the product exposes selectable duration specs. */
+export const hasDurationSpecs = (product: {specs_enabled?: boolean; specs?: ProductSpec[]}): boolean =>
+  !!product.specs_enabled && (product.specs?.length ?? 0) > 0;
 
 export interface CaptchaResponse {
   ticket: string;

@@ -67,6 +67,9 @@ const (
 	EventOAuthGrantCreate    EventType = 59
 	EventOAuthTokenExchange  EventType = 60
 	EventOAuthGrantRevoke    EventType = 61
+	EventRefundRequested     EventType = 62
+	EventRefundApproved      EventType = 63
+	EventRefundRejected      EventType = 64
 )
 
 // Category groups event types for settings toggles and filtering.
@@ -113,7 +116,7 @@ func categoryOf(t EventType) Category {
 		return CategoryWebdav
 	case EventPaymentCreated, EventPointsChange, EventPaymentPaid, EventPaymentFulfilled,
 		EventPaymentFulfillFail, EventStorageAdded, EventGroupChanged, EventMembershipUnsub,
-		EventRedeemGiftCode:
+		EventRedeemGiftCode, EventRefundRequested, EventRefundApproved, EventRefundRejected:
 		return CategoryPayment
 	case EventEmailSent:
 		return CategoryEmail

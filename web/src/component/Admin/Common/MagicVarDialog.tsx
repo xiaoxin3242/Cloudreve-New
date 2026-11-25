@@ -30,8 +30,8 @@ const MagicVarDialog = ({ open, onClose, vars }: MagicVarDialogProps) => {
       }}
     >
       <DialogContent>
-        <TableContainer sx={{ mt: 1, maxHeight: 440 }}>
-          <Table stickyHeader sx={{ width: "100%", tableLayout: "fixed" }} size="small">
+        <TableContainer sx={{ mt: 1, maxHeight: 440, overflowX: "auto" }}>
+          <Table stickyHeader sx={{ width: "100%", tableLayout: "fixed", minWidth: 480 }} size="small">
             <TableHead>
               <TableRow>
                 <NoWrapTableCell width={350}>{t("policy.magicVar.variable")}</NoWrapTableCell>

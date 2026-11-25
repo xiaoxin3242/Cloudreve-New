@@ -125,6 +125,31 @@ const EmailTemplates: React.FC = () => {
         },
       ],
     },
+    {
+      key: "mail_refund_approved_template",
+      title: "refundApprovedEmailTemplate",
+      description: "refundApprovedEmailTemplateDes",
+      magicVars: [
+        ...commonMagicVars,
+        ...userMagicVars,
+        { value: "settings.paymentName", name: "{{ .Payment.Name }}", example: "Membership Plan" },
+        { value: "settings.paymentTradeNo", name: "{{ .Payment.TradeNo }}", example: "p_20260101_abc" },
+        { value: "settings.refundAmount", name: "{{ .Refund.Amount }}", example: "1275" },
+        { value: "settings.refundReason", name: "{{ .Refund.Reason }}", example: "-" },
+      ],
+    },
+    {
+      key: "mail_refund_rejected_template",
+      title: "refundRejectedEmailTemplate",
+      description: "refundRejectedEmailTemplateDes",
+      magicVars: [
+        ...commonMagicVars,
+        ...userMagicVars,
+        { value: "settings.paymentName", name: "{{ .Payment.Name }}", example: "Membership Plan" },
+        { value: "settings.paymentTradeNo", name: "{{ .Payment.TradeNo }}", example: "p_20260101_abc" },
+        { value: "settings.refundReason", name: "{{ .Refund.Reason }}", example: "-" },
+      ],
+    },
   ];
 
   return (
