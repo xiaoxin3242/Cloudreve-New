@@ -10,6 +10,7 @@ import {
   TableContainer,
   TableHead,
   TableRow,
+  Tooltip,
   Typography,
 } from "@mui/material";
 import { useCallback } from "react";
@@ -36,10 +37,16 @@ export interface DurationSpecsEditorProps {
   currencyUnit: number;
 }
 
+/** Effective discount of one spec: its own rate or the SKU-level default. */
+const effectiveDiscount = (spec: ProductSpec, skuDiscount: number): number =>
+  spec.discount && spec.discount > 0 && spec.discount < 100 ? spec.discount : skuDiscount;
+
 /**
  * Editor for a product's optional purchasable duration specs ("31 days /
  * monthly", "365 days / yearly"...). Specs replace the legacy "quantity ×
- * base duration" purchase dialog and are priced server-side.
+ * base duration" purchase dialog and are priced server-side. Each spec may
+ * carry its own discount; the SKU-level discount acts as the default for
+ * specs without one.
  */
 const DurationSpecsEditor = ({
   enabled,
@@ -94,82 +101,123 @@ const DurationSpecsEditor = ({
               inputProps={{ min: 1, max: 99 }}
             />
             <Typography variant="caption" color="text.secondary" sx={{ mt: 1 }}>
-              {discountActive
-                ? `${t("settings.discountRateHelp")}（${t("settings.discountExample", {
-                    original: formatPrice(currencySymbol, 1500, currencyUnit),
-                    discounted: formatPrice(currencySymbol, discountedSpecPrice(1500, discount), currencyUnit),
-                  })}）`
-                : t("settings.discountRateHelp")}
+              {t("settings.discountDefaultHelp")}
             </Typography>
           </FormControl>
           <TableContainer component={StyledTableContainerPaper} sx={{ overflowX: "auto" }}>
-            <Table size="small" sx={{ minWidth: 480 }}>
+            <Table size="small" sx={{ minWidth: 620, tableLayout: "fixed" }}>
               <TableHead>
                 <TableRow>
                   <TableCell sx={{ width: 90 }}>{t("settings.specDays")}</TableCell>
                   <TableCell>{t("settings.specLabel")}</TableCell>
                   <TableCell sx={{ width: 110 }}>{t("settings.specListPrice")}</TableCell>
+                  <TableCell sx={{ width: 96 }}>{t("settings.specDiscount")}</TableCell>
+                  <TableCell sx={{ width: 96 }}>{t("settings.specFinalPrice")}</TableCell>
                   <TableCell sx={{ width: 130 }}>{t("settings.specPointsPrice")}</TableCell>
                   <TableCell sx={{ width: 48 }} />
                 </TableRow>
               </TableHead>
               <TableBody>
-                {specs.map((spec, index) => (
-                  <TableRow key={index}>
-                    <TableCell>
-                      <DenseFilledTextField
-                        value={spec.days || ""}
-                        type="number"
-                        inputProps={{ min: 1, max: 36500 }}
-                        required
-                        fullWidth
-                        onChange={(e) => updateSpec(index, { days: parseInt(e.target.value) || 0 })}
-                      />
-                    </TableCell>
-                    <TableCell>
-                      <DenseFilledTextField
-                        value={spec.label ?? ""}
-                        placeholder={t("settings.specLabelPlaceholder", { num: spec.days })}
-                        fullWidth
-                        onChange={(e) => updateSpec(index, { label: e.target.value })}
-                      />
-                    </TableCell>
-                    <TableCell>
-                      <DenseFilledTextField
-                        value={spec.price || ""}
-                        type="number"
-                        inputProps={{ min: 1 }}
-                        required
-                        fullWidth
-                        onChange={(e) => updateSpec(index, { price: parseInt(e.target.value) || 0 })}
-                      />
-                      {discountActive && spec.price > 0 && (
-                        <Typography variant="caption" color="primary">
-                          → {formatPrice(currencySymbol, discountedSpecPrice(spec.price, discount), currencyUnit)}
-                        </Typography>
-                      )}
-                    </TableCell>
-                    <TableCell>
-                      <DenseFilledTextField
-                        value={spec.points ?? ""}
-                        type="number"
-                        inputProps={{ min: 1 }}
-                        fullWidth
-                        onChange={(e) =>
-                          updateSpec(index, { points: parseInt(e.target.value) || undefined })
-                        }
-                      />
-                    </TableCell>
-                    <TableCell>
-                      <IconButton size="small" onClick={() => removeSpec(index)}>
-                        <Delete fontSize="small" />
-                      </IconButton>
-                    </TableCell>
-                  </TableRow>
-                ))}
+                {specs.map((spec, index) => {
+                  const eff = effectiveDiscount(spec, discount);
+                  const hasOwn = !!spec.discount && spec.discount > 0 && spec.discount < 100;
+                  return (
+                    <TableRow key={index} sx={{ height: 52 }}>
+                      <TableCell>
+                        <DenseFilledTextField
+                          value={spec.days || ""}
+                          type="number"
+                          inputProps={{ min: 1, max: 36500 }}
+                          required
+                          fullWidth
+                          onChange={(e) => updateSpec(index, { days: parseInt(e.target.value) || 0 })}
+                        />
+                      </TableCell>
+                      <TableCell>
+                        <DenseFilledTextField
+                          value={spec.label ?? ""}
+                          placeholder={t("settings.specLabelPlaceholder", { num: spec.days })}
+                          fullWidth
+                          onChange={(e) => updateSpec(index, { label: e.target.value })}
+                        />
+                      </TableCell>
+                      <TableCell>
+                        <DenseFilledTextField
+                          value={spec.price || ""}
+                          type="number"
+                          inputProps={{ min: 1 }}
+                          required
+                          fullWidth
+                          onChange={(e) => updateSpec(index, { price: parseInt(e.target.value) || 0 })}
+                        />
+                      </TableCell>
+                      <TableCell>
+                        <Tooltip
+                          title={
+                            hasOwn
+                              ? t("settings.specDiscountOwn")
+                              : discountActive
+                                ? t("settings.specDiscountInherit", { num: discount })
+                                : t("settings.specDiscountNone")
+                          }
+                          enterDelay={300}
+                        >
+                          <Box>
+                            <DenseFilledTextField
+                              value={spec.discount ?? ""}
+                              placeholder={discountActive ? String(discount) : t("settings.specDiscountNone")}
+                              type="number"
+                              inputProps={{ min: 1, max: 99 }}
+                              fullWidth
+                              onChange={(e) =>
+                                updateSpec(index, {
+                                  discount: parseInt(e.target.value) || undefined,
+                                })
+                              }
+                            />
+                          </Box>
+                        </Tooltip>
+                      </TableCell>
+                      <TableCell>
+                        {spec.price > 0 && eff > 0 && eff < 100 ? (
+                          <Tooltip title={t("settings.specFinalPrice")}>
+                            <Typography
+                              noWrap
+                              variant="caption"
+                              color="primary"
+                              sx={{ display: "block", maxWidth: 92 }}
+                            >
+                              {formatPrice(currencySymbol, discountedSpecPrice(spec.price, eff), currencyUnit)}
+                            </Typography>
+                          </Tooltip>
+                        ) : (
+                          <Typography noWrap variant="caption" color="text.secondary" sx={{ display: "block", maxWidth: 92 }}>
+                            {formatPrice(currencySymbol, spec.price, currencyUnit)}
+                          </Typography>
+                        )}
+                      </TableCell>
+                      <TableCell>
+                        <DenseFilledTextField
+                          value={spec.points ?? ""}
+                          type="number"
+                          inputProps={{ min: 1 }}
+                          fullWidth
+                          onChange={(e) =>
+                            updateSpec(index, { points: parseInt(e.target.value) || undefined })
+                          }
+                        />
+                      </TableCell>
+                      <TableCell>
+                        <IconButton size="small" onClick={() => removeSpec(index)}>
+                          <Delete fontSize="small" />
+                        </IconButton>
+                      </TableCell>
+                    </TableRow>
+                  );
+                })}
                 {specs.length === 0 && (
                   <TableRow>
-                    <TableCell colSpan={5} align="center">
+                    <TableCell colSpan={7} align="center">
                       <Typography variant="caption" color="text.secondary">
                         {t("application:setting.listEmpty")}
                       </Typography>

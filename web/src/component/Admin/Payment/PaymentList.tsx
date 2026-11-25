@@ -18,6 +18,8 @@ import {
   TableHead,
   TableRow,
   TableSortLabel,
+  Tab,
+  Tabs,
   Tooltip,
   Typography,
   useMediaQuery,
@@ -47,12 +49,15 @@ import SettingForm from "../../Pages/Setting/SettingForm";
 import TablePagination from "../Common/TablePagination";
 import { OrderByQuery, OrderDirectionQuery, PageQuery, PageSizeQuery } from "../StoragePolicy/StoragePolicySetting";
 import UserDialog from "../User/UserDialog/UserDialog";
+import RefundRequests from "./RefundRequests";
+import RefundSettingsPanel from "./RefundSettingsPanel";
 
 export const PaymentTradeNoQuery = "trade_no";
 export const PaymentProductTypeQuery = "product_type";
 export const PaymentProviderQuery = "provider_id";
 export const PaymentStatusQuery = "status";
 export const PaymentUserQuery = "user";
+export const PaymentTabQuery = "tab";
 
 const statusColor = (status?: PaymentStatus): string => {
   switch (status) {
@@ -490,6 +495,7 @@ const PaymentList = () => {
   const [provider, setProvider] = useQueryState(PaymentProviderQuery, { defaultValue: "" });
   const [status, setStatus] = useQueryState(PaymentStatusQuery, { defaultValue: "" });
   const [user, setUser] = useQueryState(PaymentUserQuery, { defaultValue: "" });
+  const [tab, setTab] = useQueryState(PaymentTabQuery, { defaultValue: "orders" });
   const [count, setCount] = useState(0);
   const [selected, setSelected] = useState<readonly number[]>([]);
   const [deleteLoading, setDeleteLoading] = useState(false);
@@ -538,8 +544,10 @@ const PaymentList = () => {
   }, [dispatch, pageInt, pageSizeInt, orderBy, orderDirection, user, productType, provider, status, tradeNo, setPageSize]);
 
   useEffect(() => {
-    fetchPayments();
-  }, [fetchPayments]);
+    // Only poll the payments list while its tab is active.
+    if (tab === "orders") fetchPayments();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fetchPayments, tab]);
 
   const handleSelectAll = (e: React.ChangeEvent<HTMLInputElement>) => {
     setSelected(e.target.checked ? payments.map((item) => item.id) : []);
@@ -576,6 +584,21 @@ const PaymentList = () => {
       <UserDialog open={userDialogOpen} onClose={() => setUserDialogOpen(false)} userID={userDialogID} />
       <Container maxWidth="xl">
         <PageHeader title={t("dashboard:vas.orders")} />
+        <Tabs
+          value={tab}
+          onChange={(_, v) => setTab(v)}
+          variant="scrollable"
+          scrollButtons="auto"
+          sx={{ mb: 2 }}
+        >
+          <Tab value="orders" label={t("dashboard:vas.orders")} />
+          <Tab value="refund_settings" label={t("dashboard:settings.refundTabSettings")} />
+          <Tab value="refund_requests" label={t("dashboard:settings.refundTabRequests")} />
+        </Tabs>
+        {tab === "refund_settings" && <RefundSettingsPanel />}
+        {tab === "refund_requests" && <RefundRequests />}
+        {tab === "orders" && (
+        <>
         <Stack direction="row" spacing={1} sx={{ mb: 2 }}>
           <PaymentFilterPopover
             {...bindPopover(filterPopupState)}
@@ -683,6 +706,8 @@ const PaymentList = () => {
               onChange={(_, value) => setPage(value.toString())}
             />
           </Box>
+        )}
+        </>
         )}
       </Container>
     </PageContainer>

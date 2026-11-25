@@ -296,11 +296,29 @@ func NewRefundApprovedEmail(ctx context.Context, settings setting.Provider, user
 		User:          user,
 		Payment:       receiptPaymentData(payment),
 		Refund: map[string]any{
-			"Amount": strconv.FormatInt(amountMinor, 10),
-			"Reason": reason,
+			"Amount":          strconv.FormatInt(amountMinor, 10),
+			"AmountFormatted": formatMinorAmount(ctx, settings, amountMinor),
+			"Reason":          reason,
 		},
 	}
 	return renderEmailTemplates("refund_approved", selected, ctxData.templateData())
+}
+
+// formatMinorAmount renders an amount stored in the currency min unit as a
+// human readable string (e.g. "￥28.50"), honoring the configured unit.
+func formatMinorAmount(ctx context.Context, settings setting.Provider, minor int64) string {
+	vas := settings.VAS(ctx)
+	mark := vas.CurrencySymbol
+	unit := vas.CurrencyUnit
+	if unit <= 0 {
+		unit = 100
+	}
+	decimals := 0
+	for u := unit; u > 1; u /= 10 {
+		decimals++
+	}
+	value := float64(minor) / float64(unit)
+	return fmt.Sprintf("%s%.*f", mark, decimals, value)
 }
 
 // NewRefundRejectedEmail renders the configured rejection template.

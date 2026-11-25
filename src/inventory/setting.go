@@ -385,6 +385,15 @@ type MailTemplateContent struct {
 	ResetTitle  string // Translation of `重设密码`
 	ResetDes    string // Translation of `请点击下方按钮重设你的密码，此链接有效期为 1 小时。`
 	ResetButton string // Translation of `重设密码`
+
+	// Built-in refund notification templates (HTML fragments inside the shared
+	// mail shell). Go-template variables ({{ .Refund.* }}, {{ .Payment.* }} …)
+	// are kept intact for runtime rendering.
+	RefundApprovedTitle  string
+	RefundApprovedDes    string
+	RefundRejectedTitle  string
+	RefundRejectedDes    string
+	RefundRejectedButton string
 }
 
 var mailTemplateContents = []MailTemplateContent{
@@ -397,6 +406,11 @@ var mailTemplateContents = []MailTemplateContent{
 		ResetTitle:      "Reset your password",
 		ResetDes:        "Please click the button below to reset your password. This link is valid for 1 hour.",
 		ResetButton:     "Reset",
+		RefundApprovedTitle:  "Refund approved",
+		RefundApprovedDes:    "Dear {{ .User.Nick }}, your refund request for the order \u201c{{ .Payment.Name }}\u201d has been approved.<br><br>Order No.: {{ .Payment.TradeNo }}<br>Refund amount: <b>{{ .Refund.AmountFormatted }}</b><br>Admin note: {{ .Refund.Reason }}<br><br>The refund will be issued via the payout method you provided. Contact the site administrator if you have any questions.",
+		RefundRejectedTitle:  "Refund rejected",
+		RefundRejectedDes:    "Dear {{ .User.Nick }}, unfortunately your refund request for the order \u201c{{ .Payment.Name }}\u201d was not approved.<br><br>Order No.: {{ .Payment.TradeNo }}<br>Reason: {{ .Refund.Reason }}<br><br>If you believe this was a mistake, please contact the site administrator.",
+		RefundRejectedButton: "Refund rejected",
 	},
 	{
 		Language:        "zh-CN",
@@ -407,6 +421,11 @@ var mailTemplateContents = []MailTemplateContent{
 		ResetTitle:      "重设密码",
 		ResetDes:        "请点击下方按钮重设你的密码，此链接有效期为 1 小时。",
 		ResetButton:     "重设密码",
+		RefundApprovedTitle:  "退款已通过",
+		RefundApprovedDes:    "尊敬的 {{ .User.Nick }}，您对订单「{{ .Payment.Name }}」的退款申请已审核通过。<br><br>订单编号：{{ .Payment.TradeNo }}<br>退款金额：<b>{{ .Refund.AmountFormatted }}</b><br>审核备注：{{ .Refund.Reason }}<br><br>款项将按您提供的收款方式完成打款，如有疑问请联系站点管理员。",
+		RefundRejectedTitle:  "退款未通过",
+		RefundRejectedDes:    "尊敬的 {{ .User.Nick }}，很抱歉，您对订单「{{ .Payment.Name }}」的退款申请未能通过审核。<br><br>订单编号：{{ .Payment.TradeNo }}<br>未通过原因：{{ .Refund.Reason }}<br><br>如对此结果有疑问，请联系站点管理员。",
+		RefundRejectedButton: "退款未通过",
 	},
 	{
 		Language:        "zh-TW",
@@ -417,6 +436,11 @@ var mailTemplateContents = []MailTemplateContent{
 		ResetTitle:      "重設密碼",
 		ResetDes:        "請點擊下方按鈕重設你的密碼，此連結有效期為 1 小時。",
 		ResetButton:     "重設密碼",
+		RefundApprovedTitle:  "退款已通過",
+		RefundApprovedDes:    "尊敬的 {{ .User.Nick }}，您對訂單「{{ .Payment.Name }}」的退款申請已審核通過。<br><br>訂單編號：{{ .Payment.TradeNo }}<br>退款金額：<b>{{ .Refund.AmountFormatted }}</b><br>審核備註：{{ .Refund.Reason }}<br><br>款項將按您提供的收款方式完成打款，如有疑問請聯繫站點管理員。",
+		RefundRejectedTitle:  "退款未通過",
+		RefundRejectedDes:    "尊敬的 {{ .User.Nick }}，很抱歉，您對訂單「{{ .Payment.Name }}」的退款申請未能通過審核。<br><br>訂單編號：{{ .Payment.TradeNo }}<br>未通過原因：{{ .Refund.Reason }}<br><br>如對此結果有疑問，請聯繫站點管理員。",
+		RefundRejectedButton: "退款未通過",
 	},
 	{
 		Language:        "de-DE",
@@ -585,8 +609,6 @@ var DefaultSettings = map[string]string{
 	"vas_refund_qrcode_folder":                   `/退款收款码`,
 	"vas_refund_qrcode_max_size":                 `2097152`,
 	"vas_refund_qrcode_max_per_user":             `3`,
-	"mail_refund_approved_template":              `[{"title":"退款已通过 - {{ .CommonContext.SiteBasic.Name }}","body":"<p>尊敬的 {{ .User.Nick }}：</p><p>您对订单「{{ .Payment.Name }}」（单号 {{ .Payment.TradeNo }}）的退款申请已审核通过，退款金额 {{ .Refund.Amount }}，将按您提供的收款方式完成打款。</p><p>感谢您的理解与支持。</p>"}]`,
-	"mail_refund_rejected_template":              `[{"title":"退款申请未通过 - {{ .CommonContext.SiteBasic.Name }}","body":"<p>尊敬的 {{ .User.Nick }}：</p><p>很抱歉，您对订单「{{ .Payment.Name }}」（单号 {{ .Payment.TradeNo }}）的退款申请未能通过审核。原因：{{ .Refund.Reason }}</p><p>如有疑问请联系管理员。</p>"}]`,
 	"vas_currency_unit":                          `100`,
 	"vas_payment_providers":                      `[]`,
 	"vas_storage_products":                       `[]`,
@@ -878,6 +900,75 @@ func init() {
 		panic(err)
 	}
 	DefaultSettings["mail_reset_template"] = string(mailResetTemplates)
+
+	// Built-in refund notification templates reuse the shared mail shell
+	// (logo, title, body, signature) and fill the button capsule with the
+	// refund amount at runtime. Go-template variables stay intact for the
+	// email renderer.
+	buildRefundMails := func(approved bool) string {
+		// Languages without a dedicated translation fall back to English so
+		// no user ever receives an empty mail body.
+		var enFallback MailTemplateContent
+		for _, lc := range mailTemplateContents {
+			if lc.Language == "en-US" {
+				enFallback = lc
+				break
+			}
+		}
+		mails := []map[string]string{}
+		for _, langContents := range mailTemplateContents {
+			var title, des, button string
+			if approved {
+				title = langContents.RefundApprovedTitle
+				des = langContents.RefundApprovedDes
+				// The capsule shows the formatted refund amount at runtime.
+				button = `{{ .Refund.AmountFormatted }}`
+				if title == "" {
+					title = enFallback.RefundApprovedTitle
+				}
+				if des == "" {
+					des = enFallback.RefundApprovedDes
+				}
+			} else {
+				title = langContents.RefundRejectedTitle
+				des = langContents.RefundRejectedDes
+				button = langContents.RefundRejectedButton
+				if title == "" {
+					title = enFallback.RefundRejectedTitle
+				}
+				if des == "" {
+					des = enFallback.RefundRejectedDes
+				}
+				if button == "" {
+					button = enFallback.RefundRejectedButton
+				}
+			}
+			autoSend := langContents.EmailIsAutoSend
+			if autoSend == "" {
+				autoSend = enFallback.EmailIsAutoSend
+			}
+			body := util.Replace(map[string]string{
+				"[[ .Language ]]":        langContents.Language,
+				"[[ .ResetTitle ]]":      title,
+				"[[ .ResetDes ]]":        des,
+				"[[ .ResetButton ]]":     button,
+				"[[ .EmailIsAutoSend ]]": autoSend,
+				`href="{{ .Url }}"`:      `href="{{ .CommonContext.SiteUrl }}"`,
+			}, defaultResetMailBody)
+			mails = append(mails, map[string]string{
+				"language": langContents.Language,
+				"title":    "[{{ .CommonContext.SiteBasic.Name }}] " + title,
+				"body":     body,
+			})
+		}
+		data, err := json.Marshal(mails)
+		if err != nil {
+			panic(err)
+		}
+		return string(data)
+	}
+	DefaultSettings["mail_refund_approved_template"] = buildRefundMails(true)
+	DefaultSettings["mail_refund_rejected_template"] = buildRefundMails(false)
 
 	key := make([]byte, 32)
 	if _, err := io.ReadFull(rand.Reader, key); err != nil {

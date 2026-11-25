@@ -98,7 +98,10 @@ const PurchaseDialog = ({
   // purchase for a missing spec.
   const specsMode = useMemo(() => !!specs && specs.length > 0, [specs]);
   const effectivePriceUnit = useMemo(
-    () => (specsMode && selectedSpec ? discountedSpecPrice(selectedSpec.price, discount) : priceCashUnit),
+    () =>
+      specsMode && selectedSpec
+        ? discountedSpecPrice(selectedSpec.price, selectedSpec.discount ?? discount)
+        : priceCashUnit,
     [specsMode, selectedSpec, discount, priceCashUnit],
   );
   const effectivePoints = useMemo(() => {
@@ -108,7 +111,7 @@ const PurchaseDialog = ({
     if (!selectedSpec?.points) {
       return 0;
     }
-    return discountedSpecPrice(selectedSpec.points, discount);
+    return discountedSpecPrice(selectedSpec.points, selectedSpec.discount ?? discount);
   }, [specsMode, selectedSpec, discount, pricePoints]);
 
   const paymentOptions = useMemo<PaymentOption[]>(() => {
@@ -418,7 +421,6 @@ const PurchaseDialog = ({
     onClose();
   };
 
-  const discountActive = !!discount && discount > 0 && discount < 100;
   const cashPrice = formatPrice(
     paymentSetting?.currency_mark ?? "¥",
     specsMode
@@ -450,8 +452,10 @@ const PurchaseDialog = ({
                 </Typography>
                 <Box sx={{ display: "flex", flexWrap: "wrap", gap: 1 }}>
                 {specs!.map((spec) => {
-                  const finalPrice = discountedSpecPrice(spec.price, discount);
-                  const specPoints = spec.points ? discountedSpecPrice(spec.points, discount) : 0;
+                  const effDiscount = spec.discount ?? discount ?? 0;
+                  const discounted = effDiscount > 0 && effDiscount < 100;
+                  const finalPrice = discountedSpecPrice(spec.price, effDiscount);
+                  const specPoints = spec.points ? discountedSpecPrice(spec.points, effDiscount) : 0;
                   const selected = selectedSpec?.days === spec.days;
                   return (
                     <Box
@@ -479,7 +483,7 @@ const PurchaseDialog = ({
                       <Typography variant="body2" fontWeight={600}>
                         {formatPrice(specCurrencyMark, finalPrice, specCurrencyUnit)}
                       </Typography>
-                      {discountActive && (
+                      {discounted && (
                         <Typography
                           variant="caption"
                           sx={{

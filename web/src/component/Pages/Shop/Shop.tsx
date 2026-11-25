@@ -67,7 +67,9 @@ const cheapestSpec = (product: GroupProduct | StorageProduct): ProductSpec | und
     return undefined;
   }
   return [...(product.specs ?? [])].sort(
-    (a, b) => discountedSpecPrice(a.price, product.discount) - discountedSpecPrice(b.price, product.discount),
+    (a, b) =>
+      discountedSpecPrice(a.price, a.discount ?? product.discount) -
+      discountedSpecPrice(b.price, b.discount ?? product.discount),
   )[0];
 };
 
@@ -79,7 +81,7 @@ const cheapestSpecPrice = (
   currencyUnit: number,
 ): string | undefined => {
   const spec = cheapestSpec(product);
-  const price = spec && spec.price > 0 ? discountedSpecPrice(spec.price, product.discount) : product.price;
+  const price = spec && spec.price > 0 ? discountedSpecPrice(spec.price, spec.discount ?? product.discount) : product.price;
   if (price <= 0) {
     return undefined;
   }

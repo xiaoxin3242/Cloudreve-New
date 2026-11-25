@@ -374,12 +374,14 @@ type (
 
 	// productSpec is one purchasable duration option of a SKU ("31 days /
 	// monthly", "365 days / yearly"...). Price and points are the LIST prices
-	// in their min units; the SKU-level discount is applied server-side.
+	// in their min units; the per-spec discount wins over the SKU-level
+	// default discount, and both are applied server-side.
 	productSpec struct {
-		Days   int    `json:"days"`
-		Label  string `json:"label,omitempty"`
-		Price  int64  `json:"price"`
-		Points int64  `json:"points,omitempty"`
+		Days     int    `json:"days"`
+		Label    string `json:"label,omitempty"`
+		Price    int64  `json:"price"`
+		Points   int64  `json:"points,omitempty"`
+		Discount int    `json:"discount,omitempty"`
 	}
 
 	// durationSpecs carries the optional per-SKU spec configuration shared by
@@ -446,9 +448,15 @@ func applyDurationSpec(rp *resolvedProduct, specs durationSpecs, specID string) 
 	if chosen == nil {
 		return serializer.NewError(serializer.CodeParamErr, "Invalid duration spec", nil)
 	}
-	rp.Price = discountPrice(chosen.Price, specs.Discount)
+	// The per-spec discount takes precedence; a spec without its own discount
+	// falls back to the SKU-level default (legacy data keeps working).
+	effectiveDiscount := chosen.Discount
+	if effectiveDiscount <= 0 {
+		effectiveDiscount = specs.Discount
+	}
+	rp.Price = discountPrice(chosen.Price, effectiveDiscount)
 	if chosen.Points > 0 {
-		rp.Points = discountPrice(chosen.Points, specs.Discount)
+		rp.Points = discountPrice(chosen.Points, effectiveDiscount)
 	} else {
 		rp.Points = 0
 	}
