@@ -374,6 +374,12 @@ var (
 	defaultResetMailBody  = `<html lang=[[ .Language ]] xmlns=http://www.w3.org/1999/xhtml xmlns:o=urn:schemas-microsoft-com:office:office xmlns:v=urn:schemas-microsoft-com:vml><title></title><meta charset=UTF-8><meta content="text/html; charset=UTF-8"http-equiv=Content-Type><!--[if !mso]>--><meta content="IE=edge"http-equiv=X-UA-Compatible><!--<![endif]--><meta content=""name=x-apple-disable-message-reformatting><meta content="target-densitydpi=device-dpi"name=viewport><meta content=true name=HandheldFriendly><meta content="width=device-width"name=viewport><meta content="telephone=no, date=no, address=no, email=no, url=no"name=format-detection><style>table{border-collapse:separate;table-layout:fixed;mso-table-lspace:0;mso-table-rspace:0}table td{border-collapse:collapse}.ExternalClass{width:100%}.ExternalClass,.ExternalClass div,.ExternalClass font,.ExternalClass p,.ExternalClass span,.ExternalClass td{line-height:100%}a,body,h1,h2,h3,li,p{-ms-text-size-adjust:100%;-webkit-text-size-adjust:100%}html{-webkit-text-size-adjust:none!important}#innerTable,body{-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale}#innerTable img+div{display:none;display:none!important}img{Margin:0;padding:0;-ms-interpolation-mode:bicubic}a,h1,h2,h3,p{line-height:inherit;overflow-wrap:normal;white-space:normal;word-break:break-word}a{text-decoration:none}h1,h2,h3,p{min-width:100%!important;width:100%!important;max-width:100%!important;display:inline-block!important;border:0;padding:0;margin:0}a[x-apple-data-detectors]{color:inherit!important;text-decoration:none!important;font-size:inherit!important;font-family:inherit!important;font-weight:inherit!important;line-height:inherit!important}u+#body a{color:inherit;text-decoration:none;font-size:inherit;font-family:inherit;font-weight:inherit;line-height:inherit}a[href^=mailto],a[href^=sms],a[href^=tel]{color:inherit;text-decoration:none}</style><style>@media (min-width:481px){.hd{display:none!important}}</style><style>@media (max-width:480px){.hm{display:none!important}}</style><style>@media (max-width:480px){.t41,.t46{mso-line-height-alt:0!important;line-height:0!important;display:none!important}.t42{padding:40px!important}.t44{border-radius:0!important;width:480px!important}.t15,.t39,.t9{width:398px!important}.t32{text-align:left!important}.t25{display:revert!important}.t27,.t31{vertical-align:top!important;width:auto!important;max-width:100%!important}}</style><!--[if !mso]>--><link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@700&family=Sofia+Sans:wght@700&family=Open+Sans:wght@400;500;600&display=swap"rel=stylesheet><!--<![endif]--><!--[if mso]><xml><o:officedocumentsettings><o:allowpng><o:pixelsperinch>96</o:pixelsperinch></o:officedocumentsettings></xml><![endif]--><body class=t49 id=body style=min-width:100%;Margin:0;padding:0;background-color:#fff><div style=background-color:#fff class=t48><table cellpadding=0 cellspacing=0 role=presentation align=center border=0 width=100%><tr><td class=t47 style=font-size:0;line-height:0;mso-line-height-rule:exactly;background-color:#fff align=center valign=top><!--[if mso]><v:background xmlns:v=urn:schemas-microsoft-com:vml fill=true stroke=false><v:fill color=#FFFFFF></v:background><![endif]--><table cellpadding=0 cellspacing=0 role=presentation align=center border=0 width=100% id=innerTable><tr><td><div style=mso-line-height-rule:exactly;mso-line-height-alt:50px;line-height:50px;font-size:1px;display:block class=t41>  </div><tr><td align=center><table cellpadding=0 cellspacing=0 role=presentation class=t45 style=Margin-left:auto;Margin-right:auto><tr><!--[if mso]><td class=t44 style="background-color:#fff;border:1px solid #ebebeb;overflow:hidden;width:600px;border-radius:12px 12px 12px 12px"width=600><![endif]--><!--[if !mso]>--><td class=t44 style="background-color:#fff;border:1px solid #ebebeb;overflow:hidden;width:600px;border-radius:12px 12px 12px 12px"><!--<![endif]--><table cellpadding=0 cellspacing=0 role=presentation class=t43 style=width:100% width=100%><tr><td class=t42 style="padding:44px 42px 32px 42px"><table cellpadding=0 cellspacing=0 role=presentation style=width:100%!important width=100%><tr><td align=left><table cellpadding=0 cellspacing=0 role=presentation class=t4 style=Margin-right:auto><tr><!--[if mso]><td class=t3 style=width:42px width=42><![endif]--><!--[if !mso]>--><td class=t3 style=width:100px><!--<![endif]--><table cellpadding=0 cellspacing=0 role=presentation class=t2 style=width:100% width=100%><tr><td class=t1><div style=font-size:0><a href="{{ .CommonContext.SiteUrl }}"><img alt=""class=t0 height=100 src="{{ .CommonContext.Logo.Normal }}"style=display:block;border:0;height:auto;width:100%;Margin:0;max-width:100%></a></div></table></table><tr><td><div style=mso-line-height-rule:exactly;mso-line-height-alt:22px;line-height:22px;font-size:1px;display:block class=t5>  </div><tr><td align=center><table cellpadding=0 cellspacing=0 role=presentation class=t10 style=Margin-left:auto;Margin-right:auto><tr><!--[if mso]><td class=t9 style="border-bottom:1px solid #eff1f4;width:514px"width=514><![endif]--><!--[if !mso]>--><td class=t9 style="border-bottom:1px solid #eff1f4;width:514px"><!--<![endif]--><table cellpadding=0 cellspacing=0 role=presentation class=t8 style=width:100% width=100%><tr><td class=t7 style="padding:0 0 18px 0"><h1 class=t6 style="margin:0;Margin:0;font-family:Montserrat,BlinkMacSystemFont,Segoe UI,Helvetica Neue,Arial,sans-serif;line-height:28px;font-weight:700;font-style:normal;font-size:24px;text-decoration:none;text-transform:none;letter-spacing:-1px;direction:ltr;color:#141414;text-align:left;mso-line-height-rule:exactly;mso-text-raise:1px">[[ .ResetTitle ]]</h1></table></table><tr><td><div style=mso-line-height-rule:exactly;mso-line-height-alt:18px;line-height:18px;font-size:1px;display:block class=t11>  </div><tr><td align=center><table cellpadding=0 cellspacing=0 role=presentation class=t16 style=Margin-left:auto;Margin-right:auto><tr><!--[if mso]><td class=t15 style=width:514px width=514><![endif]--><!--[if !mso]>--><td class=t15 style=width:514px><!--<![endif]--><table cellpadding=0 cellspacing=0 role=presentation class=t14 style=width:100% width=100%><tr><td class=t13><p class=t12 style="margin:0;Margin:0;font-family:Open Sans,BlinkMacSystemFont,Segoe UI,Helvetica Neue,Arial,sans-serif;line-height:25px;font-weight:400;font-style:normal;font-size:15px;text-decoration:none;text-transform:none;letter-spacing:-.1px;direction:ltr;color:#141414;text-align:left;mso-line-height-rule:exactly;mso-text-raise:3px">[[ .ResetDes ]]</table></table><tr><td><div style=mso-line-height-rule:exactly;mso-line-height-alt:24px;line-height:24px;font-size:1px;display:block class=t18>  </div><tr><td align=left><a href="{{ .Url }}"><table cellpadding=0 cellspacing=0 role=presentation class=t22 style=margin-right:auto><tr><!--[if mso]><td class=t21 style="background-color:#0666eb;overflow:hidden;width:auto;border-radius:40px 40px 40px 40px"><![endif]--><!--[if !mso]>--><td class=t21 style="background-color:#0666eb;overflow:hidden;width:auto;border-radius:40px 40px 40px 40px"><!--<![endif]--><table cellpadding=0 cellspacing=0 role=presentation class=t20 style=width:auto><tr><td class=t19 style="line-height:34px;mso-line-height-rule:exactly;mso-text-raise:5px;padding:0 23px 0 23px"><span class=t17 style="display:block;margin:0;Margin:0;font-family:Sofia Sans,BlinkMacSystemFont,Segoe UI,Helvetica Neue,Arial,sans-serif;line-height:34px;font-weight:700;font-style:normal;font-size:16px;text-decoration:none;text-transform:none;letter-spacing:-.2px;direction:ltr;color:#fff;mso-line-height-rule:exactly;mso-text-raise:5px">[[ .ResetButton ]]</span></table></table></a><tr><td><div style=mso-line-height-rule:exactly;mso-line-height-alt:40px;line-height:40px;font-size:1px;display:block class=t36>  </div><tr><td align=center><table cellpadding=0 cellspacing=0 role=presentation class=t40 style=Margin-left:auto;Margin-right:auto><tr><!--[if mso]><td class=t39 style="border-top:1px solid #dfe1e4;width:514px"width=514><![endif]--><!--[if !mso]>--><td class=t39 style="border-top:1px solid #dfe1e4;width:514px"><!--<![endif]--><table cellpadding=0 cellspacing=0 role=presentation class=t38 style=width:100% width=100%><tr><td class=t37 style="padding:24px 0 0 0"><div style=width:100%;text-align:left class=t35><div style=display:inline-block class=t34><table cellpadding=0 cellspacing=0 role=presentation class=t33 align=left valign=top><tr class=t32><td><td class=t27 valign=top><table cellpadding=0 cellspacing=0 role=presentation class=t26 style=width:auto width=100%><tr><td class=t24 style=background-color:#fff;line-height:20px;mso-line-height-rule:exactly;mso-text-raise:2px><span class=t23 style="margin:0;Margin:0;font-family:Open Sans,BlinkMacSystemFont,Segoe UI,Helvetica Neue,Arial,sans-serif;line-height:20px;font-weight:600;font-style:normal;font-size:14px;text-decoration:none;direction:ltr;color:#222;mso-line-height-rule:exactly;mso-text-raise:2px">{{ .CommonContext.SiteBasic.Name }}</span> <span class=t28 style="margin:0;Margin:0;font-family:Open Sans,BlinkMacSystemFont,Segoe UI,Helvetica Neue,Arial,sans-serif;line-height:20px;font-weight:500;font-style:normal;font-size:14px;text-decoration:none;direction:ltr;color:#b4becc;mso-line-height-rule:exactly;mso-text-raise:2px;margin-left:8px">[[ .EmailIsAutoSend ]]</span><td class=t25 style=width:20px width=20></table><td></table></div></div></table></table></table></table></table><tr><td><div style=mso-line-height-rule:exactly;mso-line-height-alt:50px;line-height:50px;font-size:1px;display:block class=t46>  </div></table></table></div><div style="display:none;white-space:nowrap;font:15px courier;line-height:0"class=gmail-fix>                                                           </div>`
 )
 
+// defaultRefundMailShell is the receipt-style mail shell (shared with the
+// official receipt mail) used by the built-in refund templates. Placeholders
+// are filled per language by the initializer.
+const defaultRefundMailShell = `<html lang=[[ .Lang ]] xmlns=http://www.w3.org/1999/xhtml xmlns:o=urn:schemas-microsoft-com:office:office xmlns:v=urn:schemas-microsoft-com:vml><title></title><meta charset=UTF-8><meta content="text/html; charset=UTF-8"http-equiv=Content-Type><!--[if !mso]>--><meta content="IE=edge"http-equiv=X-UA-Compatible><!--<![endif]--><meta content=""name=x-apple-disable-message-reformatting><meta content="target-densitydpi=device-dpi"name=viewport><meta content=true name=HandheldFriendly><meta content="width=device-width"name=viewport><meta content="telephone=no, date=no, address=no, email=no, url=no"name=format-detection><style>table{border-collapse:separate;table-layout:fixed;mso-table-lspace:0;mso-table-rspace:0}table td{border-collapse:collapse}.ExternalClass{width:100%}.ExternalClass,.ExternalClass div,.ExternalClass font,.ExternalClass p,.ExternalClass span,.ExternalClass td{line-height:100%}a,body,h1,h2,h3,li,p{-ms-text-size-adjust:100%;-webkit-text-size-adjust:100%}html{-webkit-text-size-adjust:none!important}#innerTable,body{-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale}#innerTable img+div{display:none;display:none!important}img{Margin:0;padding:0;-ms-interpolation-mode:bicubic}a,h1,h2,h3,p{line-height:inherit;overflow-wrap:normal;white-space:normal;word-break:break-word}a{text-decoration:none}h1,h2,h3,p{min-width:100%!important;width:100%!important;max-width:100%!important;display:inline-block!important;border:0;padding:0;margin:0}a[x-apple-data-detectors]{color:inherit!important;text-decoration:none!important;font-size:inherit!important;font-family:inherit!important;font-weight:inherit!important;line-height:inherit!important}u+#body a{color:inherit;text-decoration:none;font-size:inherit;font-family:inherit;font-weight:inherit;line-height:inherit}a[href^=mailto],a[href^=sms],a[href^=tel]{color:inherit;text-decoration:none}</style><style>@media (min-width:481px){.hd{display:none!important}}</style><style>@media (max-width:480px){.hm{display:none!important}}</style><style>@media (max-width:480px){.t41,.t46{mso-line-height-alt:0!important;line-height:0!important;display:none!important}.t39,.t9{width:398px!important}.t32{text-align:left!important}.t25{display:revert!important}.t27,.t31{vertical-align:top!important;width:auto!important;max-width:100%!important}}</style><!--[if !mso]>--><link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@700&family=Sofia+Sans:wght@700&family=Open+Sans:wght@400;500;600&display=swap"rel=stylesheet><!--<![endif]--><!--[if mso]><xml><o:officedocumentsettings><o:allowpng><o:pixelsperinch>96</o:pixelsperinch></o:officedocumentsettings></xml><![endif]--><body class=t49 id=body style=min-width:100%;Margin:0;padding:0;background-color:#fff><div style=background-color:#fff class=t48><table cellpadding=0 cellspacing=0 role=presentation align=center border=0 width=100%><tr><td class=t47 style=font-size:0;line-height:0;mso-line-height-rule:exactly;background-color:#fff align=center valign=top><!--[if mso]><v:background xmlns:v=urn:schemas-microsoft-com:vml fill=true stroke=false><v:fill color=#FFFFFF></v:background><![endif]--><table cellpadding=0 cellspacing=0 role=presentation align=center border=0 width=100% id=innerTable><tr><td><div style=mso-line-height-rule:exactly;mso-line-height-alt:50px;line-height:50px;font-size:1px;display:block class=t41>  </div><tr><td align=center><table cellpadding=0 cellspacing=0 role=presentation class=t45 style=Margin-left:auto;Margin-right:auto><tr><!--[if mso]><td class=t44 style="background-color:#fff;border:1px solid #ebebeb;overflow:hidden;width:600px;border-radius:12px 12px 12px 12px"width=600><![endif]--><!--[if !mso]>--><td class=t44 style="background-color:#fff;border:1px solid #ebebeb;overflow:hidden;width:600px;border-radius:12px 12px 12px 12px"><!--<![endif]--><table cellpadding=0 cellspacing=0 role=presentation class=t43 style=width:100% width=100%><tr><td class=t42 style="padding:44px 42px 32px 42px"><table cellpadding=0 cellspacing=0 role=presentation style=width:100%!important width=100%><tr><td align=left><table cellpadding=0 cellspacing=0 role=presentation class=t4 style=Margin-right:auto><tr><!--[if mso]><td class=t3 style=width:42px width=42><![endif]--><!--[if !mso]>--><td class=t3 style=width:100px><!--<![endif]--><table cellpadding=0 cellspacing=0 role=presentation class=t2 style=width:100% width=100%><tr><td class=t1><div style=font-size:0><a href="{{ .CommonContext.SiteUrl }}"><img alt=""class=t0 height=100 src="{{ .CommonContext.Logo.Normal }}"style=display:block;border:0;height:auto;width:100%;Margin:0;max-width:100%></a></div></table></table><tr><td><div style=mso-line-height-rule:exactly;mso-line-height-alt:22px;line-height:22px;font-size:1px;display:block class=t5>  </div><tr><td align=center><table cellpadding=0 cellspacing=0 role=presentation class=t10 style=Margin-left:auto;Margin-right:auto><tr><!--[if mso]><td class=t9 style="border-bottom:1px solid #eff1f4;width:514px"width=514><![endif]--><!--[if !mso]>--><td class=t9 style="border-bottom:1px solid #eff1f4;width:514px"><!--<![endif]--><table cellpadding=0 cellspacing=0 role=presentation class=t8 style=width:100% width=100%><tr><td class=t7 style="padding:0 0 18px 0"><h1 class=t6 style="margin:0;Margin:0;font-family:Montserrat,BlinkMacSystemFont,Segoe UI,Helvetica Neue,Arial,sans-serif;line-height:28px;font-weight:700;font-style:normal;font-size:24px;text-decoration:none;text-transform:none;letter-spacing:-1px;direction:ltr;color:#141414;text-align:left;mso-line-height-rule:exactly;mso-text-raise:1px">[[ .Title ]]</h1></table></table><tr><td align=center><table cellpadding=0 cellspacing=0 role=presentation class=t86 style=Margin-left:auto;Margin-right:auto><tr><!--[if mso]><td class=t85 style=background-color:#fff;width:514px width=514><![endif]--><!--[if !mso]>--><td class=t85 style=background-color:#fff;width:514px><!--<![endif]--><table cellpadding=0 cellspacing=0 role=presentation class=t84 style=width:100% width=100%><tr><td class=t83><table cellpadding=0 cellspacing=0 role=presentation style=width:100%!important width=100%><tr><td align=center><table cellpadding=0 cellspacing=0 role=presentation class=t29 style=Margin-left:auto;Margin-right:auto><tr><!--[if mso]><td class=t28 style="border-top:1px solid #ccc;width:514px"width=514><![endif]--><!--[if !mso]>--><td class=t28 style=width:514px><!--<![endif]--><table cellpadding=0 cellspacing=0 role=presentation class=t27 style=width:100% width=100%><tr><td class=t26 style="padding:20px 0 20px 0"><div style=width:100%;text-align:left class=t25><div style=display:inline-block class=t24><table cellpadding=0 cellspacing=0 role=presentation class=t23 align=left valign=top><tr class=t22><td><td class=t17 valign=top width=257><table cellpadding=0 cellspacing=0 role=presentation class=t16 style=width:100% width=100%><tr><td class=t15><p class=t14 style="margin:0;Margin:0;font-family:Inter Tight,BlinkMacSystemFont,Segoe UI,Helvetica Neue,Arial,sans-serif;line-height:24px;font-weight:700;font-style:normal;font-size:16px;text-decoration:none;text-transform:none;direction:ltr;color:#777;text-align:left;mso-line-height-rule:exactly;mso-text-raise:2px">{{ .Payment.Name }}</table><td class=t21 valign=top width=257><table cellpadding=0 cellspacing=0 role=presentation class=t20 style=width:100% width=100%><tr><td class=t19><p class=t18 style="margin:0;Margin:0;font-family:Inter Tight,BlinkMacSystemFont,Segoe UI,Helvetica Neue,Arial,sans-serif;line-height:24px;font-weight:700;font-style:normal;font-size:16px;text-decoration:none;text-transform:none;direction:ltr;color:#777;text-align:right;mso-line-height-rule:exactly;mso-text-raise:2px">[[ .ItemRight ]]</table><td></table></div></div></table></table><tr><td align=center><table cellpadding=0 cellspacing=0 role=presentation class=t45 style=Margin-left:auto;Margin-right:auto><tr><!--[if mso]><td class=t44 style="border-top:1px solid #ccc;width:514px"width=514><![endif]--><!--[if !mso]>--><td class=t44 style="border-top:1px solid #eff1f4;width:514px"><!--<![endif]--><table cellpadding=0 cellspacing=0 role=presentation class=t43 style=width:100% width=100%><tr><td class=t42 style="padding:20px 0 20px 0"><div style=width:100%;text-align:left class=t41-2><div style=display:inline-block class=t40><table cellpadding=0 cellspacing=0 role=presentation class=t39-2 align=left valign=top><tr class=t38><td><td class=t33 valign=top width=257><table cellpadding=0 cellspacing=0 role=presentation class=t32 style=width:100% width=100%><tr><td class=t31><p class=t30 style="margin:0;Margin:0;font-family:Inter Tight,BlinkMacSystemFont,Segoe UI,Helvetica Neue,Arial,sans-serif;line-height:44px;font-weight:800;font-style:normal;font-size:34px;text-decoration:none;text-transform:none;direction:ltr;color:#222;text-align:left;mso-line-height-rule:exactly;mso-text-raise:3px">[[ .TotalLeft ]]</table><td class=t37 valign=top width=257><table cellpadding=0 cellspacing=0 role=presentation class=t36 style=width:100% width=100%><tr><td class=t35><p class=t34 style="margin:0;Margin:0;font-family:Inter Tight,BlinkMacSystemFont,Segoe UI,Helvetica Neue,Arial,sans-serif;line-height:44px;font-weight:800;font-style:normal;font-size:34px;text-decoration:none;text-transform:none;direction:ltr;color:#222;text-align:right;mso-line-height-rule:exactly;mso-text-raise:3px">[[ .TotalRight ]]</table><td></table></div></div></table></table><tr><td align=center><table cellpadding=0 cellspacing=0 role=presentation class=t77 style=Margin-left:auto;Margin-right:auto><tr><!--[if mso]><td class=t76 style=width:514px width=514><![endif]--><!--[if !mso]>--><td class=t76 style=width:514px><!--<![endif]--><table cellpadding=0 cellspacing=0 role=presentation class=t75 style=width:100% width=100%><tr><td class=t74><div style=width:100%;text-align:left class=t73><div style=display:inline-block class=t72><table cellpadding=0 cellspacing=0 role=presentation class=t71 align=left valign=top><tr class=t70><td><td class=t65 valign=top width=257><table cellpadding=0 cellspacing=0 role=presentation class=t64 style=width:100% width=100%><tr><td class=t63><p class=t62 style="margin:0;Margin:0;font-family:Inter Tight,BlinkMacSystemFont,Segoe UI,Helvetica Neue,Arial,sans-serif;line-height:24px;font-weight:500;font-style:normal;font-size:16px;text-decoration:none;text-transform:none;direction:ltr;color:#777;text-align:left;mso-line-height-rule:exactly;mso-text-raise:2px">[[ .TradeNoLabel ]]</table><td class=t69 valign=top width=257><table cellpadding=0 cellspacing=0 role=presentation class=t68 style=width:100% width=100%><tr><td class=t67><p class=t66 style="margin:0;Margin:0;font-family:Inter Tight,BlinkMacSystemFont,Segoe UI,Helvetica Neue,Arial,sans-serif;line-height:24px;font-weight:700;font-style:normal;font-size:16px;text-decoration:none;text-transform:none;direction:ltr;color:#777;text-align:right;mso-line-height-rule:exactly;mso-text-raise:2px">{{ .Payment.TradeNo }}</table><td></table></div></div></table></table><tr><td align=center><table cellpadding=0 cellspacing=0 role=presentation class=t77 style=Margin-left:auto;Margin-right:auto><tr><!--[if mso]><td class=t76 style=width:514px width=514><![endif]--><!--[if !mso]>--><td class=t76 style=width:514px><!--<![endif]--><table cellpadding=0 cellspacing=0 role=presentation class=t75 style=width:100% width=100%><tr><td class=t74><div style=width:100%;text-align:left class=t73><div style=display:inline-block class=t72><table cellpadding=0 cellspacing=0 role=presentation class=t71 align=left valign=top><tr class=t70><td><td class=t65 valign=top width=257><table cellpadding=0 cellspacing=0 role=presentation class=t64 style=width:100% width=100%><tr><td class=t63><p class=t62 style="margin:0;Margin:0;font-family:Inter Tight,BlinkMacSystemFont,Segoe UI,Helvetica Neue,Arial,sans-serif;line-height:24px;font-weight:500;font-style:normal;font-size:16px;text-decoration:none;text-transform:none;direction:ltr;color:#777;text-align:left;mso-line-height-rule:exactly;mso-text-raise:2px">[[ .NoteLabel ]]</table><td class=t69 valign=top width=257><table cellpadding=0 cellspacing=0 role=presentation class=t68 style=width:100% width=100%><tr><td class=t67><p class=t66 style="margin:0;Margin:0;font-family:Inter Tight,BlinkMacSystemFont,Segoe UI,Helvetica Neue,Arial,sans-serif;line-height:24px;font-weight:700;font-style:normal;font-size:16px;text-decoration:none;text-transform:none;direction:ltr;color:#777;text-align:right;mso-line-height-rule:exactly;mso-text-raise:2px">[[ .NoteValue ]]</table><td></table></div></div></table></table><tr><td align=center><table cellpadding=0 cellspacing=0 role=presentation class=t82 style=Margin-left:auto;Margin-right:auto><tr><!--[if mso]><td class=t81 style=width:514px width=514><![endif]--><!--[if !mso]>--><td class=t81 style=width:514px><!--<![endif]--><table cellpadding=0 cellspacing=0 role=presentation class=t80 style=width:100% width=100%><tr><td class=t79><p class=t78 style="margin:0;Margin:0;font-family:Inter Tight,BlinkMacSystemFont,Segoe UI,Helvetica Neue,Arial,sans-serif;line-height:24px;font-weight:500;font-style:normal;font-size:14px;text-decoration:none;text-transform:none;direction:ltr;color:#b4becc;text-align:left;mso-line-height-rule:exactly;mso-text-raise:3px;margin-top:16px">[[ .Tail ]]</table></table></table></table></table><tr><td><div style=mso-line-height-rule:exactly;mso-line-height-alt:40px;line-height:40px;font-size:1px;display:block class=t36>  </div><tr><td align=center><table cellpadding=0 cellspacing=0 role=presentation class=t40 style=Margin-left:auto;Margin-right:auto><tr><!--[if mso]><td class=t39 style="border-top:1px solid #dfe1e4;width:514px"width=514><![endif]--><!--[if !mso]>--><td class=t39 style="border-top:1px solid #dfe1e4;width:514px"><!--<![endif]--><table cellpadding=0 cellspacing=0 role=presentation class=t38 style=width:100% width=100%><tr><td class=t37 style="padding:24px 0 0 0"><div style=width:100%;text-align:left class=t35><div style=display:inline-block class=t34><table cellpadding=0 cellspacing=0 role=presentation class=t33 align=left valign=top><tr class=t32><td><td class=t27 valign=top><table cellpadding=0 cellspacing=0 role=presentation class=t26 style=width:auto width=100%><tr><td class=t24 style=background-color:#fff;line-height:20px;mso-line-height-rule:exactly;mso-text-raise:2px><span style="margin:0;Margin:0;font-family:Open Sans,BlinkMacSystemFont,Segoe UI,Helvetica Neue,Arial,sans-serif;line-height:20px;font-weight:600;font-style:normal;font-size:14px;text-decoration:none;direction:ltr;color:#222;mso-line-height-rule:exactly;mso-text-raise:2px"class=t23>{{ .CommonContext.SiteBasic.Name }}</span> <span style="margin:0;Margin:0;font-family:Open Sans,BlinkMacSystemFont,Segoe UI,Helvetica Neue,Arial,sans-serif;line-height:20px;font-weight:500;font-style:normal;font-size:14px;text-decoration:none;direction:ltr;color:#b4becc;mso-line-height-rule:exactly;mso-text-raise:2px;margin-left:8px"class=t28>[[ .Sig ]]</span><td class=t25 style=width:20px width=20></table><td></table></div></div></table></table></table></table></table><tr><td><div style=mso-line-height-rule:exactly;mso-line-height-alt:50px;line-height:50px;font-size:1px;display:block class=t46>  </div></table></table></div><div style="display:none;white-space:nowrap;font:15px courier;line-height:0"class=gmail-fix>                                                          </div>
+`
+
 type MailTemplateContent struct {
 	Language        string
 	EmailIsAutoSend string // Translation of `此邮件由系统自动发送。`
@@ -390,10 +396,15 @@ type MailTemplateContent struct {
 	// mail shell). Go-template variables ({{ .Refund.* }}, {{ .Payment.* }} …)
 	// are kept intact for runtime rendering.
 	RefundApprovedTitle  string
-	RefundApprovedDes    string
 	RefundRejectedTitle  string
-	RefundRejectedDes    string
 	RefundRejectedButton string
+	RefundItemRight      string // 退款申请 / Refund request
+	RefundTotalLeft      string // 退款金额 / Refund amount
+	RefundTradeNoLabel   string // 订单号 / Order No.
+	RefundNoteApproved   string // 审核备注 / Admin note
+	RefundNoteRejected   string // 未通过原因 / Reason
+	RefundTailApproved   string
+	RefundTailRejected   string
 }
 
 var mailTemplateContents = []MailTemplateContent{
@@ -407,10 +418,15 @@ var mailTemplateContents = []MailTemplateContent{
 		ResetDes:        "Please click the button below to reset your password. This link is valid for 1 hour.",
 		ResetButton:     "Reset",
 		RefundApprovedTitle:  "Refund approved",
-		RefundApprovedDes:    "Dear {{ .User.Nick }}, your refund request for the order \u201c{{ .Payment.Name }}\u201d has been approved.<br><br>Order No.: {{ .Payment.TradeNo }}<br>Refund amount: <b>{{ .Refund.AmountFormatted }}</b><br>Admin note: {{ .Refund.Reason }}<br><br>The refund will be issued via the payout method you provided. Contact the site administrator if you have any questions.",
 		RefundRejectedTitle:  "Refund rejected",
-		RefundRejectedDes:    "Dear {{ .User.Nick }}, unfortunately your refund request for the order \u201c{{ .Payment.Name }}\u201d was not approved.<br><br>Order No.: {{ .Payment.TradeNo }}<br>Reason: {{ .Refund.Reason }}<br><br>If you believe this was a mistake, please contact the site administrator.",
 		RefundRejectedButton: "Refund rejected",
+		RefundItemRight:  "Refund request",
+		RefundTotalLeft:  "Refund amount",
+		RefundTradeNoLabel:  "Order No.",
+		RefundNoteApproved:  "Admin note",
+		RefundNoteRejected:  "Reason",
+		RefundTailApproved:  "The refund will be issued via the payout method you provided. Contact the site administrator if you have any questions.",
+		RefundTailRejected:  "Unfortunately your refund request was not approved. Contact the site administrator if you have any questions.",
 	},
 	{
 		Language:        "zh-CN",
@@ -422,10 +438,15 @@ var mailTemplateContents = []MailTemplateContent{
 		ResetDes:        "请点击下方按钮重设你的密码，此链接有效期为 1 小时。",
 		ResetButton:     "重设密码",
 		RefundApprovedTitle:  "退款已通过",
-		RefundApprovedDes:    "尊敬的 {{ .User.Nick }}，您对订单「{{ .Payment.Name }}」的退款申请已审核通过。<br><br>订单编号：{{ .Payment.TradeNo }}<br>退款金额：<b>{{ .Refund.AmountFormatted }}</b><br>审核备注：{{ .Refund.Reason }}<br><br>款项将按您提供的收款方式完成打款，如有疑问请联系站点管理员。",
 		RefundRejectedTitle:  "退款未通过",
-		RefundRejectedDes:    "尊敬的 {{ .User.Nick }}，很抱歉，您对订单「{{ .Payment.Name }}」的退款申请未能通过审核。<br><br>订单编号：{{ .Payment.TradeNo }}<br>未通过原因：{{ .Refund.Reason }}<br><br>如对此结果有疑问，请联系站点管理员。",
 		RefundRejectedButton: "退款未通过",
+		RefundItemRight:  "退款申请",
+		RefundTotalLeft:  "退款金额",
+		RefundTradeNoLabel:  "订单号",
+		RefundNoteApproved:  "审核备注",
+		RefundNoteRejected:  "未通过原因",
+		RefundTailApproved:  "退款金额将按您提供的收款方式完成打款，如果对此退款有疑问，请联系站点管理人员。",
+		RefundTailRejected:  "很抱歉您的退款申请未能通过审核，如对此结果有疑问，请联系站点管理人员。",
 	},
 	{
 		Language:        "zh-TW",
@@ -437,10 +458,15 @@ var mailTemplateContents = []MailTemplateContent{
 		ResetDes:        "請點擊下方按鈕重設你的密碼，此連結有效期為 1 小時。",
 		ResetButton:     "重設密碼",
 		RefundApprovedTitle:  "退款已通過",
-		RefundApprovedDes:    "尊敬的 {{ .User.Nick }}，您對訂單「{{ .Payment.Name }}」的退款申請已審核通過。<br><br>訂單編號：{{ .Payment.TradeNo }}<br>退款金額：<b>{{ .Refund.AmountFormatted }}</b><br>審核備註：{{ .Refund.Reason }}<br><br>款項將按您提供的收款方式完成打款，如有疑問請聯繫站點管理員。",
 		RefundRejectedTitle:  "退款未通過",
-		RefundRejectedDes:    "尊敬的 {{ .User.Nick }}，很抱歉，您對訂單「{{ .Payment.Name }}」的退款申請未能通過審核。<br><br>訂單編號：{{ .Payment.TradeNo }}<br>未通過原因：{{ .Refund.Reason }}<br><br>如對此結果有疑問，請聯繫站點管理員。",
 		RefundRejectedButton: "退款未通過",
+		RefundItemRight:  "退款申請",
+		RefundTotalLeft:  "退款金額",
+		RefundTradeNoLabel:  "訂單編號",
+		RefundNoteApproved:  "審核備註",
+		RefundNoteRejected:  "未通過原因",
+		RefundTailApproved:  "退款金額將按您提供的收款方式完成打款，如果對此退款有疑問，請聯繫站點管理人員。",
+		RefundTailRejected:  "很抱歉您的退款申請未能通過審核，如對此結果有疑問，請聯繫站點管理人員。",
 	},
 	{
 		Language:        "de-DE",
@@ -901,13 +927,10 @@ func init() {
 	}
 	DefaultSettings["mail_reset_template"] = string(mailResetTemplates)
 
-	// Built-in refund notification templates reuse the shared mail shell
-	// (logo, title, body, signature) and fill the button capsule with the
-	// refund amount at runtime. Go-template variables stay intact for the
-	// email renderer.
+	// Built-in refund notification templates reuse the receipt-style mail
+	// shell; language entries without a translation fall back to English so
+	// no user ever receives an empty mail body.
 	buildRefundMails := func(approved bool) string {
-		// Languages without a dedicated translation fall back to English so
-		// no user ever receives an empty mail body.
 		var enFallback MailTemplateContent
 		for _, lc := range mailTemplateContents {
 			if lc.Language == "en-US" {
@@ -917,44 +940,83 @@ func init() {
 		}
 		mails := []map[string]string{}
 		for _, langContents := range mailTemplateContents {
-			var title, des, button string
+			var title, itemRight, totalLeft, tradeNoLabel, noteLabel, noteValue, tail, button string
 			if approved {
 				title = langContents.RefundApprovedTitle
-				des = langContents.RefundApprovedDes
-				// The capsule shows the formatted refund amount at runtime.
-				button = `{{ .Refund.AmountFormatted }}`
+				itemRight = langContents.RefundItemRight
+				totalLeft = langContents.RefundTotalLeft
+				tradeNoLabel = langContents.RefundTradeNoLabel
+				noteLabel = langContents.RefundNoteApproved
+				tail = langContents.RefundTailApproved
+				// The big total shows the formatted refund amount at runtime.
+				noteValue = `{{ .Refund.Reason }}`
 				if title == "" {
 					title = enFallback.RefundApprovedTitle
 				}
-				if des == "" {
-					des = enFallback.RefundApprovedDes
+				if itemRight == "" {
+					itemRight = enFallback.RefundItemRight
+				}
+				if totalLeft == "" {
+					totalLeft = enFallback.RefundTotalLeft
+				}
+				if tradeNoLabel == "" {
+					tradeNoLabel = enFallback.RefundTradeNoLabel
+				}
+				if noteLabel == "" {
+					noteLabel = enFallback.RefundNoteApproved
+				}
+				if tail == "" {
+					tail = enFallback.RefundTailApproved
 				}
 			} else {
 				title = langContents.RefundRejectedTitle
-				des = langContents.RefundRejectedDes
+				itemRight = langContents.RefundItemRight
+				tradeNoLabel = langContents.RefundTradeNoLabel
+				noteLabel = langContents.RefundNoteRejected
+				noteValue = `{{ .Refund.Reason }}`
+				tail = langContents.RefundTailRejected
 				button = langContents.RefundRejectedButton
 				if title == "" {
 					title = enFallback.RefundRejectedTitle
 				}
-				if des == "" {
-					des = enFallback.RefundRejectedDes
+				if itemRight == "" {
+					itemRight = enFallback.RefundItemRight
+				}
+				if tradeNoLabel == "" {
+					tradeNoLabel = enFallback.RefundTradeNoLabel
+				}
+				if noteLabel == "" {
+					noteLabel = enFallback.RefundNoteRejected
+				}
+				if tail == "" {
+					tail = enFallback.RefundTailRejected
 				}
 				if button == "" {
 					button = enFallback.RefundRejectedButton
 				}
 			}
-			autoSend := langContents.EmailIsAutoSend
-			if autoSend == "" {
-				autoSend = enFallback.EmailIsAutoSend
+			totalRight := button
+			if approved {
+				// The big total shows the formatted refund amount at runtime.
+				totalRight = `{{ .Refund.AmountFormatted }}`
+				button = `{{ .CommonContext.SiteUrl }}`
+			}
+			sig := langContents.EmailIsAutoSend
+			if sig == "" {
+				sig = enFallback.EmailIsAutoSend
 			}
 			body := util.Replace(map[string]string{
-				"[[ .Language ]]":        langContents.Language,
-				"[[ .ResetTitle ]]":      title,
-				"[[ .ResetDes ]]":        des,
-				"[[ .ResetButton ]]":     button,
-				"[[ .EmailIsAutoSend ]]": autoSend,
-				`href="{{ .Url }}"`:      `href="{{ .CommonContext.SiteUrl }}"`,
-			}, defaultResetMailBody)
+				"[[ .Lang ]]":         langContents.Language,
+				"[[ .Title ]]":        title,
+				"[[ .ItemRight ]]":    itemRight,
+				"[[ .TotalLeft ]]":    totalLeft,
+				"[[ .TotalRight ]]":   totalRight,
+				"[[ .TradeNoLabel ]]": tradeNoLabel,
+				"[[ .NoteLabel ]]":    noteLabel,
+				"[[ .NoteValue ]]":    noteValue,
+				"[[ .Tail ]]":         tail,
+				"[[ .Sig ]]":          sig,
+			}, defaultRefundMailShell)
 			mails = append(mails, map[string]string{
 				"language": langContents.Language,
 				"title":    "[{{ .CommonContext.SiteBasic.Name }}] " + title,

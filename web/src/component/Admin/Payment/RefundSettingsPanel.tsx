@@ -1,4 +1,4 @@
-import { Box, Button, Stack, Typography } from "@mui/material";
+import { Button, Stack, Typography } from "@mui/material";
 import { LoadingButton } from "@mui/lab";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -6,8 +6,7 @@ import { useSnackbar } from "notistack";
 import { useAppDispatch, useAppSelector } from "../../../redux/hooks.ts";
 import { getSettings, sendSetSetting } from "../../../api/api.ts";
 import { DefaultCloseAction } from "../../Common/Snackbar/snackbar.tsx";
-import PageContainer from "../../Pages/PageContainer";
-import PageHeader from "../../Pages/PageHeader";
+import { SettingSection, SettingSectionContent } from "../Settings/Settings";
 import { loadSiteConfig } from "../../../redux/thunks/site.ts";
 import RefundSettings from "../Settings/VAS/RefundSettings";
 
@@ -59,9 +58,10 @@ const RefundSettingsPanel = () => {
   }, []);
 
   const paymentProviders = useMemo(() => payment?.providers ?? [], [payment]);
+  const hasDirty = Object.keys(dirty).length > 0;
 
   const save = useCallback(() => {
-    if (Object.keys(dirty).length === 0) return;
+    if (!hasDirty) return;
     setSaving(true);
     dispatch(sendSetSetting({ settings: dirty }))
       .then(() => {
@@ -69,7 +69,7 @@ const RefundSettingsPanel = () => {
         enqueueSnackbar({ variant: "success", message: t("settings.saved"), action: DefaultCloseAction });
       })
       .finally(() => setSaving(false));
-  }, [dispatch, dirty, enqueueSnackbar, t]);
+  }, [dispatch, dirty, enqueueSnackbar, hasDirty, t]);
 
   const revert = useCallback(() => {
     setLoading(true);
@@ -81,37 +81,42 @@ const RefundSettingsPanel = () => {
       .finally(() => setLoading(false));
   }, [dispatch]);
 
+  if (loading) {
+    return (
+      <Typography variant="body2" color="text.secondary" sx={{ py: 6, textAlign: "center" }}>
+        {t("application:setting.loading")}
+      </Typography>
+    );
+  }
+
   return (
-    <PageContainer>
-      <PageHeader title={t("settings.refundSectionTitle")} />
-      {loading ? (
-        <Typography variant="body2" color="text.secondary" sx={{ py: 4, textAlign: "center" }}>
-          {t("application:setting.listEmpty")}
+    <>
+      <SettingSection>
+        <Typography variant="h6" gutterBottom>
+          {t("settings.refundSectionTitle")}
         </Typography>
-      ) : (
-        <RefundSettings settings={values} onChange={onChange} paymentProviders={paymentProviders} />
-      )}
-      <Stack direction="row" spacing={1} sx={{ mt: 2, mb: 4 }}>
-        <LoadingButton
-          variant="contained"
-          loading={saving}
-          disabled={Object.keys(dirty).length === 0}
-          onClick={save}
-        >
-          {t("settings.save")}
-        </LoadingButton>
-        <Button variant="text" disabled={Object.keys(dirty).length === 0} onClick={revert}>
-          {t("settings.revert")}
-        </Button>
-        {Object.keys(dirty).length > 0 && (
-          <Box sx={{ alignSelf: "center" }}>
-            <Typography variant="caption" color="warning.main">
-              {t("settings.unsavedChanges")}
-            </Typography>
-          </Box>
-        )}
-      </Stack>
-    </PageContainer>
+        <SettingSectionContent>
+          <RefundSettings settings={values} onChange={onChange} paymentProviders={paymentProviders} />
+        </SettingSectionContent>
+      </SettingSection>
+      <SettingSection>
+        <SettingSectionContent>
+          <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
+            <LoadingButton variant="contained" loading={saving} disabled={!hasDirty} onClick={save}>
+              {t("settings.save")}
+            </LoadingButton>
+            <Button variant="text" disabled={!hasDirty} onClick={revert}>
+              {t("settings.revert")}
+            </Button>
+            {hasDirty && (
+              <Typography variant="caption" color="warning.main">
+                {t("settings.unsavedChanges")}
+              </Typography>
+            )}
+          </Stack>
+        </SettingSectionContent>
+      </SettingSection>
+    </>
   );
 };
 

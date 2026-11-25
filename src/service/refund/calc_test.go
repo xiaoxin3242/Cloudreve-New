@@ -1,4 +1,4 @@
-﻿package refund
+package refund
 
 import (
 	"testing"
@@ -85,13 +85,13 @@ func TestFeeForChannel(t *testing.T) {
 		},
 	}
 	if p, f := FeeForChannel(cfg, "wxpay"); p != 5 || f != 100 {
-		t.Fatalf("wxpay fee mismatch: %d/%d", p, f)
+		t.Fatalf("wxpay fee mismatch: %v/%d", p, f)
 	}
 	if p, f := FeeForChannel(cfg, "alipay"); p != 2 || f != 0 {
-		t.Fatalf("wildcard fee mismatch: %d/%d", p, f)
+		t.Fatalf("wildcard fee mismatch: %v/%d", p, f)
 	}
 	if p, f := FeeForChannel(&setting.RefundSetting{}, "any"); p != 0 || f != 0 {
-		t.Fatalf("empty config must yield zero fee: %d/%d", p, f)
+		t.Fatalf("empty config must yield zero fee: %v/%d", p, f)
 	}
 }
 

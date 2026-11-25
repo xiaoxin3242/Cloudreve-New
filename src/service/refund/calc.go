@@ -1,4 +1,4 @@
-﻿package refund
+package refund
 
 import (
 	"encoding/json"
@@ -47,7 +47,7 @@ type RefundCalculation struct {
 //	feePercent/feeFixed - per-channel refund fee
 //	minAmount           - refunds computing to less than this are rejected
 func Calculate(mode string, paid int64, totalDays int, expireAt *time.Time,
-	feePercent int, feeFixed int64, minAmount int64, now time.Time) *RefundCalculation {
+	feePercent float64, feeFixed int64, minAmount int64, now time.Time) *RefundCalculation {
 	calc := &RefundCalculation{
 		Paid:       paid,
 		Mode:       mode,
@@ -86,10 +86,11 @@ func Calculate(mode string, paid int64, totalDays int, expireAt *time.Time,
 
 	fee := int64(0)
 	if feePercent > 0 && feePercent < 100 && calc.BaseAmount > 0 {
-		if calc.BaseAmount > math.MaxInt64/int64(feePercent) {
+		raw := float64(calc.BaseAmount) * feePercent / 100
+		if raw >= float64(calc.BaseAmount) {
 			fee = calc.BaseAmount
 		} else {
-			fee = calc.BaseAmount * int64(feePercent) / 100
+			fee = int64(math.Round(raw))
 		}
 	}
 	if feeFixed > fee {
@@ -119,7 +120,7 @@ func ProviderID(payment *inventory.Payment) string {
 
 // FeeForChannel picks the configured fee for the order's payment channel;
 // channels without a dedicated entry fall back to the "*" wildcard, then zero.
-func FeeForChannel(cfg *setting.RefundSetting, providerID string) (int, int64) {
+func FeeForChannel(cfg *setting.RefundSetting, providerID string) (float64, int64) {
 	for _, fee := range cfg.Fees {
 		if fee.ProviderID == providerID {
 			return fee.FeePercent, fee.FeeFixed

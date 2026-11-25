@@ -134,6 +134,7 @@ const EmailTemplates: React.FC = () => {
         ...userMagicVars,
         { value: "settings.paymentName", name: "{{ .Payment.Name }}", example: "Membership Plan" },
         { value: "settings.paymentTradeNo", name: "{{ .Payment.TradeNo }}", example: "p_20260101_abc" },
+        { value: "settings.refundAmountFormatted", name: "{{ .Refund.AmountFormatted }}", example: "￥28.50" },
         { value: "settings.refundAmount", name: "{{ .Refund.Amount }}", example: "1275" },
         { value: "settings.refundReason", name: "{{ .Refund.Reason }}", example: "-" },
       ],

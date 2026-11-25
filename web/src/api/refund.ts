@@ -59,7 +59,7 @@ export interface RefundRequestRecord {
 
 export function refundListOrders(): ThunkResponse<RefundOrdersResponse> {
   return async (dispatch, _getState) => {
-    return await dispatch(send(`/vas/refund/orders`, { method: "GET" }, { ...defaultOpts }));
+    return await dispatch(send(`/refund/orders`, { method: "GET" }, { ...defaultOpts }));
   };
 }
 
@@ -72,14 +72,14 @@ export function refundCreateRequest(req: {
 }): ThunkResponse<RefundRequestRecord> {
   return async (dispatch, _getState) => {
     return await dispatch(
-      send(`/vas/refund/request`, { method: "POST", data: req }, { ...defaultOpts }),
+      send(`/refund/request`, { method: "POST", data: req }, { ...defaultOpts }),
     );
   };
 }
 
 export function refundCancelRequest(id: number): ThunkResponse<void> {
   return async (dispatch, _getState) => {
-    return await dispatch(send(`/vas/refund/cancel`, { method: "POST", data: { id } }, { ...defaultOpts }));
+    return await dispatch(send(`/refund/cancel`, { method: "POST", data: { id } }, { ...defaultOpts }));
   };
 }
 
@@ -89,14 +89,14 @@ export function refundListQRCodes(): ThunkResponse<{
   max_per_user: number;
 }> {
   return async (dispatch, _getState) => {
-    return await dispatch(send(`/vas/refund/qrcodes`, { method: "GET" }, { ...defaultOpts }));
+    return await dispatch(send(`/refund/qrcodes`, { method: "GET" }, { ...defaultOpts }));
   };
 }
 
 export function refundDeleteQRCode(id: number): ThunkResponse<void> {
   return async (dispatch, _getState) => {
     return await dispatch(
-      send(`/vas/refund/qrcodes/delete`, { method: "POST", data: { id } }, { ...defaultOpts }),
+      send(`/refund/qrcodes/delete`, { method: "POST", data: { id } }, { ...defaultOpts }),
     );
   };
 }
@@ -139,6 +139,6 @@ export function refundUploadQRCode(file: File): ThunkResponse<RefundQRCode> {
   const form = new FormData();
   form.append("file", file);
   return async (dispatch, _getState) => {
-    return await dispatch(send(`/vas/refund/qrcodes`, { method: "POST", data: form }, { ...defaultOpts }));
+    return await dispatch(send(`/refund/qrcodes`, { method: "POST", data: form }, { ...defaultOpts }));
   };
 }

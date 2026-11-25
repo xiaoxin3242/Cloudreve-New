@@ -105,7 +105,7 @@ const RefundSettings = ({ settings, onChange, paymentProviders }: RefundSettings
             </FormControl>
           </SettingForm>
 
-          <SettingForm title={t("settings.refundMinAmount")} lgWidth={12}>
+          <SettingForm title={t("settings.refundMinAmount", { mark: priceMark })} lgWidth={12}>
             <DenseFilledTextField
               value={settings["vas_refund_min_amount"] ?? "1"}
               type="number"
@@ -139,9 +139,11 @@ const RefundSettings = ({ settings, onChange, paymentProviders }: RefundSettings
                           <DenseFilledTextField
                             value={fee?.fee_percent ?? ""}
                             type="number"
-                            inputProps={{ min: 0, max: 99 }}
+                            inputProps={{ min: 0, max: 99.9, step: 0.1 }}
                             fullWidth
-                            onChange={(e) => updateFee(provider.id, { fee_percent: parseInt(e.target.value) || 0 })}
+                            onChange={(e) =>
+                              updateFee(provider.id, { fee_percent: parseFloat(e.target.value) || 0 })
+                            }
                           />
                         </TableCell>
                         <TableCell>

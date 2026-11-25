@@ -75,7 +75,7 @@ func TestRefundDefaultTemplatesRender(t *testing.T) {
 			if !strings.Contains(rendered, "innerTable") {
 				t.Errorf("%s/%s body lost the shared mail shell", key, tpl.Language)
 			}
-			if !strings.Contains(rendered, "tester") || !strings.Contains(rendered, "T123") {
+			if !strings.Contains(rendered, "T123") || !strings.Contains(rendered, "test reason") {
 				t.Errorf("%s/%s body missing sample data", key, tpl.Language)
 			}
 			if approved && !strings.Contains(rendered, "￥28.50") {

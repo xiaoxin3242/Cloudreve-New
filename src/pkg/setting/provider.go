@@ -1009,11 +1009,12 @@ type RefundChannel struct {
 }
 
 // RefundFee is the per-channel refund fee configuration; a "*" entry matches
-// every channel without a dedicated rule.
+// every channel without a dedicated rule. FeePercent supports one-decimal
+// rates (e.g. 0.6 for 0.6%).
 type RefundFee struct {
-	ProviderID string `json:"provider_id"`
-	FeePercent int    `json:"fee_percent"`
-	FeeFixed   int64  `json:"fee_fixed"`
+	ProviderID string  `json:"provider_id"`
+	FeePercent float64 `json:"fee_percent"`
+	FeeFixed   int64   `json:"fee_fixed"`
 }
 
 // RefundSetting aggregates every configurable knob of the refund feature.

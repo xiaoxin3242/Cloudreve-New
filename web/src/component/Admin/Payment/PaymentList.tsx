@@ -583,7 +583,15 @@ const PaymentList = () => {
     <PageContainer>
       <UserDialog open={userDialogOpen} onClose={() => setUserDialogOpen(false)} userID={userDialogID} />
       <Container maxWidth="xl">
-        <PageHeader title={t("dashboard:vas.orders")} />
+        <PageHeader
+          title={
+            tab === "refund_settings"
+              ? t("dashboard:settings.refundTabSettings")
+              : tab === "refund_requests"
+                ? t("dashboard:settings.refundTabRequests")
+                : t("dashboard:vas.orders")
+          }
+        />
         <Tabs
           value={tab}
           onChange={(_, v) => setTab(v)}

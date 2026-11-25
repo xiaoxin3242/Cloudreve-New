@@ -17,7 +17,7 @@ import { useTranslation } from "react-i18next";
 import { useAppDispatch, useAppSelector } from "../../../redux/hooks.ts";
 import { DenseFilledTextField, SecondaryButton, StyledTableContainerPaper } from "../../Common/StyledComponents";
 import DraggableDialog from "../../Dialogs/DraggableDialog";
-import PageHeader from "../../Pages/PageHeader";
+import TablePagination from "../Common/TablePagination";
 import { refundAdminList, refundAdminResolve } from "../../../api/refund";
 
 /** Ellipsis-clamped cell content that never stretches the row height. */
@@ -53,10 +53,10 @@ const RefundRequests = () => {
   const format = (min: number) => `${priceMark}${(min / currencyUnit).toFixed(2)}`;
 
   const [requests, setRequests] = useState<any[]>();
-  const [page, setPage] = useState(0);
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(false);
-  const pageSize = 20;
   const [statusFilter, setStatusFilter] = useState("");
   const [resolving, setResolving] = useState<any>();
   const [decision, setDecision] = useState<"approve" | "reject">("approve");
@@ -67,16 +67,16 @@ const RefundRequests = () => {
   const loadRequests = useCallback(() => {
     const seq = ++loadSeq.current;
     setLoading(true);
-    dispatch(refundAdminList(page + 1, pageSize, statusFilter || undefined))
+    dispatch(refundAdminList(page, pageSize, statusFilter || undefined))
       .then((res) => {
         if (seq !== loadSeq.current) return;
         setRequests(res?.requests ?? []);
-        setTotal(res?.pagination?.total_items ?? res?.requests?.length ?? 0);
+        setTotal(res?.pagination?.total_items ?? 0);
       })
       .finally(() => {
         if (seq === loadSeq.current) setLoading(false);
       });
-  }, [dispatch, page, statusFilter]);
+  }, [dispatch, page, pageSize, statusFilter]);
 
   useEffect(() => {
     loadRequests();
@@ -95,11 +95,8 @@ const RefundRequests = () => {
       .finally(() => setLoading(false));
   };
 
-  const pages = Math.max(1, Math.ceil(total / pageSize));
-
   return (
     <>
-      <PageHeader title={t("settings.refundAuditTitle")} />
       <Box sx={{ display: "flex", gap: 1, mb: 1.5, alignItems: "center", flexWrap: "wrap" }}>
         {["", "pending", "approved", "rejected"].map((st) => (
           <Chip
@@ -108,7 +105,7 @@ const RefundRequests = () => {
             color={statusFilter === st ? "primary" : "default"}
             onClick={() => {
               setStatusFilter(st);
-              setPage(0);
+              setPage(1);
             }}
             variant={statusFilter === st ? "filled" : "outlined"}
           />
@@ -117,50 +114,45 @@ const RefundRequests = () => {
           {t("application:refund.refresh")}
         </SecondaryButton>
       </Box>
-      <TableContainer component={StyledTableContainerPaper} sx={{ overflowX: "auto" }}>
-        <Table size="small" sx={{ minWidth: 760, tableLayout: "fixed" }}>
+      <TableContainer component={StyledTableContainerPaper}>
+        <Table size="small" stickyHeader sx={{ width: "100%", tableLayout: "fixed" }}>
           <TableHead>
             <TableRow>
               <TableCell sx={{ width: "24%" }}>{t("settings.refundAuditPayment")}</TableCell>
-              <TableCell sx={{ width: "18%" }}>{t("application:login.email")}</TableCell>
+              <TableCell sx={{ width: "17%" }}>{t("application:login.email")}</TableCell>
               <TableCell sx={{ width: "10%" }}>{t("settings.refundAuditAmount")}</TableCell>
               <TableCell sx={{ width: "11%" }}>{t("settings.refundAuditStatus")}</TableCell>
-              <TableCell sx={{ width: "15%" }}>{t("settings.refundAuditChannel")}</TableCell>
-              <TableCell sx={{ width: "14%" }}>{t("settings.refundAuditAccount")}</TableCell>
-              <TableCell sx={{ width: "8%" }}>{t("settings.actions")}</TableCell>
+              <TableCell sx={{ width: "13%" }}>{t("settings.refundAuditChannel")}</TableCell>
+              <TableCell sx={{ width: "13%" }}>{t("settings.refundAuditAccount")}</TableCell>
+              <TableCell sx={{ width: "12%" }}>{t("settings.actions")}</TableCell>
             </TableRow>
           </TableHead>
           <TableBody>
             {(requests ?? []).map((r) => (
               <TableRow key={r.id} hover>
                 <TableCell>
-                  <ClampedText text={r.payment?.name ?? `#${r.payment_id}`} maxWidth={170} />
+                  <ClampedText text={r.payment?.name ?? `#${r.payment_id}`} maxWidth={200} />
                   <Typography
                     noWrap
                     variant="caption"
                     color="text.secondary"
-                    sx={{ display: "block", maxWidth: 170 }}
-                    title={r.payment?.trade_no}
+                    sx={{ display: "block", maxWidth: 200 }}
                   >
                     {r.payment?.trade_no}
                   </Typography>
                 </TableCell>
                 <TableCell>
-                  <ClampedText text={r.email} maxWidth={130} />
+                  <ClampedText text={r.email} maxWidth={160} />
                 </TableCell>
                 <TableCell>{format(r.amount)}</TableCell>
                 <TableCell>
-                  <Chip
-                    size="small"
-                    label={t("application:refund.status." + r.status)}
-                    color={statusColor(r.status)}
-                  />
+                  <Chip size="small" label={t("application:refund.status." + r.status)} color={statusColor(r.status)} />
                 </TableCell>
                 <TableCell>
-                  <ClampedText text={r.channel_name} maxWidth={110} />
+                  <ClampedText text={r.channel_name} maxWidth={120} />
                 </TableCell>
                 <TableCell>
-                  <ClampedText text={r.account_info} maxWidth={100} />
+                  <ClampedText text={r.account_info} maxWidth={120} />
                 </TableCell>
                 <TableCell>
                   {r.status === "pending" ? (
@@ -191,26 +183,21 @@ const RefundRequests = () => {
           </TableBody>
         </Table>
       </TableContainer>
-      <Box sx={{ display: "flex", alignItems: "center", justifyContent: "flex-end", gap: 1, mt: 1 }}>
-        <Typography variant="caption" color="text.secondary">
-          {t("settings.refundAuditTotal", {
-            count: total,
-            page: page + 1,
-            pages,
-          })}
-        </Typography>
-        <SecondaryButton size="small" variant="text" disabled={page === 0} onClick={() => setPage((p) => Math.max(0, p - 1))}>
-          {"<"}
-        </SecondaryButton>
-        <SecondaryButton
-          size="small"
-          variant="text"
-          disabled={(page + 1) * pageSize >= total}
-          onClick={() => setPage((p) => p + 1)}
-        >
-          {">"}
-        </SecondaryButton>
-      </Box>
+      {total > 0 && (
+        <Box sx={{ mt: 1 }}>
+          <TablePagination
+            page={page}
+            totalItems={total}
+            rowsPerPage={pageSize}
+            rowsPerPageOptions={[10, 25, 50, 100]}
+            onRowsPerPageChange={(size) => {
+              setPageSize(size);
+              setPage(1);
+            }}
+            onChange={(_e, value) => setPage(value)}
+          />
+        </Box>
+      )}
 
       <DraggableDialog
         title={t("settings.refundAuditReview")}

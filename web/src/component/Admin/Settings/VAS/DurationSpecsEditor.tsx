@@ -104,17 +104,17 @@ const DurationSpecsEditor = ({
               {t("settings.discountDefaultHelp")}
             </Typography>
           </FormControl>
-          <TableContainer component={StyledTableContainerPaper} sx={{ overflowX: "auto" }}>
-            <Table size="small" sx={{ minWidth: 620, tableLayout: "fixed" }}>
+          <TableContainer component={StyledTableContainerPaper}>
+            <Table size="small" sx={{ width: "100%", tableLayout: "fixed" }}>
               <TableHead>
                 <TableRow>
-                  <TableCell sx={{ width: 90 }}>{t("settings.specDays")}</TableCell>
-                  <TableCell>{t("settings.specLabel")}</TableCell>
-                  <TableCell sx={{ width: 110 }}>{t("settings.specListPrice")}</TableCell>
-                  <TableCell sx={{ width: 96 }}>{t("settings.specDiscount")}</TableCell>
-                  <TableCell sx={{ width: 96 }}>{t("settings.specFinalPrice")}</TableCell>
-                  <TableCell sx={{ width: 130 }}>{t("settings.specPointsPrice")}</TableCell>
-                  <TableCell sx={{ width: 48 }} />
+                  <TableCell sx={{ width: "11%", px: 1 }}>{t("settings.specDays")}</TableCell>
+                  <TableCell sx={{ px: 1 }}>{t("settings.specLabel")}</TableCell>
+                  <TableCell sx={{ width: "14%", px: 1 }}>{t("settings.specListPrice")}</TableCell>
+                  <TableCell sx={{ width: "12%", px: 1 }}>{t("settings.specDiscount")}</TableCell>
+                  <TableCell sx={{ width: "13%", px: 1 }}>{t("settings.specFinalPrice")}</TableCell>
+                  <TableCell sx={{ width: "14%", px: 1 }}>{t("settings.specPointsPrice")}</TableCell>
+                  <TableCell sx={{ width: "44px", px: 0.5 }} />
                 </TableRow>
               </TableHead>
               <TableBody>
@@ -185,13 +185,13 @@ const DurationSpecsEditor = ({
                               noWrap
                               variant="caption"
                               color="primary"
-                              sx={{ display: "block", maxWidth: 92 }}
+                              sx={{ display: "block", maxWidth: "100%" }}
                             >
                               {formatPrice(currencySymbol, discountedSpecPrice(spec.price, eff), currencyUnit)}
                             </Typography>
                           </Tooltip>
                         ) : (
-                          <Typography noWrap variant="caption" color="text.secondary" sx={{ display: "block", maxWidth: 92 }}>
+                          <Typography noWrap variant="caption" color="text.secondary" sx={{ display: "block", maxWidth: "100%" }}>
                             {formatPrice(currencySymbol, spec.price, currencyUnit)}
                           </Typography>
                         )}
