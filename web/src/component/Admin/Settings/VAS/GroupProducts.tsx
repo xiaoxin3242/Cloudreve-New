@@ -118,6 +118,7 @@ const ProductDialog = ({ open, onClose, onSave, product, currencySymbol, currenc
           days: spec.days,
           label: spec.label?.trim() ? spec.label.trim() : undefined,
           price: spec.price,
+          discount: spec.discount && spec.discount > 0 && spec.discount <= 100 ? spec.discount : undefined,
           points: spec.points && spec.points > 0 ? spec.points : undefined,
         });
       }

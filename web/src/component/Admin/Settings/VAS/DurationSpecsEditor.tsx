@@ -38,9 +38,14 @@ export interface DurationSpecsEditorProps {
   currencyUnit: number;
 }
 
-/** Effective discount of one spec: its own rate or the SKU-level default. */
-const effectiveDiscount = (spec: ProductSpec, skuDiscount: number): number =>
-  spec.discount && spec.discount > 0 && spec.discount < 100 ? spec.discount : skuDiscount;
+/**
+ * Effective discount of one spec: its own rate wins, including 100 (an
+ * explicit "no discount" override), otherwise fall back to the SKU default.
+ */
+const effectiveDiscount = (spec: ProductSpec, skuDiscount: number): number => {
+  if (spec.discount && spec.discount > 0) return spec.discount;
+  return skuDiscount && skuDiscount > 0 ? skuDiscount : 100;
+};
 
 /**
  * Numeric cells are only ~90px wide. MUI TableCell's default 16px horizontal
@@ -120,7 +125,7 @@ const DurationSpecsEditor = ({
               value={discount || ""}
               type="number"
               onChange={(e) => onDiscountChange(parseInt(e.target.value) || 0)}
-              inputProps={{ min: 1, max: 99 }}
+              inputProps={{ min: 1, max: 100 }}
             />
             <Typography variant="caption" color="text.secondary" sx={{ mt: 1 }}>
               {t("settings.discountDefaultHelp")}
@@ -142,7 +147,7 @@ const DurationSpecsEditor = ({
               <TableBody>
                 {specs.map((spec, index) => {
                   const eff = effectiveDiscount(spec, discount);
-                  const hasOwn = !!spec.discount && spec.discount > 0 && spec.discount < 100;
+                  const hasOwn = !!spec.discount && spec.discount > 0;
                   const finalPrice = formatPrice(
                     currencySymbol,
                     spec.price > 0 && eff > 0 && eff < 100 ? discountedSpecPrice(spec.price, eff) : spec.price,
@@ -185,7 +190,9 @@ const DurationSpecsEditor = ({
                         <Tooltip
                           title={
                             hasOwn
-                              ? t("settings.specDiscountOwn")
+                              ? spec.discount === 100
+                                ? t("settings.specDiscountNone")
+                                : t("settings.specDiscountOwn")
                               : discountActive
                                 ? t("settings.specDiscountInherit", { num: discount })
                                 : t("settings.specDiscountNone")
@@ -197,7 +204,7 @@ const DurationSpecsEditor = ({
                               value={spec.discount ?? ""}
                               placeholder={discountActive ? String(discount) : t("settings.specDiscountNone")}
                               type="number"
-                              inputProps={{ min: 1, max: 99 }}
+                              inputProps={{ min: 1, max: 100 }}
                               fullWidth
                               sx={compactNumberFieldSx}
                               onChange={(e) =>

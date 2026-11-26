@@ -114,7 +114,7 @@ export interface ProductSpec {
   label?: string;
   /** List price in the currency min unit; the per-spec discount wins over the SKU default. */
   price: number;
-  /** Optional per-spec discount percent (1-99); falls back to the SKU default. */
+  /** Optional per-spec discount percent (1-100; 100 means no discount); falls back to the SKU default. */
   discount?: number;
   /** Optional points price; when absent the spec cannot be bought with points. */
   points?: number;

@@ -1019,7 +1019,7 @@
     "durationSpecsHelp": "Buyers pick a priced spec (e.g. 31-day monthly / 365-day yearly) instead of the legacy \"quantity × base duration\" flow.",
     "discountRate": "Discount (%)",
     "discountRateHelp": "Spec list prices are converted by this rate and shown with a strikethrough original price; 100 or empty means no discount. Each spec may override it below.",
-    "discountDefaultHelp": "Each spec can set its own discount (1-99); specs without one use this default rate.",
+    "discountDefaultHelp": "Each spec can set its own discount (1-100; 100 means no discount for that spec); specs without one use this default rate.",
     "specDiscount": "Discount (%)",
     "specFinalPrice": "Final price",
     "specDiscountOwn": "This spec uses its own discount",

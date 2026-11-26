@@ -97,6 +97,33 @@ func TestApplyDurationSpecPricing(t *testing.T) {
 	}
 }
 
+func TestApplyDurationSpecDiscountOverride(t *testing.T) {
+	specs := durationSpecs{
+		SpecsEnabled: true,
+		Discount:     85,
+		Specs: []productSpec{
+			{Days: 31, Price: 1500, Discount: 100},
+			{Days: 93, Price: 4000, Discount: 90},
+		},
+	}
+	rp := &resolvedProduct{Price: 1500, Props: json.RawMessage(`{"duration":30}`)}
+
+	// 100 is an explicit no-discount override, not "inherit the SKU default".
+	if err := applyDurationSpec(rp, specs, "31"); err != nil {
+		t.Fatalf("applyDurationSpec: %v", err)
+	}
+	if rp.Price != 1500 {
+		t.Fatalf("spec discount 100 price = %d, want 1500", rp.Price)
+	}
+
+	if err := applyDurationSpec(rp, specs, "93"); err != nil {
+		t.Fatalf("applyDurationSpec: %v", err)
+	}
+	if rp.Price != 3600 {
+		t.Fatalf("spec discount 90 price = %d, want 3600", rp.Price)
+	}
+}
+
 func TestApplyDurationSpecWithoutPoints(t *testing.T) {
 	specs := durationSpecs{
 		SpecsEnabled: true,

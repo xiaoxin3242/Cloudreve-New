@@ -1019,7 +1019,7 @@
     "durationSpecsHelp": "开启后用户购买时直接选择规格（如 31 天月付 / 365 天年付），不再使用“数量 × 基础时长”方式。",
     "discountRate": "折扣（%）",
     "discountRateHelp": "默认折扣率：下方未单独设置折扣的规格按此折扣率折算并划线展示原价；100 或留空表示不打折。",
-    "discountDefaultHelp": "每个规格可在列表中单独设置折扣（1-99，留空则使用此默认折扣率）。",
+    "discountDefaultHelp": "每个规格可在列表中单独设置折扣（1-100，100 表示本规格不打折，留空则使用此默认折扣率）。",
     "specDiscount": "折扣(%)",
     "specFinalPrice": "折后价",
     "specDiscountOwn": "本规格使用独立折扣",
