@@ -89,6 +89,20 @@ const orderFilterOf = (order: RefundOrderView): OrderFilter => {
   return "paid";
 };
 
+/** Resolves a payment provider id to its configured display name. */
+const useProviderDisplay = (provider?: string): string => {
+  const { t } = useTranslation();
+  const providers = useAppSelector((state) => state.siteConfig.vas?.config?.payment?.providers);
+  return useMemo(() => {
+    if (provider === "points") return t("application:vas.points");
+    return (
+      providers?.find((p) => p.id === provider)?.name ||
+      provider ||
+      t("application:refund.providerUnknown")
+    );
+  }, [provider, providers, t]);
+};
+
 const statusViewOf = (order: RefundOrderView): { labelKey: string; color: "default" | "success" | "error" | "warning" } => {
   const filter = orderFilterOf(order);
   if (filter === "refunded") return { labelKey: "application:vas.refunded", color: "success" };
@@ -347,17 +361,11 @@ const OrderRow = ({
 }) => {
   const { t } = useTranslation();
   const dispatch = useAppDispatch();
-  const providers = useAppSelector((state) => state.siteConfig.vas?.config?.payment?.providers);
   const [canceling, setCanceling] = useState(false);
   const payment = order.payment;
   // 积分单的 amount 是积分数量（单位为 1），不能按货币最小单位（如 100）换算，标记也不该是货币符号。
   const isPoints = payment.provider === "points";
-  const providerDisplay = useMemo(() => {
-    if (isPoints) return t("application:vas.points");
-    return providers?.find((provider) => provider.id === payment.provider)?.name
-      || payment.provider
-      || t("application:refund.providerUnknown");
-  }, [isPoints, providers, payment.provider, t]);
+  const providerDisplay = useProviderDisplay(payment.provider);
   const priceUnit = isPoints ? 1 : currencyUnit;
   const priceMark = payment.price_mark || (isPoints ? t("application:vas.points") : currencyMark);
   const status = statusViewOf(order);
@@ -492,6 +500,7 @@ const OrderDetailDialog = ({
   const { t } = useTranslation();
   const payment = order.payment;
   const isPoints = payment.provider === "points";
+  const providerDisplay = useProviderDisplay(payment.provider);
   const unit = isPoints ? 1 : currencyUnit;
   const mark = payment.price_mark || (isPoints ? t("application:vas.points") : currencyMark);
   const status = statusViewOf(order);
@@ -521,7 +530,7 @@ const OrderDetailDialog = ({
               <DetailItem label={t("application:refund.orderNo")} value={payment.trade_no} />
               <DetailItem label={t("application:refund.orderStatus")} value={t(status.labelKey)} />
               <DetailItem label={t("application:refund.orderAmount")} value={formatPrice(mark, payment.amount, unit)} />
-              <DetailItem label={t("application:refund.paidWith")} value={payment.provider} />
+              <DetailItem label={t("application:refund.paidWith")} value={providerDisplay} />
               <DetailItem label={t("application:refund.providerRef")} value={payment.provider_reference_id} />
               <DetailItem label={t("application:refund.createdAt")} value={formatDate(payment.created_at)} />
               <DetailItem label={t("application:refund.updatedAt")} value={formatDate(payment.updated_at)} />
