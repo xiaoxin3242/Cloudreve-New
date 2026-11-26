@@ -12,6 +12,7 @@ import {
   TableRow,
   Tooltip,
   Typography,
+  styled,
 } from "@mui/material";
 import { useCallback } from "react";
 import { useTranslation } from "react-i18next";
@@ -40,6 +41,27 @@ export interface DurationSpecsEditorProps {
 /** Effective discount of one spec: its own rate or the SKU-level default. */
 const effectiveDiscount = (spec: ProductSpec, skuDiscount: number): number =>
   spec.discount && spec.discount > 0 && spec.discount < 100 ? spec.discount : skuDiscount;
+
+/**
+ * Numeric cells are only ~90px wide. MUI TableCell's default 16px horizontal
+ * padding plus the browser's number spinner leaves no room for the digits, so
+ * a filled value visibly disappears. The header already uses px:1; applying
+ * the same padding to body cells and hiding the spinner restores the usable
+ * width. `minWidth: 0` is required because a flex/table child otherwise keeps
+ * an intrinsic minimum width and refuses to shrink with its column.
+ */
+const compactNumberFieldSx = {
+  width: "100%",
+  minWidth: 0,
+  "& input": {
+    textAlign: "center" as const,
+    appearance: "textfield" as const,
+    "&::-webkit-inner-spin-button, &::-webkit-outer-spin-button": {
+      WebkitAppearance: "none" as const,
+      margin: 0,
+    },
+  },
+};
 
 /**
  * Editor for a product's optional purchasable duration specs ("31 days /
@@ -105,15 +127,15 @@ const DurationSpecsEditor = ({
             </Typography>
           </FormControl>
           <TableContainer component={StyledTableContainerPaper}>
-            <Table size="small" sx={{ width: "100%", tableLayout: "fixed" }}>
+            <Table size="small" sx={{ minWidth: 660, tableLayout: "fixed" }}>
               <TableHead>
                 <TableRow>
-                  <TableCell sx={{ width: "11%", px: 1 }}>{t("settings.specDays")}</TableCell>
+                  <TableCell sx={{ width: "13%", px: 1 }}>{t("settings.specDays")}</TableCell>
                   <TableCell sx={{ px: 1 }}>{t("settings.specLabel")}</TableCell>
-                  <TableCell sx={{ width: "14%", px: 1 }}>{t("settings.specListPrice")}</TableCell>
-                  <TableCell sx={{ width: "12%", px: 1 }}>{t("settings.specDiscount")}</TableCell>
-                  <TableCell sx={{ width: "13%", px: 1 }}>{t("settings.specFinalPrice")}</TableCell>
-                  <TableCell sx={{ width: "14%", px: 1 }}>{t("settings.specPointsPrice")}</TableCell>
+                  <TableCell sx={{ width: "15%", px: 1 }}>{t("settings.specListPrice")}</TableCell>
+                  <TableCell sx={{ width: "13%", px: 1 }}>{t("settings.specDiscount")}</TableCell>
+                  <TableCell sx={{ width: "15%", px: 1 }}>{t("settings.specFinalPrice")}</TableCell>
+                  <TableCell sx={{ width: "15%", px: 1 }}>{t("settings.specPointsPrice")}</TableCell>
                   <TableCell sx={{ width: "44px", px: 0.5 }} />
                 </TableRow>
               </TableHead>
@@ -121,37 +143,45 @@ const DurationSpecsEditor = ({
                 {specs.map((spec, index) => {
                   const eff = effectiveDiscount(spec, discount);
                   const hasOwn = !!spec.discount && spec.discount > 0 && spec.discount < 100;
+                  const finalPrice = formatPrice(
+                    currencySymbol,
+                    spec.price > 0 && eff > 0 && eff < 100 ? discountedSpecPrice(spec.price, eff) : spec.price,
+                    currencyUnit,
+                  );
                   return (
                     <TableRow key={index} sx={{ height: 52 }}>
-                      <TableCell>
+                      <TableCell sx={{ px: 1 }}>
                         <DenseFilledTextField
                           value={spec.days || ""}
                           type="number"
                           inputProps={{ min: 1, max: 36500 }}
                           required
                           fullWidth
+                          sx={compactNumberFieldSx}
                           onChange={(e) => updateSpec(index, { days: parseInt(e.target.value) || 0 })}
                         />
                       </TableCell>
-                      <TableCell>
+                      <TableCell sx={{ px: 1 }}>
                         <DenseFilledTextField
                           value={spec.label ?? ""}
                           placeholder={t("settings.specLabelPlaceholder", { num: spec.days })}
                           fullWidth
+                          sx={{ width: "100%", minWidth: 0 }}
                           onChange={(e) => updateSpec(index, { label: e.target.value })}
                         />
                       </TableCell>
-                      <TableCell>
+                      <TableCell sx={{ px: 1 }}>
                         <DenseFilledTextField
                           value={spec.price || ""}
                           type="number"
                           inputProps={{ min: 1 }}
                           required
                           fullWidth
+                          sx={compactNumberFieldSx}
                           onChange={(e) => updateSpec(index, { price: parseInt(e.target.value) || 0 })}
                         />
                       </TableCell>
-                      <TableCell>
+                      <TableCell sx={{ px: 1 }}>
                         <Tooltip
                           title={
                             hasOwn
@@ -162,13 +192,14 @@ const DurationSpecsEditor = ({
                           }
                           enterDelay={300}
                         >
-                          <Box>
+                          <Box sx={{ width: "100%", minWidth: 0 }}>
                             <DenseFilledTextField
                               value={spec.discount ?? ""}
                               placeholder={discountActive ? String(discount) : t("settings.specDiscountNone")}
                               type="number"
                               inputProps={{ min: 1, max: 99 }}
                               fullWidth
+                              sx={compactNumberFieldSx}
                               onChange={(e) =>
                                 updateSpec(index, {
                                   discount: parseInt(e.target.value) || undefined,
@@ -178,36 +209,30 @@ const DurationSpecsEditor = ({
                           </Box>
                         </Tooltip>
                       </TableCell>
-                      <TableCell>
-                        {spec.price > 0 && eff > 0 && eff < 100 ? (
-                          <Tooltip title={t("settings.specFinalPrice")}>
-                            <Typography
-                              noWrap
-                              variant="caption"
-                              color="primary"
-                              sx={{ display: "block", maxWidth: "100%" }}
-                            >
-                              {formatPrice(currencySymbol, discountedSpecPrice(spec.price, eff), currencyUnit)}
-                            </Typography>
-                          </Tooltip>
-                        ) : (
-                          <Typography noWrap variant="caption" color="text.secondary" sx={{ display: "block", maxWidth: "100%" }}>
-                            {formatPrice(currencySymbol, spec.price, currencyUnit)}
+                      <TableCell sx={{ px: 1 }}>
+                        <Tooltip title={finalPrice}>
+                          <Typography
+                            variant="body2"
+                            color={spec.price > 0 && eff > 0 && eff < 100 ? "primary" : "text.secondary"}
+                            sx={{ display: "block", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}
+                          >
+                            {finalPrice}
                           </Typography>
-                        )}
+                        </Tooltip>
                       </TableCell>
-                      <TableCell>
+                      <TableCell sx={{ px: 1 }}>
                         <DenseFilledTextField
                           value={spec.points ?? ""}
                           type="number"
                           inputProps={{ min: 1 }}
                           fullWidth
+                          sx={compactNumberFieldSx}
                           onChange={(e) =>
                             updateSpec(index, { points: parseInt(e.target.value) || undefined })
                           }
                         />
                       </TableCell>
-                      <TableCell>
+                      <TableCell sx={{ px: 0.5, textAlign: "center" }}>
                         <IconButton size="small" onClick={() => removeSpec(index)}>
                           <Delete fontSize="small" />
                         </IconButton>
@@ -217,7 +242,7 @@ const DurationSpecsEditor = ({
                 })}
                 {specs.length === 0 && (
                   <TableRow>
-                    <TableCell colSpan={7} align="center">
+                    <TableCell colSpan={7} align="center" sx={{ px: 1 }}>
                       <Typography variant="caption" color="text.secondary">
                         {t("application:setting.listEmpty")}
                       </Typography>
