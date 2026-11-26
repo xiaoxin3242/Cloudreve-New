@@ -113,6 +113,19 @@ const PurchaseDialog = ({
     }
     return discountedSpecPrice(selectedSpec.points, selectedSpec.discount ?? discount);
   }, [specsMode, selectedSpec, discount, pricePoints]);
+  const specDisplayName = useMemo(
+    () =>
+      selectedSpec
+        ? selectedSpec.label || t("application:vas.specDayUnit", { num: selectedSpec.days })
+        : "",
+    [selectedSpec, t],
+  );
+  // Keep the SKU name and the chosen spec visible in every step of the
+  // purchase dialog, not only in the spec selector.
+  const effectiveName = useMemo(
+    () => (specsMode && specDisplayName ? `${name} ${specDisplayName}` : name),
+    [specsMode, specDisplayName, name],
+  );
 
   const paymentOptions = useMemo<PaymentOption[]>(() => {
     let options: PaymentOption[] = [...(paymentSetting?.providers ?? [])].map((provider) => ({
@@ -433,7 +446,7 @@ const PurchaseDialog = ({
 
   return (
     <DraggableDialog
-      title={t("application:vas.purchaseSomething", { name })}
+      title={t("application:vas.purchaseSomething", { name: effectiveName })}
       hideOk
       dialogProps={{ open, onClose: close, fullWidth: true, maxWidth: "xs" }}
     >

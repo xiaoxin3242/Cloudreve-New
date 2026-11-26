@@ -364,9 +364,12 @@ type (
 	resolvedProduct struct {
 		ProductType inventory.ProductType
 		Name        string
-		Price       int64
-		Points      int64
-		Props       json.RawMessage
+		// SpecLabel carries the display name of the chosen duration spec so
+		// the stored order name can show what the customer actually bought.
+		SpecLabel string
+		Price     int64
+		Points    int64
+		Props     json.RawMessage
 		// SpecApplied marks orders priced through a duration spec: the unit
 		// price already covers the whole entitlement, so the quantity must be
 		// pinned to one.
@@ -448,6 +451,12 @@ func applyDurationSpec(rp *resolvedProduct, specs durationSpecs, specID string) 
 	}
 	if chosen == nil {
 		return serializer.NewError(serializer.CodeParamErr, "Invalid duration spec", nil)
+	}
+	// Preserve the buyer-facing spec name for the order record. A spec without
+	// an explicit label falls back to its day count.
+	rp.SpecLabel = strings.TrimSpace(chosen.Label)
+	if rp.SpecLabel == "" {
+		rp.SpecLabel = strconv.Itoa(chosen.Days) + "天"
 	}
 	// The per-spec discount takes precedence; a spec without its own discount
 	// falls back to the SKU-level default (legacy data keeps working).
@@ -878,6 +887,9 @@ func (s *CreatePaymentService) Create(c *gin.Context) (*PaymentResponse, error) 
 	pointsPrice := int64(0)
 	if product != nil {
 		name = product.Name
+		if product.SpecLabel != "" && !strings.Contains(name, product.SpecLabel) {
+			name += " " + product.SpecLabel
+		}
 		priceOneUnit = product.Price
 		props = product.Props
 		priceMark = cfg.CurrencySymbol

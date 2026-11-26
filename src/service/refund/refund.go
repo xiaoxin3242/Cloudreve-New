@@ -145,6 +145,7 @@ func paymentView(p *inventory.Payment) map[string]any {
 		"id":         p.ID,
 		"trade_no":   p.TradeNo,
 		"name":       p.Name,
+		"status":     p.Status,
 		"amount":     p.PriceUnit,
 		"price_mark": p.PriceMark,
 		"created_at": p.CreatedAt,
@@ -182,8 +183,9 @@ func estimate(c *gin.Context, cfg *setting.RefundSetting, p *inventory.Payment, 
 	return Calculate(cfg.CalcMode, p.PriceUnit, totalDays, expire, feePercent, feeFixed, cfg.MinAmount, now)
 }
 
-// ListOrders assembles the orders page payload: fulfilled orders, refund
-// status per order, and the pre-computed refund estimate.
+// ListOrders assembles the orders page payload: all user orders with their
+// payment status, refund status and refund estimate. The estimate is only
+// computed for fulfilled orders that are still refundable.
 func (s *ListOrdersService) List(c *gin.Context) serializer.Response {
 	dep := dependency.FromContext(c)
 	user := inventory.UserFromContext(c)
@@ -220,7 +222,7 @@ func (s *ListOrdersService) List(c *gin.Context) serializer.Response {
 				view.RefundReason = r.AdminNote
 			}
 		}
-		if cfg.Enabled && view.RefundStatus == "" {
+		if cfg.Enabled && p.Status == paymentStatusFulfilled && view.RefundStatus == "" {
 			calc := estimate(c, cfg, p, user.ID, now)
 			view.CalcEligible = calc.Eligible
 			view.CalcAmount = calc.Amount

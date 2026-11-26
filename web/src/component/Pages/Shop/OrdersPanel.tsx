@@ -1,4 +1,22 @@
-import { Alert, Box, Button, Chip, CircularProgress, DialogContent, MenuItem, Stack, TextField, Typography } from "@mui/material";
+import {
+  Alert,
+  Box,
+  Button,
+  Chip,
+  CircularProgress,
+  DialogContent,
+  MenuItem,
+  Stack,
+  Table,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableHead,
+  TableRow,
+  TextField,
+  Tooltip,
+  Typography,
+} from "@mui/material";
 import { LoadingButton } from "@mui/lab";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -21,30 +39,77 @@ import { formatPrice } from "../../../util/index.ts";
 import { sanitizeHtml } from "../../../util/sanitizeHtml.ts";
 import SessionManager from "../../../session";
 import DraggableDialog from "../../Dialogs/DraggableDialog.tsx";
+import { NoWrapTypography, StyledTableContainerPaper } from "../../Common/StyledComponents.tsx";
 import { DefaultCloseAction } from "../../Common/Snackbar/snackbar.tsx";
 import QRCodePreview from "../../Common/QRCodePreview.tsx";
 
-const REFUND_STATUS_KEYS: Record<string, string> = {
-  pending: "application:refund.statusPending",
-  approved: "application:refund.statusApproved",
-  rejected: "application:refund.statusRejected",
-  canceled: "application:refund.statusCanceled",
+type OrderFilter =
+  | "all"
+  | "paid"
+  | "unpaid"
+  | "failed"
+  | "refund_pending"
+  | "refund_rejected"
+  | "refunded";
+
+const ORDER_FILTERS: { value: OrderFilter; labelKey: string }[] = [
+  { value: "all", labelKey: "application:refund.filterAll" },
+  { value: "paid", labelKey: "application:vas.paid" },
+  { value: "unpaid", labelKey: "application:vas.unpaid" },
+  { value: "failed", labelKey: "application:refund.filterFailed" },
+  { value: "refund_pending", labelKey: "application:refund.statusPending" },
+  { value: "refund_rejected", labelKey: "application:refund.statusRejected" },
+  { value: "refunded", labelKey: "application:vas.refunded" },
+];
+
+const FILTER_COLORS: Record<OrderFilter, "default" | "success" | "error" | "warning"> = {
+  all: "default",
+  paid: "success",
+  unpaid: "default",
+  failed: "error",
+  refund_pending: "warning",
+  refund_rejected: "error",
+  refunded: "success",
 };
 
-const STATUS_COLORS: Record<string, "warning" | "success" | "error" | "default"> = {
-  pending: "warning",
-  approved: "success",
-  rejected: "error",
-  canceled: "default",
+// Map the payment status and the newest refund request to the seven buckets
+// shown in the filter bar. Paid includes paid/fulfilling/fulfilled, which are
+// all "money received" states; refund states take priority so a fulfilled
+// order with a pending request appears under refund review.
+const orderFilterOf = (order: RefundOrderView): OrderFilter => {
+  const paymentStatus = order.payment.status;
+  const refundStatus = order.refund_status;
+  if (refundStatus === "pending") return "refund_pending";
+  if (refundStatus === "rejected" || refundStatus === "canceled") return "refund_rejected";
+  if (paymentStatus === "refunded" || refundStatus === "approved") return "refunded";
+  if (paymentStatus === "created") return "unpaid";
+  if (paymentStatus === "fulfill_failed" || paymentStatus === "canceled") return "failed";
+  return "paid";
 };
 
-const OrdersPanel = () => {
+const statusViewOf = (order: RefundOrderView): { labelKey: string; color: "default" | "success" | "error" | "warning" } => {
+  const filter = orderFilterOf(order);
+  if (filter === "refunded") return { labelKey: "application:vas.refunded", color: "success" };
+  if (filter === "refund_pending") return { labelKey: "application:refund.statusPending", color: "warning" };
+  if (filter === "refund_rejected") {
+    return {
+      labelKey: order.refund_status === "canceled" ? "application:refund.statusCanceled" : "application:refund.statusRejected",
+      color: order.refund_status === "canceled" ? "default" : "error",
+    };
+  }
+  if (filter === "unpaid") return { labelKey: "application:vas.unpaid", color: "default" };
+  if (filter === "failed") return { labelKey: "application:refund.filterFailed", color: "error" };
+  return { labelKey: "application:vas.paid", color: "success" };
+};
+
+const OrdersPanel = ({ refreshKey = 0 }: { refreshKey?: number }) => {
   const { t } = useTranslation();
   const dispatch = useAppDispatch();
   const { enqueueSnackbar } = useSnackbar();
   const [loading, setLoading] = useState(true);
   const [data, setData] = useState<RefundOrdersResponse>();
   const [refundTarget, setRefundTarget] = useState<RefundOrderView>();
+  const [statusFilter, setStatusFilter] = useState<OrderFilter>("all");
   const loadSeq = useRef(0);
   // The shop page is reachable for guests; show a login hint instead of a
   // failed API call snackbar.
@@ -69,16 +134,21 @@ const OrdersPanel = () => {
 
   useEffect(() => {
     load();
-  }, [load]);
+  }, [load, refreshKey]);
 
   // "||" (not "??"): points-settled orders carry an empty price_mark.
-  const currencyMark = data?.orders?.[0]?.payment?.price_mark || "¥";
+  const currencyMark =
+    data?.orders?.find((order) => order.payment.price_mark)?.payment.price_mark || "¥";
   const currencyUnit =
     Number(useAppSelector((state) => state.siteConfig.vas?.config?.payment?.currency_unit)) || 100;
+  const filteredOrders = useMemo(
+    () => (data?.orders ?? []).filter((order) => statusFilter === "all" || orderFilterOf(order) === statusFilter),
+    [data, statusFilter],
+  );
 
   return (
     <Box sx={{ mt: 2 }}>
-      {data?.notice ? (
+      {data?.notice && data.enabled ? (
         <Box
           sx={{
             border: "1px solid",
@@ -101,27 +171,62 @@ const OrdersPanel = () => {
         <Typography color="text.secondary" sx={{ py: 4, textAlign: "center" }}>
           {t("application:login.pleaseLogin")}
         </Typography>
-      ) : !data?.enabled ? (
-        <Typography color="text.secondary" sx={{ py: 4, textAlign: "center" }}>
-          {t("application:refund.disabled")}
-        </Typography>
-      ) : data.orders.length === 0 ? (
+      ) : !data?.orders?.length ? (
         <Typography color="text.secondary" sx={{ py: 4, textAlign: "center" }}>
           {t("application:refund.noOrders")}
         </Typography>
       ) : (
-        <Stack spacing={1.5}>
-          {data.orders.map((order) => (
-            <OrderRow
-              key={order.payment.id}
-              order={order}
-              currencyMark={currencyMark}
-              currencyUnit={currencyUnit}
-              onRefund={() => setRefundTarget(order)}
-              onRefunded={load}
-            />
-          ))}
-        </Stack>
+        <>
+          <Box sx={{ display: "flex", flexWrap: "wrap", gap: 1, mb: 2 }}>
+            {ORDER_FILTERS.map((filter) => (
+              <Chip
+                key={filter.value}
+                size="small"
+                label={t(filter.labelKey)}
+                color={statusFilter === filter.value ? "primary" : "default"}
+                variant={statusFilter === filter.value ? "filled" : "outlined"}
+                onClick={() => setStatusFilter(filter.value)}
+              />
+            ))}
+          </Box>
+          <TableContainer component={StyledTableContainerPaper}>
+            <Table size="small" stickyHeader sx={{ minWidth: 900, tableLayout: "fixed" }}>
+              <TableHead>
+                <TableRow>
+                  <TableCell sx={{ width: "22%", px: 1 }}>{t("application:refund.orderName")}</TableCell>
+                  <TableCell sx={{ width: "21%", px: 1 }}>{t("application:refund.orderNo")}</TableCell>
+                  <TableCell sx={{ width: "10%", px: 1 }}>{t("application:refund.amount")}</TableCell>
+                  <TableCell sx={{ width: "11%", px: 1 }}>{t("application:refund.status")}</TableCell>
+                  <TableCell sx={{ width: "10%", px: 1 }}>{t("application:refund.provider")}</TableCell>
+                  <TableCell sx={{ width: "14%", px: 1 }}>{t("application:refund.createdAt")}</TableCell>
+                  <TableCell sx={{ width: "12%", px: 1 }}>{t("application:refund.actions")}</TableCell>
+                </TableRow>
+              </TableHead>
+              <TableBody>
+                {filteredOrders.length === 0 ? (
+                  <TableRow sx={{ height: 48 }}>
+                    <TableCell colSpan={7} align="center" sx={{ height: 48 }}>
+                      <Typography variant="body2" color="text.secondary">
+                        {t("application:setting.listEmpty")}
+                      </Typography>
+                    </TableCell>
+                  </TableRow>
+                ) : (
+                  filteredOrders.map((order) => (
+                    <OrderRow
+                      key={order.payment.id}
+                      order={order}
+                      currencyMark={currencyMark}
+                      currencyUnit={currencyUnit}
+                      onRefund={() => setRefundTarget(order)}
+                      onRefunded={load}
+                    />
+                  ))
+                )}
+              </TableBody>
+            </Table>
+          </TableContainer>
+        </>
       )}
       {refundTarget && data && (
         <RefundDialog
@@ -168,6 +273,13 @@ const OrderRow = ({
   const isPoints = payment.provider === "points";
   const priceUnit = isPoints ? 1 : currencyUnit;
   const priceMark = payment.price_mark || (isPoints ? t("application:vas.points") : currencyMark);
+  const status = statusViewOf(order);
+  const createdAt = new Date(payment.created_at).toLocaleString();
+  const ineligibleReason = order.calc_reason
+    ? t("application:refund.notEligible", {
+        reason: t("application:refund.reason." + order.calc_reason, { defaultValue: order.calc_reason }),
+      })
+    : "";
 
   const cancel = () => {
     if (!order.refund_id) return;
@@ -178,72 +290,78 @@ const OrderRow = ({
   };
 
   return (
-    <Box
-      sx={{
-        border: "1px solid",
-        borderColor: "divider",
-        borderRadius: 1.5,
-        p: 1.5,
-        display: "flex",
-        alignItems: "center",
-        gap: 1.5,
-        flexWrap: "wrap",
-      }}
-    >
-      <Box sx={{ flex: "1 1 200px", minWidth: 0 }}>
-        <Typography variant="body2" fontWeight={600} noWrap>
-          {payment.name}
-        </Typography>
-        <Typography variant="caption" color="text.secondary" noWrap sx={{ display: "block" }}>
-          {payment.trade_no}
-        </Typography>
-      </Box>
-      <Typography variant="body2" sx={{ width: { xs: 80, sm: 110 } }} noWrap>
-        {new Date(payment.created_at).toLocaleDateString()}
-      </Typography>
-      <Typography
-        variant="caption"
-        color="text.secondary"
-        sx={{ display: { xs: "none", sm: "block" }, width: 150 }}
-        noWrap
-      >
-        {new Date(payment.created_at).toLocaleString()}
-      </Typography>
-      <Typography variant="body2" fontWeight={600} sx={{ width: { xs: 80, sm: 90 } }}>
-        {formatPrice(priceMark, payment.amount, priceUnit)}
-      </Typography>
-      <Box sx={{ width: 110 }}>
-        {order.refund_status ? (
-          <Chip
-            size="small"
-            color={STATUS_COLORS[order.refund_status] ?? "default"}
-            label={t(REFUND_STATUS_KEYS[order.refund_status] ?? "application:refund.statusPending")}
-          />
-        ) : null}
-      </Box>
-      <Box sx={{ ml: "auto", display: "flex", gap: 1 }}>
-        {order.refund_status === "pending" && order.refund_id ? (
-          <LoadingButton size="small" variant="outlined" loading={canceling} onClick={cancel}>
-            {t("application:refund.cancelRequest")}
-          </LoadingButton>
-        ) : null}
-        {!order.refund_status && order.calc_eligible ? (
-          <Button size="small" variant="contained" onClick={onRefund}>
-            {t("application:refund.requestRefund")}
-          </Button>
-        ) : null}
-        {!order.refund_status && !order.calc_eligible ? (
-          <Typography variant="caption" color="text.secondary" sx={{ maxWidth: 180 }}>
-            {order.calc_reason ? t("application:refund.notEligible", { reason: t("application:refund.reason." + order.calc_reason, { defaultValue: order.calc_reason }) }) : ""}
-          </Typography>
-        ) : null}
-        {order.refund_status === "rejected" ? (
-          <Typography variant="caption" color="error" sx={{ maxWidth: 200 }}>
-            {order.refund_reason}
-          </Typography>
-        ) : null}
-      </Box>
-    </Box>
+    <TableRow sx={{ height: 52 }}>
+      <TableCell sx={{ px: 1, height: 52 }}>
+        <Tooltip title={payment.name} enterDelay={400}>
+          <NoWrapTypography variant="body2" fontWeight={600} sx={{ fontSize: "inherit", lineHeight: "inherit" }}>
+            {payment.name}
+          </NoWrapTypography>
+        </Tooltip>
+      </TableCell>
+      <TableCell sx={{ px: 1 }}>
+        <Tooltip title={payment.trade_no} enterDelay={400}>
+          <NoWrapTypography variant="body2" color="text.secondary" sx={{ fontSize: "inherit", lineHeight: "inherit" }}>
+            {payment.trade_no}
+          </NoWrapTypography>
+        </Tooltip>
+      </TableCell>
+      <TableCell sx={{ px: 1 }}>
+        <NoWrapTypography variant="body2" fontWeight={600} sx={{ fontSize: "inherit", lineHeight: "inherit" }}>
+          {formatPrice(priceMark, payment.amount, priceUnit)}
+        </NoWrapTypography>
+      </TableCell>
+      <TableCell sx={{ px: 1 }}>
+        <Chip size="small" color={status.color} label={t(status.labelKey)} />
+      </TableCell>
+      <TableCell sx={{ px: 1 }}>
+        <NoWrapTypography variant="body2" sx={{ fontSize: "inherit", lineHeight: "inherit" }}>
+          {payment.provider || t("application:refund.providerUnknown")}
+        </NoWrapTypography>
+      </TableCell>
+      <TableCell sx={{ px: 1 }}>
+        <Tooltip title={createdAt} enterDelay={400}>
+          <NoWrapTypography variant="body2" sx={{ fontSize: "inherit", lineHeight: "inherit" }}>
+            {createdAt}
+          </NoWrapTypography>
+        </Tooltip>
+      </TableCell>
+      <TableCell sx={{ px: 1 }}>
+        <Stack direction="row" spacing={0.5} alignItems="center" sx={{ flexWrap: "nowrap" }}>
+          {order.refund_status === "pending" && order.refund_id ? (
+            <LoadingButton size="small" variant="outlined" loading={canceling} onClick={cancel}>
+              {t("application:refund.cancelRequest")}
+            </LoadingButton>
+          ) : null}
+          {!order.refund_status && order.calc_eligible ? (
+            <Button size="small" variant="contained" onClick={onRefund}>
+              {t("application:refund.requestRefund")}
+            </Button>
+          ) : null}
+          {!order.refund_status && !order.calc_eligible && ineligibleReason ? (
+            <Tooltip title={ineligibleReason} enterDelay={400}>
+              <NoWrapTypography
+                variant="caption"
+                color="text.secondary"
+                sx={{ maxWidth: 140, fontSize: "inherit", lineHeight: "inherit" }}
+              >
+                {ineligibleReason}
+              </NoWrapTypography>
+            </Tooltip>
+          ) : null}
+          {order.refund_status === "rejected" && order.refund_reason ? (
+            <Tooltip title={order.refund_reason} enterDelay={400}>
+              <NoWrapTypography
+                variant="caption"
+                color="error"
+                sx={{ maxWidth: 140, fontSize: "inherit", lineHeight: "inherit" }}
+              >
+                {order.refund_reason}
+              </NoWrapTypography>
+            </Tooltip>
+          ) : null}
+        </Stack>
+      </TableCell>
+    </TableRow>
   );
 };
 

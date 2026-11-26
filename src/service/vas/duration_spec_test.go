@@ -71,6 +71,9 @@ func TestApplyDurationSpecPricing(t *testing.T) {
 	if !rp.SpecApplied {
 		t.Fatal("expected SpecApplied to be set")
 	}
+	if rp.SpecLabel != "年付" {
+		t.Fatalf("spec label = %q, want 年付", rp.SpecLabel)
+	}
 	// 14000 * 85% = 11900
 	if rp.Price != 11900 {
 		t.Fatalf("price = %d, want 11900", rp.Price)

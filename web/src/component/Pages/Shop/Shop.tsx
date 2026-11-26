@@ -306,6 +306,9 @@ const Shop = () => {
   const [tab, setTab] = useQueryState(PageTabQuery);
   const [target, setTarget] = useState<PurchaseTarget>();
   const [purchaseOpen, setPurchaseOpen] = useState(false);
+  // Bumping this after a purchase makes the orders tab reload so a newly
+  // created unpaid order shows up immediately.
+  const [ordersRefreshKey, setOrdersRefreshKey] = useState(0);
   const storageProducts = useAppSelector((state) => state.siteConfig.vas?.config?.storage_products);
   const groupProducts = useAppSelector((state) => state.siteConfig.vas?.config?.group_skus);
 
@@ -408,7 +411,7 @@ const Shop = () => {
           </Box>
         )}
         {effectiveTab === ShopTab.Redeem && <Redeem />}
-        {effectiveTab === ShopTab.Orders && <OrdersPanel />}
+        {effectiveTab === ShopTab.Orders && <OrdersPanel refreshKey={ordersRefreshKey} />}
       </Container>
       <PurchaseDialog
         open={purchaseOpen}
@@ -423,6 +426,7 @@ const Shop = () => {
         onClose={() => setPurchaseOpen(false)}
         onPaymentCompleted={() => {
           dispatch(getCredit()).catch(() => undefined);
+          setOrdersRefreshKey((key) => key + 1);
         }}
       />
     </PageContainer>

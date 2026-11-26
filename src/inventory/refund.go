@@ -545,7 +545,7 @@ func (c *vasClient) ListPaymentsByCreator(ctx context.Context, userID int) ([]*P
 		`SELECT id, created_at, updated_at, trade_no, product_type, product_props, provider_id, name,
 		 price_unit, price_mark, price_id, provider_reference_id, price_one_unit, qyt, status,
 		 anonymous_email, language, creator
-		 FROM payments WHERE creator = ? AND status IN ('fulfilled', 'refunded') AND deleted_at IS NULL ORDER BY id DESC`, userID)
+		 FROM payments WHERE creator = ? AND deleted_at IS NULL ORDER BY id DESC`, userID)
 	rows := new(entsql.Rows)
 	if err := c.client.Driver().Query(ctx, query, args, rows); err != nil {
 		return nil, fmt.Errorf("failed to list user payments: %w", err)

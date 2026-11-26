@@ -12,6 +12,7 @@ export interface RefundOrderView {
     id: number;
     trade_no: string;
     name: string;
+    status: string;
     amount: number;
     price_mark: string;
     created_at: string;

@@ -270,7 +270,7 @@ type (
 		// RefundGroupDays subtracts purchased membership days from a user's
 		// group expiry, falling back to the previous group when it lapses.
 		RefundGroupDays(ctx context.Context, userID, groupID, days int) error
-		// ListPaymentsByCreator returns a user's paid orders for the orders page.
+		// ListPaymentsByCreator returns all of a user's orders for the orders page.
 		ListPaymentsByCreator(ctx context.Context, userID int) ([]*Payment, error)
 		// ListRefundSnapshotByPayment returns request ids attached to payments.
 		ListActiveRefundIDsByUser(ctx context.Context, userID int) (map[int]string, error)
