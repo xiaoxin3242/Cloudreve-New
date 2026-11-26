@@ -1,3 +1,4 @@
+import { PaymentStatus } from "./dashboard.ts";
 import { defaultOpts, send, ThunkResponse } from "./request.ts";
 
 export interface RefundChannel {
@@ -7,20 +8,50 @@ export interface RefundChannel {
   placeholder?: string;
 }
 
+export interface RefundOrderPayment {
+  id: number;
+  trade_no: string;
+  name: string;
+  status: PaymentStatus;
+  amount: number;
+  price_mark: string;
+  price_id?: string;
+  price_one_unit?: number;
+  qyt?: number;
+  product_type?: number;
+  provider: string;
+  provider_id?: string;
+  provider_reference_id?: string;
+  anonymous_email?: string;
+  language?: string;
+  created_at: string;
+  updated_at?: string;
+}
+
+export interface RefundDetail {
+  id: number;
+  status: "pending" | "approved" | "rejected" | "canceled";
+  amount: number;
+  channel_id?: string;
+  channel_name?: string;
+  account_info?: string;
+  qrcode_id?: number;
+  qrcode_path?: string;
+  user_note?: string;
+  admin_note?: string;
+  calc_snapshot?: string;
+  handled_by?: number;
+  handled_at?: string;
+  created_at: string;
+  updated_at: string;
+}
+
 export interface RefundOrderView {
-  payment: {
-    id: number;
-    trade_no: string;
-    name: string;
-    status: string;
-    amount: number;
-    price_mark: string;
-    created_at: string;
-    provider: string;
-  };
+  payment: RefundOrderPayment;
   refund_status?: "pending" | "approved" | "rejected" | "canceled";
   refund_id?: number;
   refund_reason?: string;
+  refund?: RefundDetail;
   calc_eligible: boolean;
   calc_amount: number;
   calc_reason?: string;
@@ -50,11 +81,16 @@ export interface RefundRequestRecord {
   payment_id: number;
   status: string;
   amount: number;
+  channel_id?: string;
   channel_name?: string;
   account_info?: string;
+  qrcode_id?: number;
   user_note?: string;
   admin_note?: string;
+  calc_snapshot?: string;
+  handled_by?: number;
   created_at: string;
+  updated_at?: string;
   handled_at?: string;
 }
 

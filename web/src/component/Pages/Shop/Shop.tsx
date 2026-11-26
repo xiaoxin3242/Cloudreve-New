@@ -19,7 +19,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useSnackbar } from "notistack";
 import { getCredit, getGiftCode, redeemGiftCode } from "../../../api/api.ts";
-import { ProductType } from "../../../api/dashboard.ts";
+import { Payment, ProductType } from "../../../api/dashboard.ts";
 import {
   discountedSpecPrice,
   GroupProduct,
@@ -310,6 +310,7 @@ const Shop = () => {
   // Bumping this after a purchase makes the orders tab reload so a newly
   // created unpaid order shows up immediately.
   const [ordersRefreshKey, setOrdersRefreshKey] = useState(0);
+  const [resumePaymentData, setResumePaymentData] = useState<Payment>();
   const storageProducts = useAppSelector((state) => state.siteConfig.vas?.config?.storage_products);
   const groupProducts = useAppSelector((state) => state.siteConfig.vas?.config?.group_skus);
 
@@ -414,7 +415,15 @@ const Shop = () => {
           </Box>
         )}
         {effectiveTab === ShopTab.Redeem && <Redeem />}
-        {effectiveTab === ShopTab.Orders && <OrdersPanel refreshKey={ordersRefreshKey} />}
+        {effectiveTab === ShopTab.Orders && (
+          <OrdersPanel
+            refreshKey={ordersRefreshKey}
+            onResumePayment={(payment) => {
+              setResumePaymentData(payment);
+              setPurchaseOpen(true);
+            }}
+          />
+        )}
       </Container>
       <PurchaseDialog
         open={purchaseOpen}
@@ -427,7 +436,11 @@ const Shop = () => {
         specs={target?.specs}
         discount={target?.discount}
         purchaseNotice={target?.purchaseNotice}
-        onClose={() => setPurchaseOpen(false)}
+        initialPayment={resumePaymentData}
+        onClose={() => {
+          setPurchaseOpen(false);
+          setResumePaymentData(undefined);
+        }}
         onPaymentCompleted={() => {
           dispatch(getCredit()).catch(() => undefined);
           setOrdersRefreshKey((key) => key + 1);

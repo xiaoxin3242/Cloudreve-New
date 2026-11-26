@@ -317,6 +317,13 @@ type (
 	}
 	PaymentStatusParamCtx struct{}
 
+	// ResumePaymentService recreates the cashier session for an existing
+	// unpaid order without creating a second payment row.
+	ResumePaymentService struct {
+		PaymentID int `json:"payment_id" binding:"required"`
+	}
+	ResumePaymentParamCtx struct{}
+
 	// ListPaymentsService lists orders of the current user.
 	ListPaymentsService struct {
 		Page           int    `form:"page" binding:"min=0"`
@@ -1255,6 +1262,62 @@ func (s *PaymentStatusService) Status(c *gin.Context) (*PaymentResponse, error) 
 
 	res := buildPaymentResponse(payment, dep)
 	res.PaymentSign = signPaymentStatus(dep, payment.TradeNo)
+	return &res, nil
+}
+
+// Resume recreates the cashier session for an existing unpaid order. It never
+// inserts a new payment row, so an abandoned QR code cannot lead to a second
+// payable order for the same purchase.
+func (s *ResumePaymentService) Resume(c *gin.Context) (*PaymentResponse, error) {
+	dep := dependency.FromContext(c)
+	user := inventory.UserFromContext(c)
+	if user == nil {
+		return nil, serializer.NewError(serializer.CodeNoPermissionErr, "Login required", nil)
+	}
+
+	payment, err := dep.VASClient().GetPaymentByID(c, s.PaymentID)
+	if err != nil || payment == nil || payment.Creator == nil || *payment.Creator != user.ID {
+		return nil, serializer.NewError(serializer.CodeNotFound, "Payment not found", err)
+	}
+	if payment.Status != PaymentStatusCreated {
+		return nil, serializer.NewError(serializer.CodeParamErr, "Order is no longer payable", nil)
+	}
+
+	providerID := "local"
+	if payment.ProviderID != nil && *payment.ProviderID != "" {
+		providerID = *payment.ProviderID
+	}
+	cfg := dep.SettingProvider().VAS(c)
+	var session *PaymentSession
+	if providerID != "local" && providerID != "points" {
+		provider, err := findPaymentProvider(cfg.Payment, providerID)
+		if err != nil {
+			return nil, serializer.NewError(serializer.CodeParamErr, err.Error(), err)
+		}
+		adapter, err := paymentAdapterFor(provider)
+		if err != nil {
+			return nil, serializer.NewError(serializer.CodeParamErr, err.Error(), err)
+		}
+		session, err = adapter.Create(c, provider, payment, paymentCurrency(cfg.Payment, cfg.CurrencyCode),
+			paymentCallbackURL(dep.SettingProvider().SiteURL(c), payment.TradeNo))
+		if err != nil {
+			return nil, serializer.NewError(serializer.CodeParamErr, "Failed to create payment session", err)
+		}
+		if session.ProviderReferenceID != "" {
+			if err := dep.VASClient().SetPaymentProviderReference(c, payment.ID, session.ProviderReferenceID); err != nil {
+				return nil, serializer.NewError(serializer.CodeDBError, "Failed to save provider reference", err)
+			}
+			payment.ProviderReferenceID = session.ProviderReferenceID
+		}
+	}
+
+	res := buildPaymentResponse(payment, dep)
+	res.PaymentSign = signPaymentStatus(dep, payment.TradeNo)
+	if session != nil {
+		res.PaymentURL = session.PaymentURL
+		res.QRCode = session.QRCode
+	}
+	attachPaymentCompatibility(&res)
 	return &res, nil
 }
 

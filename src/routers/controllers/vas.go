@@ -117,6 +117,17 @@ func UserCreatePayment(c *gin.Context) {
 	c.JSON(200, serializer.Response{Data: res})
 }
 
+// UserResumePayment recreates the cashier session for an unpaid order.
+func UserResumePayment(c *gin.Context) {
+	service := ParametersFromContext[*vas.ResumePaymentService](c, vas.ResumePaymentParamCtx{})
+	res, err := service.Resume(c)
+	if err != nil {
+		c.JSON(200, serializer.Err(c, err))
+		return
+	}
+	c.JSON(200, serializer.Response{Data: res})
+}
+
 // UserListPayments lists the current user's orders.
 func UserListPayments(c *gin.Context) {
 	service := ParametersFromContext[*vas.ListPaymentsService](c, vas.ListPaymentsParamCtx{})

@@ -46,6 +46,8 @@ export interface PurchaseDialogProps {
   discount?: number;
   /** Optional sanitized HTML notice shown on the spec selection step. */
   purchaseNotice?: string;
+  /** Restored cashier session for an unpaid order; skips the setup steps. */
+  initialPayment?: Payment;
   onClose: () => void;
   onPaymentCompleted?: (payment: Payment) => void;
 }
@@ -67,6 +69,7 @@ const PurchaseDialog = ({
   specs,
   discount,
   purchaseNotice,
+  initialPayment,
   onClose,
   onPaymentCompleted,
 }: PurchaseDialogProps) => {
@@ -347,6 +350,14 @@ const PurchaseDialog = ({
       reset();
       return;
     }
+    if (initialPayment) {
+      paymentRef.current = initialPayment;
+      setPayment(initialPayment);
+      paymentStarted.current = true;
+      completedRef.current = false;
+      setStep(2);
+      return;
+    }
     // Once the order has been created, never re-run the setup steps below: a
     // rebuilt siteConfig / paymentOptions object used to reset `step` back to 1
     // and wipe the QR code while the dialog was waiting for payment.
@@ -392,7 +403,7 @@ const PurchaseDialog = ({
     setEmail("");
     setProviderID(paymentOptions[0]?.id ?? "");
     setStep(firstStep);
-  }, [dispatch, duration, loggedIn, open, paymentOptions, paymentSetting, reset, specsMode, t, type]);
+  }, [dispatch, duration, initialPayment, loggedIn, open, paymentOptions, paymentSetting, reset, specsMode, t, type]);
 
   useEffect(() => {
     if (step === 1 && paymentOptions.length === 1 && loggedIn && !paymentStarted.current) {
@@ -504,7 +515,14 @@ const PurchaseDialog = ({
                 <Typography variant="body2" color="text.secondary">
                   {t("application:vas.selectDurationSpec")}
                 </Typography>
-                <Box sx={{ display: "flex", flexWrap: "wrap", gap: 1 }}>
+                <Box
+                  sx={{
+                    display: "grid",
+                    gridTemplateColumns: "repeat(auto-fit, minmax(120px, 1fr))",
+                    gap: 1,
+                    width: "100%",
+                  }}
+                >
                 {specs!.map((spec) => {
                   const effDiscount = spec.discount ?? discount ?? 0;
                   const discounted = effDiscount > 0 && effDiscount < 100;
@@ -522,8 +540,7 @@ const PurchaseDialog = ({
                       onClick={() => setSelectedSpec(spec)}
                       sx={{
                         position: "relative",
-                        flex: "1 1 120px",
-                        minWidth: 110,
+                        minWidth: 0,
                         minHeight: 96,
                         px: 1.5,
                         pt: discounted ? 2.5 : 1.5,

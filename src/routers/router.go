@@ -1122,6 +1122,10 @@ func initMasterRouter(dep dependency.Dep) *gin.Engine {
 					controllers.FromJSON[vasvc.CreatePaymentService](vasvc.CreatePaymentParamCtx{}),
 					controllers.UserCreatePayment,
 				)
+				payment.POST("resume",
+					controllers.FromJSON[vasvc.ResumePaymentService](vasvc.ResumePaymentParamCtx{}),
+					controllers.UserResumePayment,
+				)
 				payment.GET("status/:trade_no/:sign",
 					controllers.FromUri[vasvc.PaymentStatusService](vasvc.PaymentStatusParamCtx{}),
 					controllers.PaymentStatus,

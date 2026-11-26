@@ -30,6 +30,17 @@ const ClampedText = ({ text, maxWidth }: { text?: string; maxWidth: number }) =>
   </Tooltip>
 );
 
+const AdminDetailItem = ({ label, value }: { label: string; value?: string }) => (
+  <Box sx={{ minWidth: 0 }}>
+    <Typography variant="caption" color="text.secondary" sx={{ display: "block" }}>
+      {label}
+    </Typography>
+    <Typography variant="body2" noWrap title={value || undefined}>
+      {value || "-"}
+    </Typography>
+  </Box>
+);
+
 const statusColor = (status: string): "success" | "error" | "warning" | "default" => {
   switch (status) {
     case "approved":
@@ -68,6 +79,7 @@ const RefundRequests = () => {
   const [loading, setLoading] = useState(false);
   const [statusFilter, setStatusFilter] = useState("");
   const [resolving, setResolving] = useState<any>();
+  const [detail, setDetail] = useState<any>();
   const [decision, setDecision] = useState<"approve" | "reject">("approve");
   const [amount, setAmount] = useState<number>(0);
   // 订单实付金额（元）；未知时退回申请金额，避免上限为 0 卡死审核。
@@ -163,13 +175,13 @@ const RefundRequests = () => {
         <Table size="small" stickyHeader sx={{ width: "100%", tableLayout: "fixed" }}>
           <TableHead>
             <TableRow>
-              <TableCell sx={{ width: "24%" }}>{t("settings.refundAuditPayment")}</TableCell>
+              <TableCell sx={{ width: "22%" }}>{t("settings.refundAuditPayment")}</TableCell>
               <TableCell sx={{ width: "17%" }}>{t("application:login.email")}</TableCell>
               <TableCell sx={{ width: "10%" }}>{t("settings.refundAuditAmount")}</TableCell>
               <TableCell sx={{ width: "11%" }}>{t("settings.refundAuditStatus")}</TableCell>
               <TableCell sx={{ width: "13%" }}>{t("settings.refundAuditChannel")}</TableCell>
               <TableCell sx={{ width: "13%" }}>{t("settings.refundAuditAccount")}</TableCell>
-              <TableCell sx={{ width: "12%" }}>{t("settings.actions")}</TableCell>
+              <TableCell sx={{ width: "14%" }}>{t("settings.actions")}</TableCell>
             </TableRow>
           </TableHead>
           <TableBody>
@@ -200,23 +212,24 @@ const RefundRequests = () => {
                   <ClampedText text={r.account_info} maxWidth={120} />
                 </TableCell>
                 <TableCell>
-                  {r.status === "pending" ? (
-                    <SecondaryButton
-                      variant="text"
-                      onClick={() => {
-                        setResolving(r);
-                        setDecision("approve");
-                        setAmount(r.amount / unitOf(r.payment));
-                        setReason("");
-                      }}
-                    >
-                      {t("settings.refundAuditReview")}
+                  <Box sx={{ display: "flex", alignItems: "center", gap: 0.5, flexWrap: "nowrap" }}>
+                    <SecondaryButton variant="text" onClick={() => setDetail(r)}>
+                      {t("settings.refundDetailView")}
                     </SecondaryButton>
-                  ) : (
-                    <Typography variant="caption" color="text.secondary">
-                      {r.admin_note || "-"}
-                    </Typography>
-                  )}
+                    {r.status === "pending" ? (
+                      <SecondaryButton
+                        variant="text"
+                        onClick={() => {
+                          setResolving(r);
+                          setDecision("approve");
+                          setAmount(r.amount / unitOf(r.payment));
+                          setReason("");
+                        }}
+                      >
+                        {t("settings.refundAuditReview")}
+                      </SecondaryButton>
+                    ) : null}
+                  </Box>
                 </TableCell>
               </TableRow>
             ))}
@@ -325,6 +338,95 @@ const RefundRequests = () => {
           )}
         </DialogContent>
       </DraggableDialog>
+
+      {detail && (
+        <DraggableDialog
+          title={t("settings.refundDetailTitle")}
+          hideOk
+          showActions
+          showCancel
+          dialogProps={{
+            open: true,
+            onClose: () => setDetail(undefined),
+            fullWidth: true,
+            maxWidth: "sm",
+          }}
+        >
+          <DialogContent sx={{ px: 3, pb: 1 }}>
+            <Box sx={{ display: "flex", flexDirection: "column", gap: 2, mt: 1 }}>
+              <Box>
+                <Typography variant="subtitle2" sx={{ mb: 1 }}>
+                  {t("settings.refundDetailPayment")}
+                </Typography>
+                <Box
+                  sx={{
+                    display: "grid",
+                    gridTemplateColumns: { xs: "1fr", sm: "repeat(2, minmax(0, 1fr))" },
+                    gap: 1.5,
+                  }}
+                >
+                  <AdminDetailItem label={t("settings.refundAuditPayment")} value={detail.payment?.name} />
+                  <AdminDetailItem label={t("settings.refundDetailOrderNo")} value={detail.payment?.trade_no} />
+                  <AdminDetailItem
+                    label={t("settings.refundAuditAmount")}
+                    value={formatAmount(detail.payment, Number(detail.payment?.amount ?? 0))}
+                  />
+                  <AdminDetailItem label={t("settings.refundDetailProvider")} value={detail.payment?.provider_id} />
+                  <AdminDetailItem
+                    label={t("settings.refundDetailCreatedAt")}
+                    value={detail.payment?.created_at ? new Date(detail.payment.created_at).toLocaleString() : undefined}
+                  />
+                  <AdminDetailItem label={t("application:login.email")} value={detail.email} />
+                </Box>
+              </Box>
+              <Box sx={{ borderTop: "1px solid", borderColor: "divider", pt: 2 }}>
+                <Typography variant="subtitle2" sx={{ mb: 1 }}>
+                  {t("settings.refundDetailRefund")}
+                </Typography>
+                <Box
+                  sx={{
+                    display: "grid",
+                    gridTemplateColumns: { xs: "1fr", sm: "repeat(2, minmax(0, 1fr))" },
+                    gap: 1.5,
+                  }}
+                >
+                  <AdminDetailItem
+                    label={t("settings.refundAuditStatus")}
+                    value={t("application:refund.status." + detail.status)}
+                  />
+                  <AdminDetailItem
+                    label={t("settings.refundAuditAmount")}
+                    value={formatAmount(detail.payment, Number(detail.amount ?? 0))}
+                  />
+                  <AdminDetailItem label={t("settings.refundAuditChannel")} value={detail.channel_name || detail.channel_id} />
+                  <AdminDetailItem label={t("settings.refundAuditAccount")} value={detail.account_info} />
+                  <AdminDetailItem
+                    label={t("settings.refundDetailAppliedAt")}
+                    value={detail.created_at ? new Date(detail.created_at).toLocaleString() : undefined}
+                  />
+                  <AdminDetailItem
+                    label={t("settings.refundDetailHandledAt")}
+                    value={detail.handled_at ? new Date(detail.handled_at).toLocaleString() : undefined}
+                  />
+                  <AdminDetailItem label={t("settings.refundDetailHandler")} value={detail.handled_by ? String(detail.handled_by) : undefined} />
+                  <AdminDetailItem label={t("settings.refundAuditUserNote")} value={detail.user_note} />
+                  <AdminDetailItem label={t("settings.refundAuditReason")} value={detail.admin_note} />
+                </Box>
+                {detail.qrcode_id ? (
+                  <Box sx={{ mt: 2 }}>
+                    <Typography variant="caption" color="text.secondary">
+                      {t("settings.refundDetailQrcode")}
+                    </Typography>
+                    <Box sx={{ mt: 1 }}>
+                      <QRCodePreview id={detail.qrcode_id} loader={loadQRCodeUrl} size={160} caption={detail.qrcode_path} />
+                    </Box>
+                  </Box>
+                ) : null}
+              </Box>
+            </Box>
+          </DialogContent>
+        </DraggableDialog>
+      )}
     </>
   );
 };

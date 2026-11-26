@@ -2842,6 +2842,23 @@ export function createPayment(req: CreatePaymentService): ThunkResponse<Payment>
   };
 }
 
+export function resumePayment(paymentId: number): ThunkResponse<Payment> {
+  return async (dispatch, _getState) => {
+    return await dispatch(
+      send(
+        `/vas/payment/resume`,
+        {
+          method: "POST",
+          data: { payment_id: paymentId },
+        },
+        {
+          ...defaultOpts,
+        },
+      ),
+    );
+  };
+}
+
 export function getPaymentStatus(tradeNo: string, sign: string): ThunkResponse<Payment> {
   return async (dispatch, _getState) => {
     return await dispatch(

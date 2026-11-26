@@ -109,14 +109,33 @@ type (
 )
 
 // RefundOrderView is one row of the user's orders page.
+type RefundDetailView struct {
+	ID           int        `json:"id"`
+	Status       string     `json:"status"`
+	Amount       int64      `json:"amount"`
+	ChannelID    string     `json:"channel_id,omitempty"`
+	ChannelName  string     `json:"channel_name,omitempty"`
+	AccountInfo  string     `json:"account_info,omitempty"`
+	QRCodeID     *int       `json:"qrcode_id,omitempty"`
+	QRCodePath   string     `json:"qrcode_path,omitempty"`
+	UserNote     string     `json:"user_note,omitempty"`
+	AdminNote    string     `json:"admin_note,omitempty"`
+	CalcSnapshot string     `json:"calc_snapshot,omitempty"`
+	HandledBy    *int       `json:"handled_by,omitempty"`
+	HandledAt    *time.Time `json:"handled_at,omitempty"`
+	CreatedAt    time.Time  `json:"created_at"`
+	UpdatedAt    time.Time  `json:"updated_at"`
+}
+
 type RefundOrderView struct {
-	Payment      map[string]any `json:"payment"`
-	RefundStatus string         `json:"refund_status,omitempty"`
-	RefundID     int            `json:"refund_id,omitempty"`
-	RefundReason string         `json:"refund_reason,omitempty"`
-	CalcEligible bool           `json:"calc_eligible"`
-	CalcAmount   int64          `json:"calc_amount"`
-	CalcReason   string         `json:"calc_reason,omitempty"`
+	Payment      map[string]any    `json:"payment"`
+	RefundStatus string            `json:"refund_status,omitempty"`
+	RefundID     int               `json:"refund_id,omitempty"`
+	RefundReason string            `json:"refund_reason,omitempty"`
+	Refund       *RefundDetailView `json:"refund,omitempty"`
+	CalcEligible bool              `json:"calc_eligible"`
+	CalcAmount   int64             `json:"calc_amount"`
+	CalcReason   string            `json:"calc_reason,omitempty"`
 }
 
 // fail converts an AppError into an API response.
@@ -142,14 +161,23 @@ func serviceError(err error, fallback string) serializer.Response {
 
 func paymentView(p *inventory.Payment) map[string]any {
 	return map[string]any{
-		"id":         p.ID,
-		"trade_no":   p.TradeNo,
-		"name":       p.Name,
-		"status":     p.Status,
-		"amount":     p.PriceUnit,
-		"price_mark": p.PriceMark,
-		"created_at": p.CreatedAt,
-		"provider":   ProviderID(p),
+		"id":                    p.ID,
+		"trade_no":              p.TradeNo,
+		"name":                  p.Name,
+		"status":                p.Status,
+		"amount":                p.PriceUnit,
+		"price_mark":            p.PriceMark,
+		"price_id":              p.PriceID,
+		"price_one_unit":        p.PriceOneUnit,
+		"qyt":                   p.Qyt,
+		"product_type":          int(p.ProductType),
+		"provider":              ProviderID(p),
+		"provider_id":           ProviderID(p),
+		"provider_reference_id": p.ProviderReferenceID,
+		"anonymous_email":       p.AnonymousEmail,
+		"language":              p.Language,
+		"created_at":            p.CreatedAt,
+		"updated_at":            p.UpdatedAt,
 	}
 }
 
@@ -221,6 +249,28 @@ func (s *ListOrdersService) List(c *gin.Context) serializer.Response {
 			if r.Status == inventory.RefundStatusRejected {
 				view.RefundReason = r.AdminNote
 			}
+			detail := &RefundDetailView{
+				ID:           r.ID,
+				Status:       r.Status,
+				Amount:       r.Amount,
+				ChannelID:    r.ChannelID,
+				ChannelName:  r.ChannelName,
+				AccountInfo:  r.AccountInfo,
+				QRCodeID:     r.QRCodeID,
+				UserNote:     r.UserNote,
+				AdminNote:    r.AdminNote,
+				CalcSnapshot: r.CalcSnapshot,
+				HandledBy:    r.HandledBy,
+				HandledAt:    r.HandledAt,
+				CreatedAt:    r.CreatedAt,
+				UpdatedAt:    r.UpdatedAt,
+			}
+			if r.QRCodeID != nil {
+				if qr, err := dep.VASClient().GetRefundQRCodeByID(c, *r.QRCodeID); err == nil {
+					detail.QRCodePath = qr.Path
+				}
+			}
+			view.Refund = detail
 		}
 		if cfg.Enabled && p.Status == paymentStatusFulfilled && view.RefundStatus == "" {
 			calc := estimate(c, cfg, p, user.ID, now)

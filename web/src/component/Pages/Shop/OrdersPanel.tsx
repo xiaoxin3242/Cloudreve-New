@@ -18,9 +18,11 @@ import {
   Typography,
 } from "@mui/material";
 import { LoadingButton } from "@mui/lab";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { useSnackbar } from "notistack";
+import { resumePayment } from "../../../api/api.ts";
+import { Payment, PaymentStatus } from "../../../api/dashboard.ts";
 import {
   refundCancelRequest,
   refundCreateRequest,
@@ -102,13 +104,21 @@ const statusViewOf = (order: RefundOrderView): { labelKey: string; color: "defau
   return { labelKey: "application:vas.paid", color: "success" };
 };
 
-const OrdersPanel = ({ refreshKey = 0 }: { refreshKey?: number }) => {
+const OrdersPanel = ({
+  refreshKey = 0,
+  onResumePayment,
+}: {
+  refreshKey?: number;
+  onResumePayment?: (payment: Payment) => void;
+}) => {
   const { t } = useTranslation();
   const dispatch = useAppDispatch();
   const { enqueueSnackbar } = useSnackbar();
   const [loading, setLoading] = useState(true);
   const [data, setData] = useState<RefundOrdersResponse>();
   const [refundTarget, setRefundTarget] = useState<RefundOrderView>();
+  const [detailOrder, setDetailOrder] = useState<RefundOrderView>();
+  const [resuming, setResuming] = useState(false);
   const [statusFilter, setStatusFilter] = useState<OrderFilter>("all");
   const loadSeq = useRef(0);
   // The shop page is reachable for guests; show a login hint instead of a
@@ -145,6 +155,32 @@ const OrdersPanel = ({ refreshKey = 0 }: { refreshKey?: number }) => {
     () => (data?.orders ?? []).filter((order) => statusFilter === "all" || orderFilterOf(order) === statusFilter),
     [data, statusFilter],
   );
+
+  const loadQRCodeUrl = useCallback(
+    (id: number) =>
+      dispatch(refundQRCodePreview(id)).then((res) =>
+        res?.url ? { url: res.url, expires: res.expires } : undefined,
+      ),
+    [dispatch],
+  );
+
+  const resume = () => {
+    if (!detailOrder || !onResumePayment) return;
+    setResuming(true);
+    dispatch(resumePayment(detailOrder.payment.id))
+      .then((payment) => {
+        setDetailOrder(undefined);
+        onResumePayment(payment);
+      })
+      .catch((e: Error) => {
+        enqueueSnackbar({
+          variant: "error",
+          message: e.message || t("application:refund.resumeFailed"),
+          action: DefaultCloseAction,
+        });
+      })
+      .finally(() => setResuming(false));
+  };
 
   return (
     <Box sx={{ mt: 2 }}>
@@ -246,6 +282,7 @@ const OrdersPanel = ({ refreshKey = 0 }: { refreshKey?: number }) => {
                       order={order}
                       currencyMark={currencyMark}
                       currencyUnit={currencyUnit}
+                      onOpen={() => setDetailOrder(order)}
                       onRefund={() => setRefundTarget(order)}
                       onRefunded={load}
                     />
@@ -255,6 +292,19 @@ const OrdersPanel = ({ refreshKey = 0 }: { refreshKey?: number }) => {
             </Table>
           </TableContainer>
         </>
+      )}
+      {detailOrder && (
+        <OrderDetailDialog
+          open
+          order={detailOrder}
+          currencyMark={currencyMark}
+          currencyUnit={currencyUnit}
+          qrLoader={loadQRCodeUrl}
+          resuming={resuming}
+          canResume={!!onResumePayment && detailOrder.payment.status === PaymentStatus.created}
+          onClose={() => setDetailOrder(undefined)}
+          onResume={resume}
+        />
       )}
       {refundTarget && data && (
         <RefundDialog
@@ -284,12 +334,14 @@ const OrderRow = ({
   order,
   currencyMark,
   currencyUnit,
+  onOpen,
   onRefund,
   onRefunded,
 }: {
   order: RefundOrderView;
   currencyMark: string;
   currencyUnit: number;
+  onOpen: () => void;
   onRefund: () => void;
   onRefunded: () => void;
 }) => {
@@ -325,7 +377,10 @@ const OrderRow = ({
   };
 
   return (
-    <TableRow sx={{ height: 52 }}>
+    <TableRow
+      sx={{ height: 52, cursor: "pointer", "&:hover": { bgcolor: "action.hover" } }}
+      onClick={onOpen}
+    >
       <TableCell sx={{ px: 1, height: 52 }}>
         <Tooltip title={payment.name} enterDelay={400}>
           <NoWrapTypography variant="body2" fontWeight={600} sx={{ fontSize: "inherit", lineHeight: "inherit" }}>
@@ -362,7 +417,7 @@ const OrderRow = ({
           </NoWrapTypography>
         </Tooltip>
       </TableCell>
-      <TableCell sx={{ px: 1 }}>
+      <TableCell sx={{ px: 1 }} onClick={(event) => event.stopPropagation()}>
         <Stack direction="row" spacing={0.5} alignItems="center" sx={{ flexWrap: "nowrap" }}>
           {order.refund_status === "pending" && order.refund_id ? (
             <LoadingButton size="small" variant="outlined" loading={canceling} onClick={cancel}>
@@ -399,6 +454,134 @@ const OrderRow = ({
         </Stack>
       </TableCell>
     </TableRow>
+  );
+};
+
+const DetailItem = ({ label, value }: { label: string; value?: ReactNode }) => (
+  <Box sx={{ minWidth: 0 }}>
+    <Typography variant="caption" color="text.secondary" sx={{ display: "block" }}>
+      {label}
+    </Typography>
+    <Typography variant="body2" noWrap title={typeof value === "string" ? value : undefined}>
+      {value || "-"}
+    </Typography>
+  </Box>
+);
+
+const OrderDetailDialog = ({
+  open,
+  order,
+  currencyMark,
+  currencyUnit,
+  qrLoader,
+  resuming,
+  canResume,
+  onClose,
+  onResume,
+}: {
+  open: boolean;
+  order: RefundOrderView;
+  currencyMark: string;
+  currencyUnit: number;
+  qrLoader: (id: number) => Promise<{ url: string; expires: number } | undefined>;
+  resuming: boolean;
+  canResume: boolean;
+  onClose: () => void;
+  onResume: () => void;
+}) => {
+  const { t } = useTranslation();
+  const payment = order.payment;
+  const isPoints = payment.provider === "points";
+  const unit = isPoints ? 1 : currencyUnit;
+  const mark = payment.price_mark || (isPoints ? t("application:vas.points") : currencyMark);
+  const status = statusViewOf(order);
+  const formatDate = (value?: string) => (value ? new Date(value).toLocaleString() : "-");
+  const refund = order.refund;
+
+  return (
+    <DraggableDialog
+      title={t("application:refund.orderDetail")}
+      hideOk
+      dialogProps={{ open, onClose, fullWidth: true, maxWidth: "sm" }}
+    >
+      <DialogContent sx={{ px: 3, pb: 2 }}>
+        <Stack spacing={2} sx={{ pt: 1 }}>
+          <Box>
+            <Typography variant="subtitle2" sx={{ mb: 1 }}>
+              {t("application:refund.paymentInfo")}
+            </Typography>
+            <Box
+              sx={{
+                display: "grid",
+                gridTemplateColumns: { xs: "1fr", sm: "repeat(2, minmax(0, 1fr))" },
+                gap: 1.5,
+              }}
+            >
+              <DetailItem label={t("application:refund.productName")} value={payment.name} />
+              <DetailItem label={t("application:refund.orderNo")} value={payment.trade_no} />
+              <DetailItem label={t("application:refund.orderStatus")} value={t(status.labelKey)} />
+              <DetailItem label={t("application:refund.orderAmount")} value={formatPrice(mark, payment.amount, unit)} />
+              <DetailItem label={t("application:refund.paidWith")} value={payment.provider} />
+              <DetailItem label={t("application:refund.providerRef")} value={payment.provider_reference_id} />
+              <DetailItem label={t("application:refund.createdAt")} value={formatDate(payment.created_at)} />
+              <DetailItem label={t("application:refund.updatedAt")} value={formatDate(payment.updated_at)} />
+              <DetailItem label={t("application:refund.email")} value={payment.anonymous_email} />
+              <DetailItem label={t("application:refund.language")} value={payment.language} />
+            </Box>
+          </Box>
+
+          {refund && (
+            <Box sx={{ borderTop: "1px solid", borderColor: "divider", pt: 2 }}>
+              <Typography variant="subtitle2" sx={{ mb: 1 }}>
+                {t("application:refund.refundInfo")}
+              </Typography>
+              <Box
+                sx={{
+                  display: "grid",
+                  gridTemplateColumns: { xs: "1fr", sm: "repeat(2, minmax(0, 1fr))" },
+                  gap: 1.5,
+                }}
+              >
+                <DetailItem label={t("application:refund.orderStatus")} value={t("application:refund.status." + refund.status)} />
+                <DetailItem label={t("application:refund.refundAmount")} value={formatPrice(mark, refund.amount, unit)} />
+                <DetailItem label={t("application:refund.refundChannel")} value={refund.channel_name || refund.channel_id} />
+                <DetailItem label={t("application:refund.refundAccount")} value={refund.account_info} />
+                <DetailItem label={t("application:refund.appliedAt")} value={formatDate(refund.created_at)} />
+                <DetailItem label={t("application:refund.handledAt")} value={formatDate(refund.handled_at)} />
+                <DetailItem label={t("application:refund.userNote")} value={refund.user_note} />
+                <DetailItem label={t("application:refund.adminNote")} value={refund.admin_note} />
+              </Box>
+              {refund.qrcode_id ? (
+                <Box sx={{ mt: 2 }}>
+                  <Typography variant="caption" color="text.secondary">
+                    {t("application:refund.qrcode")}
+                  </Typography>
+                  <Box sx={{ mt: 1 }}>
+                    <QRCodePreview
+                      id={refund.qrcode_id}
+                      loader={qrLoader}
+                      size={140}
+                      caption={refund.qrcode_path}
+                    />
+                  </Box>
+                </Box>
+              ) : null}
+            </Box>
+          )}
+
+          <Stack direction="row" spacing={1} justifyContent="flex-end" sx={{ pt: 1 }}>
+            {canResume && (
+              <LoadingButton variant="contained" loading={resuming} onClick={onResume}>
+                {t("application:refund.resumePayment")}
+              </LoadingButton>
+            )}
+            <Button variant="outlined" onClick={onClose}>
+              {t("application:refund.close")}
+            </Button>
+          </Stack>
+        </Stack>
+      </DialogContent>
+    </DraggableDialog>
   );
 };
 
