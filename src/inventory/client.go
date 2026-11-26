@@ -108,6 +108,14 @@ func EnsureDefaultSettings(ctx context.Context, client *ent.Client, kv cache.Dri
 		return err
 	}
 
+	// Refund mails shipped with built-in zh-CN/en-US templates. Repair only
+	// empty or missing entries; saved administrator content is never replaced.
+	repaired, err := ensureRefundMailTemplateLanguages(ctx, client)
+	if err != nil {
+		return err
+	}
+	changed += repaired
+
 	if changed > 0 {
 		if l != nil {
 			l.Info("Inserted or revived %d default setting(s).", changed)

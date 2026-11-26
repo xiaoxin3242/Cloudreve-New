@@ -347,6 +347,8 @@ const Settings = () => {
                     "mail_activation_template",
                     "mail_exceed_quota_template",
                     "mail_reset_template",
+                    "mail_refund_approved_template",
+                    "mail_refund_rejected_template",
                   ]}
                 >
                   <Email />

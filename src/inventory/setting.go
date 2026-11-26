@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"strings"
 
 	"github.com/cloudreve/Cloudreve/v4/ent"
 	"github.com/cloudreve/Cloudreve/v4/ent/setting"
@@ -866,6 +867,95 @@ var RedactedSettings = map[string]struct{}{
 	"oidc_client_secret":      {},
 	"realname_ojwyun_key":     {},
 	"realname_ojwyun_keycode": {},
+}
+
+type storedMailTemplate struct {
+	Language string `json:"language"`
+	Title    string `json:"title"`
+	Body     string `json:"body"`
+}
+
+// ensureRefundMailTemplateLanguages repairs refund mail templates that are
+// empty or missing the built-in Chinese/English entries. Existing non-empty
+// titles and bodies are preserved verbatim: upgrades must never wipe an
+// administrator's customization. Only missing languages and missing fields
+// are filled from DefaultSettings.
+func ensureRefundMailTemplateLanguages(ctx context.Context, client *ent.Client) (int, error) {
+	changed := 0
+	for _, key := range []string{"mail_refund_approved_template", "mail_refund_rejected_template"} {
+		var defaults []storedMailTemplate
+		if err := json.Unmarshal([]byte(DefaultSettings[key]), &defaults); err != nil {
+			return changed, fmt.Errorf("failed to parse default %s: %w", key, err)
+		}
+		defaultsByLang := make(map[string]storedMailTemplate, len(defaults))
+		for _, tpl := range defaults {
+			defaultsByLang[strings.ToLower(strings.TrimSpace(tpl.Language))] = tpl
+		}
+
+		row, err := client.Setting.Query().Where(setting.NameEQ(key)).Only(ctx)
+		if err != nil {
+			if ent.IsNotFound(err) {
+				// ensureSettingRows creates the row from DefaultSettings.
+				continue
+			}
+			return changed, fmt.Errorf("failed to query %s: %w", key, err)
+		}
+
+		var current []storedMailTemplate
+		if err := json.Unmarshal([]byte(row.Value), &current); err != nil || len(current) == 0 {
+			if row.Value == DefaultSettings[key] {
+				continue
+			}
+			if _, err := client.Setting.UpdateOne(row).SetValue(DefaultSettings[key]).Save(ctx); err != nil {
+				return changed, fmt.Errorf("failed to restore %s: %w", key, err)
+			}
+			changed++
+			continue
+		}
+
+		modified := false
+		indexByLang := make(map[string]int, len(current))
+		for i, tpl := range current {
+			indexByLang[strings.ToLower(strings.TrimSpace(tpl.Language))] = i
+		}
+		for _, lang := range []string{"zh-cn", "en-us"} {
+			def, ok := defaultsByLang[lang]
+			if !ok {
+				continue
+			}
+			idx, exists := indexByLang[lang]
+			if !exists {
+				current = append(current, def)
+				modified = true
+				continue
+			}
+			if current[idx].Title == "" {
+				current[idx].Title = def.Title
+				modified = true
+			}
+			if current[idx].Body == "" {
+				current[idx].Body = def.Body
+				modified = true
+			}
+		}
+		if !modified {
+			continue
+		}
+
+		data, err := json.Marshal(current)
+		if err != nil {
+			return changed, fmt.Errorf("failed to marshal %s: %w", key, err)
+		}
+		if string(data) == row.Value {
+			continue
+		}
+		if _, err := client.Setting.UpdateOne(row).SetValue(string(data)).Save(ctx); err != nil {
+			return changed, fmt.Errorf("failed to repair %s: %w", key, err)
+		}
+		changed++
+	}
+
+	return changed, nil
 }
 
 func init() {
