@@ -26,6 +26,7 @@ import { useAppDispatch, useAppSelector } from "../../../redux/hooks";
 import { loadSiteConfig } from "../../../redux/thunks/site";
 import SessionManager from "../../../session";
 import { formatPrice } from "../../../util";
+import { sanitizeHtml } from "../../../util/sanitizeHtml.ts";
 import DraggableDialog from "../../Dialogs/DraggableDialog";
 import CheckCircleFilled from "../../Icons/CheckCircleFilled";
 import CoinStack from "../../Icons/CoinStack";
@@ -42,6 +43,8 @@ export interface PurchaseDialogProps {
   specs?: ProductSpec[];
   /** SKU-level discount rate (percent) applied to the spec list prices. */
   discount?: number;
+  /** Optional sanitized HTML notice shown on the spec selection step. */
+  purchaseNotice?: string;
   onClose: () => void;
   onPaymentCompleted?: (payment: Payment) => void;
 }
@@ -62,6 +65,7 @@ const PurchaseDialog = ({
   duration,
   specs,
   discount,
+  purchaseNotice,
   onClose,
   onPaymentCompleted,
 }: PurchaseDialogProps) => {
@@ -125,6 +129,10 @@ const PurchaseDialog = ({
   const effectiveName = useMemo(
     () => (specsMode && specDisplayName ? `${name} ${specDisplayName}` : name),
     [specsMode, specDisplayName, name],
+  );
+  const safePurchaseNotice = useMemo(
+    () => (purchaseNotice?.trim() ? sanitizeHtml(purchaseNotice) : ""),
+    [purchaseNotice],
   );
 
   const paymentOptions = useMemo<PaymentOption[]>(() => {
@@ -458,6 +466,23 @@ const PurchaseDialog = ({
         )}
         {step === 0 && paymentSetting && (
           <Stack spacing={2} sx={{ pt: 1 }}>
+            {safePurchaseNotice && (
+              <Box
+                sx={{
+                  border: "1px solid",
+                  borderColor: "divider",
+                  borderRadius: 1.5,
+                  bgcolor: "action.hover",
+                  p: 1.5,
+                  fontSize: "0.85rem",
+                  wordBreak: "break-word",
+                  "& p": { m: 0 },
+                  "& p + p": { mt: 1 },
+                  "& img": { maxWidth: "100%", height: "auto" },
+                }}
+                dangerouslySetInnerHTML={{ __html: safePurchaseNotice }}
+              />
+            )}
             {specsMode && (
               <Stack spacing={1}>
                 <Typography variant="body2" color="text.secondary">

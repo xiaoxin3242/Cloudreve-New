@@ -1001,6 +1001,8 @@
     "priceInUnitsDes": "价格将显示为：",
     "chipLabel": "标签 (可选)",
     "chipLabelHelp": "显示在产品名称旁边的短文本标签。",
+    "purchaseNotice": "购买提示（HTML）",
+    "purchaseNoticeHelp": "在购买选择规格的弹窗中显示，可用于活动规则、使用说明等；支持 HTML 标签，留空则不显示。",
     "usePoints": "允许使用积分",
     "points": "积分",
     "pointsHelp": "购买此产品所需的积分数量。",

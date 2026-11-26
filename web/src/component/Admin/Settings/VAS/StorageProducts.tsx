@@ -96,6 +96,7 @@ const ProductDialog = ({ open, onClose, onSave, product, currencySymbol, currenc
     }
     const next = { ...values };
     next.chip = values.chip?.trim() ? values.chip : undefined;
+    next.purchase_notice = values.purchase_notice?.trim() ? values.purchase_notice.trim() : undefined;
     next.points = usePoints && values.points ? values.points : undefined;
     // Clean the spec list: drop incomplete rows, keep the first entry per day
     // count (days double as the spec id), and only persist when enabled.
@@ -199,6 +200,19 @@ const ProductDialog = ({ open, onClose, onSave, product, currencySymbol, currenc
                 />
                 <Typography variant="caption" color="text.secondary" sx={{ mt: 1 }}>
                   {t("settings.chipLabelHelp")}
+                </Typography>
+              </FormControl>
+            </SettingForm>
+            <SettingForm title={t("settings.purchaseNotice")} lgWidth={12}>
+              <FormControl fullWidth>
+                <DenseFilledTextField
+                  value={values.purchase_notice ?? ""}
+                  onChange={(e) => setValues({ ...values, purchase_notice: e.target.value })}
+                  multiline
+                  rows={4}
+                />
+                <Typography variant="caption" color="text.secondary" sx={{ mt: 1 }}>
+                  {t("settings.purchaseNoticeHelp")}
                 </Typography>
               </FormControl>
             </SettingForm>

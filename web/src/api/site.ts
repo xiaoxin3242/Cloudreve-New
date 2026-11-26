@@ -133,6 +133,8 @@ export interface StorageProduct {
   specs_enabled?: boolean;
   discount?: number;
   specs?: ProductSpec[];
+  /** Optional HTML notice shown in the purchase dialog. */
+  purchase_notice?: string;
 }
 
 export interface GroupProduct {
@@ -151,6 +153,8 @@ export interface GroupProduct {
   specs_enabled?: boolean;
   discount?: number;
   specs?: ProductSpec[];
+  /** Optional HTML notice shown in the purchase dialog. */
+  purchase_notice?: string;
 }
 
 /**

@@ -1001,6 +1001,8 @@
     "priceInUnitsDes": "Price will be displayed as:",
     "chipLabel": "Label (optional)",
     "chipLabelHelp": "A short text label displayed next to the product name",
+    "purchaseNotice": "Purchase notice (HTML)",
+    "purchaseNoticeHelp": "Shown in the purchase dialog where duration specs are selected; useful for promo rules or instructions. HTML is supported; leave empty to hide.",
     "usePoints": "Allow paying with points",
     "points": "Points",
     "pointsHelp": "Number of points required to purchase this product",

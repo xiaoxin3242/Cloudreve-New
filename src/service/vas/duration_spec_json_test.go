@@ -20,6 +20,7 @@ func TestProductConfigJSONFieldMapping(t *testing.T) {
 			"chip": "推荐",
 			"specs_enabled": true,
 			"discount": 85,
+			"purchase_notice": "<p>活动规则</p>",
 			"specs": [
 				{"days": 31, "label": "月付", "price": 1500, "points": 1500},
 				{"days": 93, "label": "季付", "price": 4000},
@@ -40,6 +41,9 @@ func TestProductConfigJSONFieldMapping(t *testing.T) {
 	}
 	if p.Discount != 85 {
 		t.Fatalf("discount = %d, want 85", p.Discount)
+	}
+	if p.PurchaseNotice != "<p>活动规则</p>" {
+		t.Fatalf("purchase_notice = %q", p.PurchaseNotice)
 	}
 	if len(p.Specs) != 3 {
 		t.Fatalf("specs = %d, want 3", len(p.Specs))
@@ -76,9 +80,10 @@ func TestProductConfigJSONRoundTrip(t *testing.T) {
 	src := groupProductConfig{
 		ID: "vip", Name: "VIP", GroupID: 3, Time: 2592000, Price: 1500,
 		durationSpecs: durationSpecs{
-			SpecsEnabled: true,
-			Discount:     90,
-			Specs:        []productSpec{{Days: 31, Label: "月付", Price: 1500}},
+			SpecsEnabled:   true,
+			Discount:       90,
+			PurchaseNotice: "<b>限时活动</b>",
+			Specs:          []productSpec{{Days: 31, Label: "月付", Price: 1500}},
 		},
 	}
 	data, err := json.Marshal([]groupProductConfig{src})
@@ -91,5 +96,8 @@ func TestProductConfigJSONRoundTrip(t *testing.T) {
 	}
 	if len(out) != 1 || !out[0].SpecsEnabled || out[0].Discount != 90 || len(out[0].Specs) != 1 {
 		t.Fatalf("round trip lost spec fields: %s", string(data))
+	}
+	if out[0].PurchaseNotice != "<b>限时活动</b>" {
+		t.Fatalf("round trip lost purchase_notice: %s", string(data))
 	}
 }

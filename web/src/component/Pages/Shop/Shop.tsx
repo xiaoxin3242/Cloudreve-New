@@ -59,6 +59,7 @@ interface PurchaseTarget {
   duration: number;
   specs?: ProductSpec[];
   discount?: number;
+  purchaseNotice?: string;
 }
 
 /** Cheapest discounted spec of a product, or undefined when it has none. */
@@ -377,6 +378,7 @@ const Shop = () => {
                         duration: product.time ?? 0,
                         specs: hasDurationSpecs(product) ? product.specs : undefined,
                         discount: product.discount,
+                        purchaseNotice: product.purchase_notice,
                       })
                     }
                   />
@@ -402,6 +404,7 @@ const Shop = () => {
                         duration: product.time ?? 0,
                         specs: hasDurationSpecs(product) ? product.specs : undefined,
                         discount: product.discount,
+                        purchaseNotice: product.purchase_notice,
                       })
                     }
                   />
@@ -423,6 +426,7 @@ const Shop = () => {
         duration={target?.duration ?? 0}
         specs={target?.specs}
         discount={target?.discount}
+        purchaseNotice={target?.purchaseNotice}
         onClose={() => setPurchaseOpen(false)}
         onPaymentCompleted={() => {
           dispatch(getCredit()).catch(() => undefined);

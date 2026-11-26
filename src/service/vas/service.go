@@ -391,9 +391,10 @@ type (
 	// durationSpecs carries the optional per-SKU spec configuration shared by
 	// storage products and membership SKUs.
 	durationSpecs struct {
-		SpecsEnabled bool          `json:"specs_enabled,omitempty"`
-		Discount     int           `json:"discount,omitempty"`
-		Specs        []productSpec `json:"specs,omitempty"`
+		SpecsEnabled   bool          `json:"specs_enabled,omitempty"`
+		Discount       int           `json:"discount,omitempty"`
+		Specs          []productSpec `json:"specs,omitempty"`
+		PurchaseNotice string        `json:"purchase_notice,omitempty"`
 	}
 )
 

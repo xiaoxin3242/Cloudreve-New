@@ -5,7 +5,7 @@ export interface ProductSpec {
   label?: string;
   /** List price in currency min units; per-spec discount wins over the SKU default. */
   price: number;
-  /** Optional per-spec discount percent (1-99); falls back to the SKU default discount. */
+  /** Optional per-spec discount percent (1-100; 100 means no discount); falls back to the SKU default discount. */
   discount?: number;
   /** Optional points price; when absent the spec is cash-only. */
   points?: number;
@@ -22,6 +22,8 @@ export interface StorageProduct {
   specs_enabled?: boolean;
   discount?: number;
   specs?: ProductSpec[];
+  /** Optional HTML notice shown in the purchase dialog. */
+  purchase_notice?: string;
 }
 
 export interface GroupProduct {
@@ -36,4 +38,6 @@ export interface GroupProduct {
   specs_enabled?: boolean;
   discount?: number;
   specs?: ProductSpec[];
+  /** Optional HTML notice shown in the purchase dialog. */
+  purchase_notice?: string;
 }
