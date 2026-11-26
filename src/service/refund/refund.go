@@ -83,10 +83,13 @@ type (
 	}
 
 	// AdminListRefundService lists refund requests for the admin console.
+	// Bound through controllers.FromQuery, so the tags must be `form`: gin
+	// falls back to the Go field name when the tag is missing, and "Page"
+	// never matches the lowercase `page` the admin console sends.
 	AdminListRefundService struct {
-		Page     int    `json:"page"`
-		PageSize int    `json:"page_size"`
-		Status   string `json:"status"`
+		Page     int    `form:"page"`
+		PageSize int    `form:"page_size"`
+		Status   string `form:"status"`
 	}
 
 	// QRCodePreviewService resolves a short-lived image URL for one QR code;

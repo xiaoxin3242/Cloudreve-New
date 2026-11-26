@@ -132,6 +132,11 @@ const RefundRequests = () => {
         setResolving(undefined);
         loadRequests();
       })
+      .catch(() => {
+        // The request row moved on (another admin, or the buyer withdrew it).
+        // Re-read so the table shows the real state instead of a stale pending row.
+        loadRequests();
+      })
       .finally(() => setLoading(false));
   };
 
@@ -207,7 +212,11 @@ const RefundRequests = () => {
                     >
                       {t("settings.refundAuditReview")}
                     </SecondaryButton>
-                  ) : null}
+                  ) : (
+                    <Typography variant="caption" color="text.secondary">
+                      {r.admin_note || "-"}
+                    </Typography>
+                  )}
                 </TableCell>
               </TableRow>
             ))}
