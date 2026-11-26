@@ -67,7 +67,12 @@ func Calculate(mode string, paid int64, totalDays int, expireAt *time.Time,
 			calc.Reason = "permanent entitlement cannot be refunded by remaining days"
 			return calc
 		}
-		if expireAt == nil || !expireAt.After(now) {
+		if expireAt == nil {
+			calc.Eligible = false
+			calc.Reason = "entitlement expiry not found"
+			return calc
+		}
+		if !expireAt.After(now) {
 			calc.Eligible = false
 			calc.Reason = "membership has expired"
 			return calc

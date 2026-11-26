@@ -713,7 +713,7 @@ func (c *vasClient) CreateStoragePack(ctx context.Context, args *CreateStoragePa
 }
 
 func (c *vasClient) ListStoragePacks(ctx context.Context, userID int) ([]*StoragePack, error) {
-	query := `SELECT id, name, active_since, expire_at, size, user_storage_packs FROM storage_packs`
+	query := `SELECT id, name, active_since, expire_at, size, user_storage_packs, payment_id FROM storage_packs`
 	var args []any
 	if userID > 0 {
 		query += ` WHERE user_storage_packs = ?`
@@ -733,9 +733,9 @@ func (c *vasClient) ListStoragePacks(ctx context.Context, userID int) ([]*Storag
 		pack := &StoragePack{}
 		var (
 			activeSince, expireAt sql.NullTime
-			owner                 sql.NullInt64
+			owner, paymentID      sql.NullInt64
 		)
-		if err := rows.Scan(&pack.ID, &pack.Name, &activeSince, &expireAt, &pack.Size, &owner); err != nil {
+		if err := rows.Scan(&pack.ID, &pack.Name, &activeSince, &expireAt, &pack.Size, &owner, &paymentID); err != nil {
 			return nil, fmt.Errorf("failed to scan storage pack: %w", err)
 		}
 		if activeSince.Valid {
@@ -747,6 +747,10 @@ func (c *vasClient) ListStoragePacks(ctx context.Context, userID int) ([]*Storag
 		if owner.Valid {
 			id := int(owner.Int64)
 			pack.UserID = &id
+		}
+		if paymentID.Valid {
+			id := int(paymentID.Int64)
+			pack.PaymentID = &id
 		}
 		res = append(res, pack)
 	}

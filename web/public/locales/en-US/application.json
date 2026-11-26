@@ -1713,6 +1713,7 @@
       "order amount is zero": "Order amount is zero",
       "permanent entitlement cannot be refunded by remaining days": "Permanent plans cannot be refunded by remaining days",
       "membership has expired": "The plan has expired",
+      "entitlement expiry not found": "Entitlement expiry not found; refund unavailable",
       "refund amount is below the minimum": "Refund amount is below the minimum"
     },
     "noChannels": "No refund channel is available yet, please contact the administrator",

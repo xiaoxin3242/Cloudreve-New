@@ -1715,6 +1715,7 @@
       "order amount is zero": "订单金额为零",
       "permanent entitlement cannot be refunded by remaining days": "永久套餐不支持按剩余天数退款",
       "membership has expired": "套餐已过期",
+      "entitlement expiry not found": "未找到套餐到期时间，暂不可退款",
       "refund amount is below the minimum": "退款金额低于最低退款额度"
     },
     "noChannels": "暂无可用退款渠道，请联系管理员",
