@@ -20,6 +20,7 @@ import {
   renameFile,
   restoreFile,
 } from "../../../redux/thunks/file.ts";
+import { openAppealForFile } from "../FileAudit/FileAuditDialogs.tsx";
 import { refreshFileList, uploadClicked, uploadFromClipboard } from "../../../redux/thunks/filemanager.ts";
 import { openViewers } from "../../../redux/thunks/viewer.ts";
 import AppFolder from "../../Icons/AppFolder.tsx";
@@ -42,6 +43,7 @@ import Info from "../../Icons/Info.tsx";
 import LinkOutlined from "../../Icons/LinkOutlined.tsx";
 import Open from "../../Icons/Open.tsx";
 import RenameOutlined from "../../Icons/RenameOutlined.tsx";
+import ShieldDismiss from "../../Icons/ShieldDismiss.tsx";
 import ShareOutlined from "../../Icons/ShareOutlined.tsx";
 import Tag from "../../Icons/Tag.tsx";
 import Upload from "../../Icons/Upload.tsx";
@@ -277,6 +279,14 @@ const ContextMenu = ({ fmIndex = 0 }: ContextMenuProps) => {
             <LinkOutlined fontSize="small" />
           </ListItemIcon>
           <ListItemText>{t("application:fileManager.getSourceLink")}</ListItemText>
+        </SquareMenuItem>
+      )}
+      {displayOpt.showAppeal && (
+        <SquareMenuItem onClick={() => dispatch(openAppealForFile(targets[0].id, targets[0].name))}>
+          <ListItemIcon>
+            <ShieldDismiss fontSize="small" />
+          </ListItemIcon>
+          <ListItemText>{t("application:fileManager.appealViolation")}</ListItemText>
         </SquareMenuItem>
       )}
     </>

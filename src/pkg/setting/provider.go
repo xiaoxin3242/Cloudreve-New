@@ -49,6 +49,13 @@ type (
 		Refund(ctx context.Context) *RefundSetting
 		RefundApprovedEmailTemplate(ctx context.Context) []EmailTemplate
 		RefundRejectedEmailTemplate(ctx context.Context) []EmailTemplate
+		// File audit notification mail templates (violation notice, appeal
+		// approved, appeal rejected).
+		FileAuditViolationEmailTemplate(ctx context.Context) []EmailTemplate
+		FileAuditAppealApprovedEmailTemplate(ctx context.Context) []EmailTemplate
+		FileAuditAppealRejectedEmailTemplate(ctx context.Context) []EmailTemplate
+		// FileAudit returns the file audit/moderation settings.
+		FileAudit(ctx context.Context) *FileAuditSetting
 		// CaptchaType returns the type of captcha used.
 		CaptchaType(ctx context.Context) CaptchaType
 		// ReCaptcha returns the Google reCaptcha settings.
@@ -1085,6 +1092,74 @@ func (s *settingProvider) RefundRejectedEmailTemplate(ctx context.Context) []Ema
 		return []EmailTemplate{}
 	}
 	return templates
+}
+
+// FileAuditViolationEmailTemplate returns the violation notice mail templates.
+func (s *settingProvider) FileAuditViolationEmailTemplate(ctx context.Context) []EmailTemplate {
+	return s.emailTemplates(ctx, "mail_audit_violation_template")
+}
+
+// FileAuditAppealApprovedEmailTemplate returns the appeal-approved templates.
+func (s *settingProvider) FileAuditAppealApprovedEmailTemplate(ctx context.Context) []EmailTemplate {
+	return s.emailTemplates(ctx, "mail_audit_appeal_approved_template")
+}
+
+// FileAuditAppealRejectedEmailTemplate returns the appeal-rejected templates.
+func (s *settingProvider) FileAuditAppealRejectedEmailTemplate(ctx context.Context) []EmailTemplate {
+	return s.emailTemplates(ctx, "mail_audit_appeal_rejected_template")
+}
+
+// emailTemplates loads a JSON-encoded mail template list by setting name.
+func (s *settingProvider) emailTemplates(ctx context.Context, key string) []EmailTemplate {
+	src := s.getString(ctx, key, "[]")
+	var templates []EmailTemplate
+	if err := json.Unmarshal([]byte(src), &templates); err != nil {
+		return []EmailTemplate{}
+	}
+	return templates
+}
+
+// FileAuditSetting configures the file audit/moderation feature.
+type FileAuditSetting struct {
+	// Enabled toggles the whole feature. When false no file is blocked.
+	Enabled bool `json:"file_audit_enabled"`
+	// ViolationReasons is the admin-maintained reason library for quick pick.
+	ViolationReasons []string `json:"file_audit_violation_reasons"`
+	// ViolationNoticeHTML is the custom HTML shown when a blocked file is
+	// downloaded / previewed / linked. {{ .Reason }} holds the reason.
+	ViolationNoticeHTML string `json:"file_audit_violation_notice_html,omitempty"`
+	// AppealIntroHTML is the custom HTML shown at the top of the appeal dialog.
+	AppealIntroHTML string `json:"file_audit_appeal_intro_html,omitempty"`
+	// AppealResultHTML is the custom HTML appended to appeal result notices.
+	AppealResultHTML string `json:"file_audit_appeal_result_html,omitempty"`
+	// NotifyOwner emails the file owner on mark / appeal resolution.
+	NotifyOwner bool `json:"file_audit_notify_owner"`
+	// Appeal image archive, mirroring the refund QR code archive.
+	ImageOwnerUID     int    `json:"file_audit_appeal_image_owner_uid"`
+	ImageFolder       string `json:"file_audit_appeal_image_folder"`
+	ImageMaxSize      int64  `json:"file_audit_appeal_image_max_size"`
+	ImageMaxPerAppeal int    `json:"file_audit_appeal_image_max_per_appeal"`
+}
+
+// FileAudit returns the file audit settings. Never nil.
+func (s *settingProvider) FileAudit(ctx context.Context) *FileAuditSetting {
+	reasonsRaw := s.getString(ctx, "file_audit_violation_reasons", "[]")
+	var reasons []string
+	if err := json.Unmarshal([]byte(reasonsRaw), &reasons); err != nil || reasons == nil {
+		reasons = []string{}
+	}
+	return &FileAuditSetting{
+		Enabled:             s.getBooleanCompat(ctx, "file_audit_enabled", "file_audit_enabled", false),
+		ViolationReasons:    reasons,
+		ViolationNoticeHTML: s.getStringCompat(ctx, "file_audit_violation_notice_html", "file_audit_violation_notice_html", ""),
+		AppealIntroHTML:     s.getStringCompat(ctx, "file_audit_appeal_intro_html", "file_audit_appeal_intro_html", ""),
+		AppealResultHTML:    s.getStringCompat(ctx, "file_audit_appeal_result_html", "file_audit_appeal_result_html", ""),
+		NotifyOwner:         s.getBooleanCompat(ctx, "file_audit_notify_owner", "file_audit_notify_owner", false),
+		ImageOwnerUID:       s.getIntCompat(ctx, "file_audit_appeal_image_owner_uid", "file_audit_appeal_image_owner_uid", 1),
+		ImageFolder:         s.getStringCompat(ctx, "file_audit_appeal_image_folder", "file_audit_appeal_image_folder", "/违规申诉举证"),
+		ImageMaxSize:        s.getInt64Compat(ctx, "file_audit_appeal_image_max_size", "file_audit_appeal_image_max_size", 2097152),
+		ImageMaxPerAppeal:   s.getIntCompat(ctx, "file_audit_appeal_image_max_per_appeal", "file_audit_appeal_image_max_per_appeal", 3),
+	}
 }
 
 // PaymentSetting mirrors Pro's JSON `payment` setting.

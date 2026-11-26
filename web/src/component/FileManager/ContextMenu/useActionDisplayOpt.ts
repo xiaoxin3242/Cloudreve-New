@@ -83,6 +83,7 @@ export interface DisplayOption {
   showRelocate?: boolean;
   showPermission?: boolean;
   showResetThumb?: boolean;
+  showAppeal?: boolean;
 
   andCapability?: Boolset;
   orCapability?: Boolset;
@@ -334,6 +335,12 @@ export const getActionOpt = (
     !display.hasTrashFile &&
     parentUrl.fs() != Filesystem.share &&
     (!targets[0].metadata || !targets[0].metadata[Metadata.restore_uri]);
+  display.showAppeal =
+    targets.length == 1 &&
+    display.hasFile &&
+    targets[0].owned &&
+    !display.hasTrashFile &&
+    parentUrl.fs() == Filesystem.my;
   display.showResetThumb =
     display.hasFile &&
     !display.hasFolder &&

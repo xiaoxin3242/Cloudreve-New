@@ -2,6 +2,7 @@ import AbuseReportList from "./Abuse/AbuseReportList";
 import EntitySetting from "./Entity/EntitySetting";
 import AuditLogList from "./Event/AuditLogList";
 import FileSetting from "./File/FileSetting";
+import FileAuditSetting from "./File/FileAuditSetting";
 import FileSystem from "./FileSystem/Filesystem";
 import EditGroup from "./Group/EditGroup/EditGroup";
 import GroupSetting from "./Group/GroupSetting";
@@ -31,6 +32,7 @@ export {
   EditStoragePolicy,
   EntitySetting,
   FileSetting,
+  FileAuditSetting,
   FileSystem,
   GroupSetting,
   Home,

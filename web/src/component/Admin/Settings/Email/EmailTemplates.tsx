@@ -151,6 +151,39 @@ const EmailTemplates: React.FC = () => {
         { value: "settings.refundReason", name: "{{ .Refund.Reason }}", example: "-" },
       ],
     },
+    {
+      key: "mail_audit_violation_template",
+      title: "auditViolationEmailTemplate",
+      description: "auditViolationEmailTemplateDes",
+      magicVars: [
+        ...commonMagicVars,
+        ...userMagicVars,
+        { value: "fileAudit.magicFileName", name: "{{ .FileName }}", example: "report.pdf" },
+        { value: "fileAudit.magicReason", name: "{{ .Reason }}", example: "Copyright infringement" },
+      ],
+    },
+    {
+      key: "mail_audit_appeal_approved_template",
+      title: "auditAppealApprovedEmailTemplate",
+      description: "auditAppealApprovedEmailTemplateDes",
+      magicVars: [
+        ...commonMagicVars,
+        ...userMagicVars,
+        { value: "fileAudit.magicFileName", name: "{{ .FileName }}", example: "report.pdf" },
+        { value: "fileAudit.magicNote", name: "{{ .Note }}", example: "Appeal accepted" },
+      ],
+    },
+    {
+      key: "mail_audit_appeal_rejected_template",
+      title: "auditAppealRejectedEmailTemplate",
+      description: "auditAppealRejectedEmailTemplateDes",
+      magicVars: [
+        ...commonMagicVars,
+        ...userMagicVars,
+        { value: "fileAudit.magicFileName", name: "{{ .FileName }}", example: "report.pdf" },
+        { value: "fileAudit.magicNote", name: "{{ .Note }}", example: "Evidence insufficient" },
+      ],
+    },
   ];
 
   return (

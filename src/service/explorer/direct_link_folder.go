@@ -322,6 +322,18 @@ func RedirectFolderSubLink(c *gin.Context, name, subpath string) error {
 	}
 
 	reuseCtx := context.WithValue(ctx, manager.DirectLinkReuseCtx{}, true)
+
+	// File audit gate: a child flagged as violating must not be reachable via
+	// the folder sub-path either. GetDirectLink below enforces the same rule
+	// (its guard turns the request into an error), but checking here renders
+	// the friendly blocked page instead of a bare 404 JSON.
+	if child.Type() != types.FileTypeFolder {
+		if err := inventory.FileAuditEnsureAllowed(c, child.ID(), inventory.FileAuditActionDirectLink); err != nil {
+			shortlink.ViolatedPage(c, dep, child.ID())
+			return nil
+		}
+	}
+
 	links, linkErr := m.GetDirectLink(reuseCtx, childUri)
 	if linkErr != nil || len(links) == 0 {
 		return serializer.NewError(serializer.CodeNotFound, "failed to generate the child direct link", linkErr)

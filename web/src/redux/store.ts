@@ -4,12 +4,14 @@ import { loadSiteConfig, updateSiteConfig } from "./thunks/site.ts";
 import siteConfigSliceReducer from "./siteConfigSlice";
 import globalStateSliceReducer from "./globalStateSlice";
 import fileManagerSliceReducer from "./fileManagerSlice.ts";
+import fileAuditReducer from "./fileAuditSlice";
 
 export const store = configureStore({
   reducer: {
     siteConfig: siteConfigSliceReducer,
     globalState: globalStateSliceReducer,
     fileManager: fileManagerSliceReducer,
+    fileAudit: fileAuditReducer,
   },
   devTools: process.env.NODE_ENV !== "production",
 });

@@ -547,7 +547,8 @@
     "logDirectLinkDownloaded": "Downloaded via a <0>direct link</0>",
     "logRelocate": "Relocated storage policy to {{newPolicy}}",
     "myPermissions": "My permissions",
-    "inheritedFromParent": "(Inherited from parent)"
+    "inheritedFromParent": "(Inherited from parent)",
+    "appealViolation": "Appeal violation"
   },
   "shortlink": {
     "title": "My short links",
@@ -1661,7 +1662,7 @@
     "refundAccount": "Payout account",
     "appliedAt": "Applied at",
     "handledAt": "Handled at",
-    "userNote": "Your note",
+    "userNote": "Note (optional)",
     "adminNote": "Admin note",
     "qrcode": "Payout QR code",
     "resumePayment": "Pay again",
@@ -1704,7 +1705,6 @@
     "qrcodeClickToZoom": "Click the image to zoom in",
     "deleteQrcode": "Delete selected QR code",
     "accountInfo": "Payout account",
-    "userNote": "Note (optional)",
     "submitRequest": "Submit refund request",
     "notEligible": "Not refundable: {{reason}}",
     "refresh": "Refresh",
@@ -1720,5 +1720,38 @@
     "qrcodeFormat": "Only PNG / JPG images are accepted",
     "qrcodeTooLarge": "Image exceeds the size limit",
     "estimatedRefund": "Estimated refund amount"
+  },
+  "fileAudit": {
+    "violationTitle": "File flagged as violating",
+    "violationMessage": "This file has been flagged as violating by the administrator and related access has been restricted.",
+    "violationReasonLabel": "Violation reason",
+    "violationAppealHint": "To appeal, right-click the file in the file list and choose \"Appeal violation\" to submit your explanation and evidence.",
+    "understood": "Got it",
+    "close": "Close",
+    "appealTitle": "Appeal violation",
+    "appealTarget": "Appealing file: {{name}}",
+    "appealReasonLabel": "Appeal reason",
+    "appealReasonHelp": "Explain why this file complies with the rules. Attach evidence screenshots (PNG/JPEG) if needed.",
+    "appealReasonRequired": "Please enter the appeal reason",
+    "appealUploadImage": "Upload evidence ({{current}}/{{max}})",
+    "appealImageLimitReached": "At most {{max}} images per appeal",
+    "appealImageType": "Only PNG or JPEG images are accepted",
+    "appealImageTooLarge": "Image exceeds the size limit (max {{max}}MB)",
+    "appealImageUploadFailed": "Failed to upload the evidence image, please retry",
+    "appealSubmit": "Submit appeal",
+    "appealSubmitFailed": "Submission failed: an appeal may already be under review, or the file is not eligible",
+    "appealAlreadyUnderReview": "An appeal for this file is already under review, please wait for the result",
+    "appealSubmitted": "Appeal submitted, please wait for the administrator to review it",
+    "appealQuickReasons": "Quick pick from the reason library",
+    "appealStatus": {
+      "pending": "Under review",
+      "approved": "Approved",
+      "rejected": "Rejected"
+    },
+    "myAppealsTitle": "My appeals",
+    "myAppealsEmpty": "No appeals yet",
+    "myAppealsView": "View appeal progress",
+    "myAppealReason": "Appeal reason",
+    "myAppealNote": "Administrator note"
   }
 }

@@ -23,6 +23,7 @@ import (
 	"github.com/cloudreve/Cloudreve/v4/pkg/util"
 	"github.com/cloudreve/Cloudreve/v4/routers"
 	"github.com/cloudreve/Cloudreve/v4/service/audit"
+	file_audit "github.com/cloudreve/Cloudreve/v4/service/file_audit"
 	"github.com/cloudreve/Cloudreve/v4/service/realname"
 	"github.com/cloudreve/Cloudreve/v4/service/vas"
 	"github.com/gin-gonic/gin"
@@ -87,6 +88,8 @@ func (s *server) Start() error {
 		s.dbClient = s.dep.DBClient()
 		// Install the real-name guard used by lower-level packages.
 		realname.RegisterGuard(s.dep)
+		// Install the file audit guard used by lower-level packages.
+		file_audit.RegisterGuard(s.dep)
 		// TODO: make sure all dep is initialized before server start.
 		s.dep.LockSystem()
 		s.dep.UAParser()

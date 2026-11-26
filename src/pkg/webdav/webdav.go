@@ -277,6 +277,17 @@ func handlePut(c *gin.Context, user *ent.User, fm manager.FileManager) (status i
 	m := manager.NewFileManager(dependency.FromContext(ctx), user)
 	defer m.Recycle()
 
+	// File audit guard: overwriting an existing violating file is blocked
+	// unless its audit record allows WebDAV modification. New files are
+	// unaffected.
+	if uri != nil {
+		if existing, getErr := fm.Get(c, uri); getErr == nil && existing.Type() == types.FileTypeFile {
+			if err := inventory.FileAuditEnsureAllowed(c, existing.ID(), inventory.FileAuditActionWebDAVModify); err != nil {
+				return purposeStatusCodeFromError(err), err
+			}
+		}
+	}
+
 	// Update file
 	res, err := m.Update(ctx, fileData)
 	if err != nil {
@@ -352,6 +363,12 @@ func handleGetHeadPost(c *gin.Context, user *ent.User, fm manager.FileManager) (
 
 	if target.Type() != types.FileTypeFile {
 		return http.StatusMethodNotAllowed, nil
+	}
+
+	// File audit guard: a violating file may block WebDAV downloads
+	// depending on its audit record flags.
+	if err := inventory.FileAuditEnsureAllowed(c, target.ID(), inventory.FileAuditActionWebDAVDownload); err != nil {
+		return purposeStatusCodeFromError(err), err
 	}
 
 	es, err := fm.GetEntitySource(c, target.PrimaryEntityID())
@@ -525,6 +542,18 @@ func handlePropfind(c *gin.Context, user *ent.User, fm manager.FileManager) (sta
 
 	mw := multistatusWriter{w: c.Writer}
 	walkFn := func(f fs.File, level int) error {
+		// File audit guard: a violating file hidden from WebDAV is skipped
+		// from the listing entirely (its own entry; children are unaffected).
+		if f.Type() == types.FileTypeFile {
+			if auditErr := inventory.FileAuditEnsureAllowed(c, f.ID(), inventory.FileAuditActionWebDAVVisible); auditErr != nil {
+				var appErr serializer.AppError
+				if errors.As(auditErr, &appErr) && appErr.Code == serializer.CodeFileViolated {
+					return nil
+				}
+				return auditErr
+			}
+		}
+
 		var pstats []Propstat
 		if pf.Propname != nil {
 			pnames, err := propnames(c, f, fm)
@@ -803,6 +832,8 @@ func purposeStatusCodeFromError(err error) int {
 			return http.StatusLocked
 		case serializer.CodeObjectExist:
 			return http.StatusMethodNotAllowed
+		case serializer.CodeFileViolated:
+			return http.StatusForbidden
 		}
 	}
 

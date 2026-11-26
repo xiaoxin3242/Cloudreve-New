@@ -247,6 +247,39 @@ type (
 		ListRefundsForUser(ctx context.Context, userID int) ([]*RefundRequest, error)
 		// ListRefundsAdmin lists refund requests for the admin console.
 		ListRefundsAdmin(ctx context.Context, args *RefundListArgs) (*RefundListResult, error)
+
+		// CreateAuditRecord appends a file audit record; the latest record per
+		// file is the file's current audit state.
+		CreateAuditRecord(ctx context.Context, rec *FileAuditRecord) (*FileAuditRecord, error)
+		// GetAuditRecordByID returns one audit record.
+		GetAuditRecordByID(ctx context.Context, id int) (*FileAuditRecord, error)
+		// LatestAuditRecords returns the current audit record per file id.
+		LatestAuditRecords(ctx context.Context, fileIDs []int) (map[int]*FileAuditRecord, error)
+		// GetLatestAuditRecord returns the current audit record of one file,
+		// or nil when the file has never been audited.
+		GetLatestAuditRecord(ctx context.Context, fileID int) (*FileAuditRecord, error)
+		// ListAuditRecords lists audit history for the admin console.
+		ListAuditRecords(ctx context.Context, args *FileAuditListArgs) (*FileAuditListResult, error)
+		// CreateAuditAppeal inserts a user appeal.
+		CreateAuditAppeal(ctx context.Context, appeal *FileAuditAppeal) (*FileAuditAppeal, error)
+		// GetAuditAppealByID returns one appeal.
+		GetAuditAppealByID(ctx context.Context, id int) (*FileAuditAppeal, error)
+		// ListAuditAppealsForUser lists one user's appeals.
+		ListAuditAppealsForUser(ctx context.Context, userID int) ([]*FileAuditAppeal, error)
+		// ListAuditAppeals lists appeals for the admin console.
+		ListAuditAppeals(ctx context.Context, args *FileAuditAppealListArgs) (*FileAuditAppealListResult, error)
+		// GetActiveAuditAppeal returns the pending appeal of one file, if any.
+		GetActiveAuditAppeal(ctx context.Context, fileID int) (*FileAuditAppeal, error)
+		// UpdateAuditAppeal updates an appeal's status/note.
+		UpdateAuditAppeal(ctx context.Context, id int, fields *AuditAppealUpdateFields) error
+		// CreateAuditAppealImage registers an evidence image archived in the
+		// admin drive.
+		CreateAuditAppealImage(ctx context.Context, img *FileAuditAppealImage) (*FileAuditAppealImage, error)
+		// GetAuditAppealImageByID looks up an image without owner filter; the
+		// caller must enforce owner/admin authorization.
+		GetAuditAppealImageByID(ctx context.Context, id int) (*FileAuditAppealImage, error)
+		// CountAuditAppealImages counts archived images of one user.
+		CountAuditAppealImages(ctx context.Context, userID int) (int, error)
 		// UpdateRefundRequest applies status/admin edits to a request.
 		UpdateRefundRequest(ctx context.Context, id int, fields *RefundUpdateFields) error
 		// CountRefundsByUserAndStatus counts a user's requests in one status.

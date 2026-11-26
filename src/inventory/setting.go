@@ -406,68 +406,130 @@ type MailTemplateContent struct {
 	RefundNoteRejected   string // 未通过原因 / Reason
 	RefundTailApproved   string
 	RefundTailRejected   string
+
+	// Built-in file audit notification templates (same shared mail shell).
+	// Runtime variables: {{ .FileName }}, {{ .Reason }}, {{ .Note }}.
+	AuditViolationTitle string // 文件违规通知 / File flagged as violating
+	AuditApprovedTitle  string // 申诉已通过 / Appeal approved
+	AuditRejectedTitle  string // 申诉未通过 / Appeal rejected
+	AuditItemRight      string // 文件审核 / File audit
+	AuditStatusLeft     string // 审核状态 / Status
+	AuditStatusViolated string // 已违规 / Violating
+	AuditStatusRestored string // 已恢复 / Restored
+	AuditStatusKept     string // 维持违规 / Still violating
+	AuditFileLabel      string // 文件 / File
+	AuditReasonLabel    string // 违规原因 / Reason
+	AuditNoteLabel      string // 审核备注 / Admin note
+	AuditTailViolation  string
+	AuditTailApproved   string
+	AuditTailRejected   string
 }
 
 var mailTemplateContents = []MailTemplateContent{
 	{
-		Language:        "en-US",
-		EmailIsAutoSend: "This email is sent automatically.",
-		ActiveTitle:     "Confirm your account",
-		ActiveDes:       "Please click the button below to confirm your email address and finish setting up your account. This link is valid for 24 hours.",
-		ActiveButton:    "Confirm",
-		ResetTitle:      "Reset your password",
-		ResetDes:        "Please click the button below to reset your password. This link is valid for 1 hour.",
-		ResetButton:     "Reset",
+		Language:             "en-US",
+		EmailIsAutoSend:      "This email is sent automatically.",
+		ActiveTitle:          "Confirm your account",
+		ActiveDes:            "Please click the button below to confirm your email address and finish setting up your account. This link is valid for 24 hours.",
+		ActiveButton:         "Confirm",
+		ResetTitle:           "Reset your password",
+		ResetDes:             "Please click the button below to reset your password. This link is valid for 1 hour.",
+		ResetButton:          "Reset",
 		RefundApprovedTitle:  "Refund approved",
 		RefundRejectedTitle:  "Refund rejected",
 		RefundRejectedButton: "Refund rejected",
-		RefundItemRight:  "Refund request",
-		RefundTotalLeft:  "Refund amount",
-		RefundTradeNoLabel:  "Order No.",
-		RefundNoteApproved:  "Admin note",
-		RefundNoteRejected:  "Reason",
-		RefundTailApproved:  "The refund will be issued via the payout method you provided. Contact the site administrator if you have any questions.",
-		RefundTailRejected:  "Unfortunately your refund request was not approved. Contact the site administrator if you have any questions.",
+		RefundItemRight:      "Refund request",
+		RefundTotalLeft:      "Refund amount",
+		RefundTradeNoLabel:   "Order No.",
+		RefundNoteApproved:   "Admin note",
+		RefundNoteRejected:   "Reason",
+		RefundTailApproved:   "The refund will be issued via the payout method you provided. Contact the site administrator if you have any questions.",
+		RefundTailRejected:   "Unfortunately your refund request was not approved. Contact the site administrator if you have any questions.",
+
+		AuditViolationTitle: "File flagged as violating",
+		AuditApprovedTitle:  "Appeal approved",
+		AuditRejectedTitle:  "Appeal rejected",
+		AuditItemRight:      "File audit",
+		AuditStatusLeft:     "Status",
+		AuditStatusViolated: "Violating",
+		AuditStatusRestored: "Restored",
+		AuditStatusKept:     "Still violating",
+		AuditFileLabel:      "File",
+		AuditReasonLabel:    "Reason",
+		AuditNoteLabel:      "Admin note",
+		AuditTailViolation:  "You can submit an appeal for this file via its context menu after signing in.",
+		AuditTailApproved:   "The file has been restored and is accessible again.",
+		AuditTailRejected:   "The file stays flagged as violating. Contact the site administrator if you have any questions.",
 	},
 	{
-		Language:        "zh-CN",
-		EmailIsAutoSend: "此邮件由系统自动发送。",
-		ActiveTitle:     "激活你的账号",
-		ActiveDes:       "请点击下方按钮确认你的电子邮箱并完成账号注册，此链接有效期为 24 小时。",
-		ActiveButton:    "确认激活",
-		ResetTitle:      "重设密码",
-		ResetDes:        "请点击下方按钮重设你的密码，此链接有效期为 1 小时。",
-		ResetButton:     "重设密码",
+		Language:             "zh-CN",
+		EmailIsAutoSend:      "此邮件由系统自动发送。",
+		ActiveTitle:          "激活你的账号",
+		ActiveDes:            "请点击下方按钮确认你的电子邮箱并完成账号注册，此链接有效期为 24 小时。",
+		ActiveButton:         "确认激活",
+		ResetTitle:           "重设密码",
+		ResetDes:             "请点击下方按钮重设你的密码，此链接有效期为 1 小时。",
+		ResetButton:          "重设密码",
 		RefundApprovedTitle:  "退款已通过",
 		RefundRejectedTitle:  "退款未通过",
 		RefundRejectedButton: "退款未通过",
-		RefundItemRight:  "退款申请",
-		RefundTotalLeft:  "退款金额",
-		RefundTradeNoLabel:  "订单号",
-		RefundNoteApproved:  "审核备注",
-		RefundNoteRejected:  "未通过原因",
-		RefundTailApproved:  "退款金额将按您提供的收款方式完成打款，如果对此退款有疑问，请联系站点管理人员。",
-		RefundTailRejected:  "很抱歉您的退款申请未能通过审核，如对此结果有疑问，请联系站点管理人员。",
+		RefundItemRight:      "退款申请",
+		RefundTotalLeft:      "退款金额",
+		RefundTradeNoLabel:   "订单号",
+		RefundNoteApproved:   "审核备注",
+		RefundNoteRejected:   "未通过原因",
+		RefundTailApproved:   "退款金额将按您提供的收款方式完成打款，如果对此退款有疑问，请联系站点管理人员。",
+		RefundTailRejected:   "很抱歉您的退款申请未能通过审核，如对此结果有疑问，请联系站点管理人员。",
+
+		AuditViolationTitle: "文件违规通知",
+		AuditApprovedTitle:  "申诉已通过",
+		AuditRejectedTitle:  "申诉未通过",
+		AuditItemRight:      "文件审核",
+		AuditStatusLeft:     "审核状态",
+		AuditStatusViolated: "已违规",
+		AuditStatusRestored: "已恢复",
+		AuditStatusKept:     "维持违规",
+		AuditFileLabel:      "文件",
+		AuditReasonLabel:    "违规原因",
+		AuditNoteLabel:      "审核备注",
+		AuditTailViolation:  "登录站点后，您可以在该文件的右键菜单中发起违规申诉。",
+		AuditTailApproved:   "文件已恢复正常访问。",
+		AuditTailRejected:   "文件仍处于违规拦截状态，如有疑问请联系站点管理人员。",
 	},
 	{
-		Language:        "zh-TW",
-		EmailIsAutoSend: "此郵件由系統自動發送。",
-		ActiveTitle:     "激活你的帳號",
-		ActiveDes:       "請點擊下方按鈕確認你的電子郵箱並完成帳號註冊，此連結有效期為 24 小時。",
-		ActiveButton:    "確認激活",
-		ResetTitle:      "重設密碼",
-		ResetDes:        "請點擊下方按鈕重設你的密碼，此連結有效期為 1 小時。",
-		ResetButton:     "重設密碼",
+		Language:             "zh-TW",
+		EmailIsAutoSend:      "此郵件由系統自動發送。",
+		ActiveTitle:          "激活你的帳號",
+		ActiveDes:            "請點擊下方按鈕確認你的電子郵箱並完成帳號註冊，此連結有效期為 24 小時。",
+		ActiveButton:         "確認激活",
+		ResetTitle:           "重設密碼",
+		ResetDes:             "請點擊下方按鈕重設你的密碼，此連結有效期為 1 小時。",
+		ResetButton:          "重設密碼",
 		RefundApprovedTitle:  "退款已通過",
 		RefundRejectedTitle:  "退款未通過",
 		RefundRejectedButton: "退款未通過",
-		RefundItemRight:  "退款申請",
-		RefundTotalLeft:  "退款金額",
-		RefundTradeNoLabel:  "訂單編號",
-		RefundNoteApproved:  "審核備註",
-		RefundNoteRejected:  "未通過原因",
-		RefundTailApproved:  "退款金額將按您提供的收款方式完成打款，如果對此退款有疑問，請聯繫站點管理人員。",
-		RefundTailRejected:  "很抱歉您的退款申請未能通過審核，如對此結果有疑問，請聯繫站點管理人員。",
+		RefundItemRight:      "退款申請",
+		RefundTotalLeft:      "退款金額",
+		RefundTradeNoLabel:   "訂單編號",
+		RefundNoteApproved:   "審核備註",
+		RefundNoteRejected:   "未通過原因",
+		RefundTailApproved:   "退款金額將按您提供的收款方式完成打款，如果對此退款有疑問，請聯繫站點管理人員。",
+		RefundTailRejected:   "很抱歉您的退款申請未能通過審核，如對此結果有疑問，請聯繫站點管理人員。",
+
+		AuditViolationTitle: "檔案違規通知",
+		AuditApprovedTitle:  "申訴已通過",
+		AuditRejectedTitle:  "申訴未通過",
+		AuditItemRight:      "檔案審核",
+		AuditStatusLeft:     "審核狀態",
+		AuditStatusViolated: "已違規",
+		AuditStatusRestored: "已恢復",
+		AuditStatusKept:     "維持違規",
+		AuditFileLabel:      "檔案",
+		AuditReasonLabel:    "違規原因",
+		AuditNoteLabel:      "審核備註",
+		AuditTailViolation:  "登入站點後，您可以在該檔案的右鍵選單中發起違規申訴。",
+		AuditTailApproved:   "檔案已恢復正常存取。",
+		AuditTailRejected:   "檔案仍處於違規攔截狀態，如有疑問請聯繫站點管理人員。",
 	},
 	{
 		Language:        "de-DE",
@@ -636,6 +698,16 @@ var DefaultSettings = map[string]string{
 	"vas_refund_qrcode_folder":                   `/退款收款码`,
 	"vas_refund_qrcode_max_size":                 `2097152`,
 	"vas_refund_qrcode_max_per_user":             `3`,
+	"file_audit_enabled":                         `0`,
+	"file_audit_violation_reasons":               `["违反法律法规","侵犯版权","色情低俗","垃圾广告","恶意软件"]`,
+	"file_audit_violation_notice_html":           ``,
+	"file_audit_appeal_intro_html":               ``,
+	"file_audit_appeal_result_html":              ``,
+	"file_audit_notify_owner":                    `0`,
+	"file_audit_appeal_image_owner_uid":          `1`,
+	"file_audit_appeal_image_folder":             `/违规申诉举证`,
+	"file_audit_appeal_image_max_size":           `2097152`,
+	"file_audit_appeal_image_max_per_appeal":     `3`,
 	"vas_currency_unit":                          `100`,
 	"vas_payment_providers":                      `[]`,
 	"vas_storage_products":                       `[]`,
@@ -881,8 +953,27 @@ type storedMailTemplate struct {
 // administrator's customization. Only missing languages and missing fields
 // are filled from DefaultSettings.
 func ensureRefundMailTemplateLanguages(ctx context.Context, client *ent.Client) (int, error) {
+	return ensureMailTemplateLanguages(ctx, client,
+		"mail_refund_approved_template", "mail_refund_rejected_template")
+}
+
+// ensureFileAuditMailTemplateLanguages does the same repair for the built-in
+// file audit notification templates on upgraded installations.
+func ensureFileAuditMailTemplateLanguages(ctx context.Context, client *ent.Client) (int, error) {
+	return ensureMailTemplateLanguages(ctx, client,
+		"mail_audit_violation_template",
+		"mail_audit_appeal_approved_template",
+		"mail_audit_appeal_rejected_template")
+}
+
+// ensureMailTemplateLanguages repairs the given mail template settings that
+// are empty or missing the built-in Chinese/English entries. Existing
+// non-empty titles and bodies are preserved verbatim: upgrades must never
+// wipe an administrator's customization. Only missing languages and missing
+// fields are filled from DefaultSettings.
+func ensureMailTemplateLanguages(ctx context.Context, client *ent.Client, keys ...string) (int, error) {
 	changed := 0
-	for _, key := range []string{"mail_refund_approved_template", "mail_refund_rejected_template"} {
+	for _, key := range keys {
 		var defaults []storedMailTemplate
 		if err := json.Unmarshal([]byte(DefaultSettings[key]), &defaults); err != nil {
 			return changed, fmt.Errorf("failed to parse default %s: %w", key, err)
@@ -1121,6 +1212,83 @@ func init() {
 	}
 	DefaultSettings["mail_refund_approved_template"] = buildRefundMails(true)
 	DefaultSettings["mail_refund_rejected_template"] = buildRefundMails(false)
+
+	// Built-in file audit notification mails reuse the same receipt-style
+	// shell: the order-number slot renders the file name, and the status word
+	// is baked into the template per variant so admins can edit it. Missing
+	// translations fall back to English.
+	buildAuditMail := func(violation, approved bool) string {
+		var enFallback MailTemplateContent
+		for _, lc := range mailTemplateContents {
+			if lc.Language == "en-US" {
+				enFallback = lc
+				break
+			}
+		}
+		pick := func(v, fb string) string {
+			if v == "" {
+				return fb
+			}
+			return v
+		}
+		mails := []map[string]string{}
+		for _, langContents := range mailTemplateContents {
+			var title, status, noteLabel, noteValue, tail string
+			itemRight := pick(langContents.AuditItemRight, enFallback.AuditItemRight)
+			fileLabel := pick(langContents.AuditFileLabel, enFallback.AuditFileLabel)
+			statusLeft := pick(langContents.AuditStatusLeft, enFallback.AuditStatusLeft)
+			sig := langContents.EmailIsAutoSend
+			if sig == "" {
+				sig = enFallback.EmailIsAutoSend
+			}
+			switch {
+			case violation:
+				title = pick(langContents.AuditViolationTitle, enFallback.AuditViolationTitle)
+				status = pick(langContents.AuditStatusViolated, enFallback.AuditStatusViolated)
+				noteLabel = pick(langContents.AuditReasonLabel, enFallback.AuditReasonLabel)
+				noteValue = `{{ .Reason }}`
+				tail = pick(langContents.AuditTailViolation, enFallback.AuditTailViolation)
+			case approved:
+				title = pick(langContents.AuditApprovedTitle, enFallback.AuditApprovedTitle)
+				status = pick(langContents.AuditStatusRestored, enFallback.AuditStatusRestored)
+				noteLabel = pick(langContents.AuditNoteLabel, enFallback.AuditNoteLabel)
+				noteValue = `{{ .Note }}`
+				tail = pick(langContents.AuditTailApproved, enFallback.AuditTailApproved)
+			default:
+				title = pick(langContents.AuditRejectedTitle, enFallback.AuditRejectedTitle)
+				status = pick(langContents.AuditStatusKept, enFallback.AuditStatusKept)
+				noteLabel = pick(langContents.AuditNoteLabel, enFallback.AuditNoteLabel)
+				noteValue = `{{ .Note }}`
+				tail = pick(langContents.AuditTailRejected, enFallback.AuditTailRejected)
+			}
+			body := util.Replace(map[string]string{
+				"[[ .Lang ]]":            langContents.Language,
+				"[[ .Title ]]":           title,
+				"[[ .ItemRight ]]":       itemRight,
+				"[[ .TotalLeft ]]":       statusLeft,
+				"[[ .TotalRight ]]":      status,
+				"[[ .TradeNoLabel ]]":    fileLabel,
+				"{{ .Payment.TradeNo }}": "{{ .FileName }}",
+				"[[ .NoteLabel ]]":       noteLabel,
+				"[[ .NoteValue ]]":       noteValue,
+				"[[ .Tail ]]":            tail,
+				"[[ .Sig ]]":             sig,
+			}, defaultRefundMailShell)
+			mails = append(mails, map[string]string{
+				"language": langContents.Language,
+				"title":    "[{{ .CommonContext.SiteBasic.Name }}] " + title,
+				"body":     body,
+			})
+		}
+		data, err := json.Marshal(mails)
+		if err != nil {
+			panic(err)
+		}
+		return string(data)
+	}
+	DefaultSettings["mail_audit_violation_template"] = buildAuditMail(true, false)
+	DefaultSettings["mail_audit_appeal_approved_template"] = buildAuditMail(false, true)
+	DefaultSettings["mail_audit_appeal_rejected_template"] = buildAuditMail(false, false)
 
 	key := make([]byte, 32)
 	if _, err := io.ReadFull(rand.Reader, key); err != nil {

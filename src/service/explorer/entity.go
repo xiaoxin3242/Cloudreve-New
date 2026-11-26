@@ -63,6 +63,31 @@ func (s *EntityDownloadService) Serve(c *gin.Context) error {
 
 	isDownload := c.Query(routes.IsDownloadQuery) != ""
 	isThumb := c.Query(routes.IsThumbQuery) != ""
+
+	// File audit re-check at serve time: a signed content URL can outlive the
+	// flag (the file may be marked violating between the URL being issued and
+	// the actual transfer, including through share downloads). One entity can
+	// be referenced by several files (deduplication), so every referencing
+	// file is checked - a single violating parent blocks the content.
+	auditAction := inventory.FileAuditActionPreview
+	if isDownload && !isThumb {
+		auditAction = inventory.FileAuditActionDownload
+	}
+	if entity != nil && entity.Model() != nil {
+		refFiles, refErr := entity.Model().QueryFile().All(c.Request.Context())
+		if refErr != nil {
+			return fmt.Errorf("failed to load referencing files: %w", refErr)
+		}
+		for _, refFile := range refFiles {
+			if err := inventory.FileAuditEnsureAllowed(c.Request.Context(), refFile.ID, auditAction); err != nil {
+				// The public cache header was already set; a blocked response
+				// must never be cached by browsers or CDN edges.
+				c.Header("Cache-Control", "no-store, no-cache, must-revalidate")
+				return err
+			}
+		}
+	}
+
 	if isDownload && !isThumb {
 		entry := &audit.LogEntry{Name: s.Name}
 		if entitySource.Entity() != nil {

@@ -87,6 +87,10 @@ func InitializeDBClient(l logging.Logger,
 		return nil, err
 	}
 
+	if err := EnsureFileAuditSchema(ctx, client, l); err != nil {
+		return nil, err
+	}
+
 	if err := EnsureGroupPolicySchema(ctx, client, l); err != nil {
 		return nil, err
 	}
@@ -111,6 +115,13 @@ func EnsureDefaultSettings(ctx context.Context, client *ent.Client, kv cache.Dri
 	// Refund mails shipped with built-in zh-CN/en-US templates. Repair only
 	// empty or missing entries; saved administrator content is never replaced.
 	repaired, err := ensureRefundMailTemplateLanguages(ctx, client)
+	if err != nil {
+		return err
+	}
+	changed += repaired
+
+	// File audit notification mails ship with the same built-in templates.
+	repaired, err = ensureFileAuditMailTemplateLanguages(ctx, client)
 	if err != nil {
 		return err
 	}

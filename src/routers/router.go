@@ -20,15 +20,16 @@ import (
 	"github.com/cloudreve/Cloudreve/v4/service/basic"
 	diag "github.com/cloudreve/Cloudreve/v4/service/diagnostics"
 	"github.com/cloudreve/Cloudreve/v4/service/explorer"
+	fileauditsvc "github.com/cloudreve/Cloudreve/v4/service/file_audit"
 	"github.com/cloudreve/Cloudreve/v4/service/node"
 	"github.com/cloudreve/Cloudreve/v4/service/oauth"
+	refundsvc "github.com/cloudreve/Cloudreve/v4/service/refund"
 	"github.com/cloudreve/Cloudreve/v4/service/setting"
 	sharesvc "github.com/cloudreve/Cloudreve/v4/service/share"
 	"github.com/cloudreve/Cloudreve/v4/service/shortlink"
 	ssosvc "github.com/cloudreve/Cloudreve/v4/service/sso"
 	usersvc "github.com/cloudreve/Cloudreve/v4/service/user"
 	vasvc "github.com/cloudreve/Cloudreve/v4/service/vas"
-	refundsvc "github.com/cloudreve/Cloudreve/v4/service/refund"
 	"github.com/gin-contrib/cors"
 	"github.com/gin-contrib/gzip"
 	"github.com/gin-gonic/gin"
@@ -865,6 +866,33 @@ func initMasterRouter(dep dependency.Dep) *gin.Engine {
 				controllers.FromQuery[explorer.FileThumbService](explorer.FileThumbParameterCtx{}),
 				controllers.Thumb,
 			)
+			// 文件审计：批量查询文件违规状态（用户侧徽标与拦截提示）
+			file.POST("audit/status",
+				controllers.FromJSON[fileauditsvc.UserStatusService](fileauditsvc.UserStatusParamCtx{}),
+				controllers.FileAuditStatus,
+			)
+			// 文件审计：弹窗所需的审计配置（违规提示/申诉引导 HTML 等）
+			file.GET("audit/notice",
+				controllers.FileAuditNotice,
+			)
+			// 文件审计：提交违规申诉
+			file.POST("audit/appeal",
+				controllers.FromJSON[fileauditsvc.CreateAppealService](fileauditsvc.CreateAppealParamCtx{}),
+				controllers.FileAuditCreateAppeal,
+			)
+			// 文件审计：我的申诉列表
+			file.GET("audit/appeals",
+				controllers.FileAuditListMyAppeals,
+			)
+			// 文件审计：上传申诉举证图片
+			file.POST("audit/image",
+				controllers.FileAuditUploadImage,
+			)
+			// 文件审计：查看本人举证图片
+			file.GET("audit/image/:id/preview",
+				controllers.FromUri[fileauditsvc.PreviewAppealImageService](fileauditsvc.PreviewImageParamCtx{}),
+				controllers.FileAuditPreviewImage,
+			)
 			// Delete files
 			file.DELETE("",
 				middleware.RequiredScopes(types.ScopeFilesWrite),
@@ -1224,10 +1252,10 @@ func initMasterRouter(dep dependency.Dep) *gin.Engine {
 				adminRefund := admin.Group("refund")
 				{
 					adminRefund.GET("qrcodes/:id/preview",
-					controllers.FromUri[refundsvc.QRCodePreviewService](refundsvc.QRCodePreviewParamCtx{}),
-					controllers.RefundAdminQRCodePreview,
-				)
-				adminRefund.GET("list",
+						controllers.FromUri[refundsvc.QRCodePreviewService](refundsvc.QRCodePreviewParamCtx{}),
+						controllers.RefundAdminQRCodePreview,
+					)
+					adminRefund.GET("list",
 						controllers.FromQuery[refundsvc.AdminListRefundService](refundsvc.AdminListRefundParamCtx{}),
 						controllers.RefundAdminList,
 					)
@@ -1698,6 +1726,33 @@ func initMasterRouter(dep dependency.Dep) *gin.Engine {
 						middleware.RequiredScopes(types.ScopeAdminWrite),
 						controllers.FromJSON[adminsvc.BatchFileService](adminsvc.BatchFileParamCtx{}),
 						controllers.AdminBatchDeleteFile,
+					)
+					// 文件审计：标记违规 / 恢复正常
+					file.POST("audit/mark",
+						middleware.RequiredScopes(types.ScopeAdminWrite),
+						controllers.FromJSON[fileauditsvc.AdminMarkService](fileauditsvc.AdminMarkParamCtx{}),
+						controllers.FileAuditAdminMark,
+					)
+					// 文件审计：审计记录历史
+					file.GET("audit/records",
+						controllers.FromQuery[fileauditsvc.AdminListRecordsService](fileauditsvc.AdminListRecordsParamCtx{}),
+						controllers.FileAuditAdminListRecords,
+					)
+					// 文件审计：违规申诉列表
+					file.GET("audit/appeals",
+						controllers.FromQuery[fileauditsvc.AdminListAppealsService](fileauditsvc.AdminListAppealsParamCtx{}),
+						controllers.FileAuditAdminListAppeals,
+					)
+					// 文件审计：处理申诉
+					file.POST("audit/appeals/:id/resolve",
+						middleware.RequiredScopes(types.ScopeAdminWrite),
+						controllers.FromJSON[fileauditsvc.AdminResolveAppealService](fileauditsvc.AdminResolveAppealParamCtx{}),
+						controllers.FileAuditAdminResolveAppeal,
+					)
+					// 文件审计：管理员查看申诉举证图片
+					file.GET("audit/image/:id/preview",
+						controllers.FromUri[fileauditsvc.PreviewAppealImageService](fileauditsvc.PreviewImageParamCtx{}),
+						controllers.FileAuditAdminPreviewImage,
 					)
 				}
 

@@ -440,6 +440,77 @@ func NewQuotaExceedEmail(ctx context.Context, settings setting.Provider, user *e
 	return renderEmailTemplates("quota", selected, quotaCtx.templateData())
 }
 
+// FileAuditContext contains the variables available to the built-in file audit
+// notification mails (violation notice and appeal result).
+type FileAuditContext struct {
+	*CommonContext
+	User     *ent.User
+	FileName string
+	Reason   string
+	Note     string
+}
+
+func (c FileAuditContext) templateData() map[string]any {
+	return map[string]any{
+		"CommonContext": c.CommonContext.templateData(),
+		"User":          c.User,
+		"FileName":      c.FileName,
+		"Reason":        c.Reason,
+		"Note":          c.Note,
+	}
+}
+
+// NewFileAuditViolationEmail renders the violation notice for a flagged file.
+func NewFileAuditViolationEmail(ctx context.Context, settings setting.Provider, user *ent.User,
+	fileName, reason string) (string, string, error) {
+	templates := settings.FileAuditViolationEmailTemplate(ctx)
+	if len(templates) == 0 {
+		return "", "", fmt.Errorf("file audit violation email template not configured")
+	}
+	selected := selectTemplate(templates, user)
+	auditCtx := FileAuditContext{
+		CommonContext: commonContext(ctx, settings),
+		User:          user,
+		FileName:      fileName,
+		Reason:        reason,
+	}
+	return renderEmailTemplates("audit_violation", selected, auditCtx.templateData())
+}
+
+// NewFileAuditAppealApprovedEmail renders the appeal-approved notification.
+func NewFileAuditAppealApprovedEmail(ctx context.Context, settings setting.Provider, user *ent.User,
+	fileName, note string) (string, string, error) {
+	templates := settings.FileAuditAppealApprovedEmailTemplate(ctx)
+	if len(templates) == 0 {
+		return "", "", fmt.Errorf("file audit appeal approved email template not configured")
+	}
+	selected := selectTemplate(templates, user)
+	auditCtx := FileAuditContext{
+		CommonContext: commonContext(ctx, settings),
+		User:          user,
+		FileName:      fileName,
+		Note:          note,
+	}
+	return renderEmailTemplates("audit_appeal_approved", selected, auditCtx.templateData())
+}
+
+// NewFileAuditAppealRejectedEmail renders the appeal-rejected notification.
+func NewFileAuditAppealRejectedEmail(ctx context.Context, settings setting.Provider, user *ent.User,
+	fileName, note string) (string, string, error) {
+	templates := settings.FileAuditAppealRejectedEmailTemplate(ctx)
+	if len(templates) == 0 {
+		return "", "", fmt.Errorf("file audit appeal rejected email template not configured")
+	}
+	selected := selectTemplate(templates, user)
+	auditCtx := FileAuditContext{
+		CommonContext: commonContext(ctx, settings),
+		User:          user,
+		FileName:      fileName,
+		Note:          note,
+	}
+	return renderEmailTemplates("audit_appeal_rejected", selected, auditCtx.templateData())
+}
+
 func renderEmailTemplates(name string, selected setting.EmailTemplate, data map[string]any) (string, string, error) {
 	tmplTitle, err := template.New(name + "Title").Funcs(emailFuncMap).Parse(selected.Title)
 	if err != nil {

@@ -221,6 +221,11 @@ AdminNavigationItems = [
     path: "/admin/file",
   },
   {
+    label: "dashboard:nav.fileAudit",
+    icon: [Warning, WarningOutlined],
+    path: "/admin/file-audit",
+  },
+  {
     label: "dashboard:nav.entities",
     icon: [BoxMultipleFilled, BoxMultiple],
     path: "/admin/blob",

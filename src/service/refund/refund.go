@@ -10,16 +10,16 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/cloudreve/Cloudreve/v4/application/dependency"
-	"github.com/cloudreve/Cloudreve/v4/service/audit"
 	"github.com/cloudreve/Cloudreve/v4/ent"
 	"github.com/cloudreve/Cloudreve/v4/inventory"
+	"github.com/cloudreve/Cloudreve/v4/inventory/types"
 	"github.com/cloudreve/Cloudreve/v4/pkg/email"
-	"github.com/cloudreve/Cloudreve/v4/pkg/filemanager/manager"
 	"github.com/cloudreve/Cloudreve/v4/pkg/filemanager/fs"
+	"github.com/cloudreve/Cloudreve/v4/pkg/filemanager/manager"
 	"github.com/cloudreve/Cloudreve/v4/pkg/serializer"
 	"github.com/cloudreve/Cloudreve/v4/pkg/setting"
+	"github.com/cloudreve/Cloudreve/v4/service/audit"
 )
-
 
 type (
 	ListOrdersParamCtx         struct{}
@@ -545,6 +545,12 @@ func (s *UploadQRCodeService) Upload(c *gin.Context) serializer.Response {
 		File: file,
 	}
 	mgr := manager.NewFileManager(dep, owner)
+	// The archive folder may not exist yet (fresh deployment or the admin
+	// changed the setting); dbfs Create is idempotent and chain-creates
+	// missing ancestors, so this is safe to call on every upload.
+	if err := ensureQrcodeFolder(c, mgr, folder); err != nil {
+		return fail(serializer.NewError(serializer.CodeUploadFailed, "Failed to prepare the archive folder", err))
+	}
 	session, err := mgr.PrepareUpload(c, req)
 	if err != nil {
 		return fail(serializer.NewError(serializer.CodeUploadFailed, "Failed to store QR code", err))
@@ -607,26 +613,61 @@ func (s *QRCodePreviewService) Preview(c *gin.Context, allowAny bool) serializer
 	if !allowAny && qr.UserID != user.ID {
 		return serializer.Response{Code: serializer.CodeNoPermissionErr, Msg: "Forbidden"}
 	}
-	// The image lives in the archive owner's drive; resolve it with that
-	// account so a short-lived signed URL can be generated.
-	owner, err := dep.UserClient().GetByIDWithGroup(c, qr.UserID)
-	if err != nil || owner == nil || owner.ID <= 0 {
-		return serviceError(err, "Archive account not found")
-	}
 	uri, err := fs.NewUriFromString("cloudreve://my" + qr.Path)
 	if err != nil {
 		return fail(serializer.NewError(serializer.CodeParamErr, "Invalid QR code path", err))
 	}
-	mgr := manager.NewFileManager(dep, owner)
-	defer mgr.Recycle()
-	urls, expire, err := mgr.GetEntityUrls(c, []manager.GetEntityUrlArgs{{URI: uri}}, fs.WithIsDownload(false))
-	if err != nil || len(urls) == 0 {
-		return fail(serializer.NewError(serializer.CodeUploadFailed, "Failed to resolve QR code image", err))
+	// The image lives in the archive owner's drive (cfg.QRCodeOwnerUID), NOT
+	// the uploader's: qr.UserID only records who submitted the code and is
+	// used for ownership checks. Resolve with the configured archive account
+	// first, then fall back to the recorded uploader in case the archive
+	// setting changed after the upload, so historical records keep working.
+	var lastErr error
+	for _, uid := range archiveOwnerCandidates(dep.SettingProvider().Refund(c).QRCodeOwnerUID, qr.UserID) {
+		owner, err := dep.UserClient().GetByIDWithGroup(c, uid)
+		if err != nil || owner == nil || owner.ID <= 0 {
+			lastErr = err
+			continue
+		}
+		mgr := manager.NewFileManager(dep, owner)
+		urls, expire, err := mgr.GetEntityUrls(c, []manager.GetEntityUrlArgs{{URI: uri}}, fs.WithIsDownload(false))
+		mgr.Recycle()
+		if err == nil && len(urls) > 0 {
+			return serializer.Response{Data: map[string]any{
+				"url":     urls[0].Url,
+				"expires": expire,
+			}}
+		}
+		lastErr = err
 	}
-	return serializer.Response{Data: map[string]any{
-		"url":     urls[0].Url,
-		"expires": expire,
-	}}
+	if lastErr == nil {
+		lastErr = fmt.Errorf("no URL generated for %q", qr.Path)
+	}
+	return failWithDetail(serializer.CodeUploadFailed, "Failed to resolve QR code image", lastErr)
+}
+
+// archiveOwnerCandidates lists the drive accounts an archived image may live
+// in: the currently configured archive account first, then the uploader
+// recorded on the row as a fallback for rows created under an older setting.
+func archiveOwnerCandidates(configuredUID, recordUID int) []int {
+	res := make([]int, 0, 2)
+	if configuredUID > 0 {
+		res = append(res, configuredUID)
+	}
+	if recordUID > 0 && (len(res) == 0 || res[0] != recordUID) {
+		res = append(res, recordUID)
+	}
+	return res
+}
+
+// failWithDetail returns an error response carrying the underlying cause so
+// storage-resolution failures can be diagnosed from the API response.
+func failWithDetail(code int, msg string, err error) serializer.Response {
+	detail := ""
+	if err != nil {
+		detail = err.Error()
+	}
+	return serializer.Response{Code: code, Msg: msg, Error: detail}
 }
 
 // AdminList returns refund requests for the admin console.
@@ -661,10 +702,10 @@ func (s *AdminListRefundService) List(c *gin.Context) serializer.Response {
 		row := adminRow{RefundRequest: *r}
 		if p, err := dep.VASClient().GetPaymentByID(c, r.PaymentID); err == nil {
 			row.Payment = map[string]any{
-				"id":        p.ID,
-				"name":      p.Name,
-				"trade_no":  p.TradeNo,
-				"amount":    p.PriceUnit,
+				"id":          p.ID,
+				"name":        p.Name,
+				"trade_no":    p.TradeNo,
+				"amount":      p.PriceUnit,
 				"price_mark":  p.PriceMark,
 				"provider_id": ProviderID(p),
 				"created_at":  p.CreatedAt,
@@ -883,4 +924,19 @@ func sendRefundMail(c *gin.Context, dep dependency.Dep, user *ent.User, payment 
 	audit.Record(c, audit.EventEmailSent, &audit.LogEntry{
 		EmailTo: user.Email, EmailTitle: title,
 	}, audit.WithUser(user.ID))
+}
+
+// ensureQrcodeFolder creates the QR code archive folder chain when missing.
+func ensureQrcodeFolder(c *gin.Context, mgr manager.FileManager, folder string) error {
+	folder = strings.TrimSuffix(folder, "/")
+	if folder == "" {
+		// Root always exists.
+		return nil
+	}
+	uri, err := fs.NewUriFromString("cloudreve://my" + folder)
+	if err != nil {
+		return err
+	}
+	_, err = mgr.Create(c, uri, types.FileTypeFolder)
+	return err
 }

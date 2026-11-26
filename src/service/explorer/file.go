@@ -26,6 +26,7 @@ import (
 	"github.com/cloudreve/Cloudreve/v4/service/audit"
 	diag "github.com/cloudreve/Cloudreve/v4/service/diagnostics"
 	"github.com/cloudreve/Cloudreve/v4/service/realname"
+	"github.com/cloudreve/Cloudreve/v4/service/shortlink"
 	"github.com/gin-gonic/gin"
 	"github.com/gofrs/uuid"
 	"github.com/samber/lo"
@@ -88,10 +89,32 @@ func (service *ArchiveService) DownloadArchived(c *gin.Context) error {
 	c.Header("Content-Disposition", "attachment;")
 	c.Header("Content-Type", "application/zip")
 
+	// The archive session can outlive the flag: re-check every file at the
+	// actual download moment.
+	if err := ensureAuditAllowed(c, fm, archiveSession.Uris, inventory.FileAuditActionDownload); err != nil {
+		return err
+	}
+
 	if _, err := fm.CreateArchive(c, archiveSession.Uris, c.Writer); err != nil {
 		return serializer.NewError(serializer.CodeIOFailed, "Failed to create archive", err)
 	}
 
+	return nil
+}
+
+// ensureAuditAllowed rejects when any of the uris points to a file flagged as
+// violating whose audit record forbids the action. Non-file nodes and paths
+// that cannot be resolved are ignored (other checks handle them).
+func ensureAuditAllowed(ctx context.Context, fm manager.FileManager, uris []*fs.URI, action string) error {
+	for _, uri := range uris {
+		file, err := fm.Get(ctx, uri)
+		if err != nil || file.Type() != types.FileTypeFile {
+			continue
+		}
+		if err := inventory.FileAuditEnsureAllowed(ctx, file.ID(), action); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 
@@ -415,6 +438,12 @@ func (s *FileURLService) GetArchiveDownloadSession(c *gin.Context) (*FileURLResp
 		return nil, serializer.NewError(serializer.CodeParamErr, "unknown uri", err)
 	}
 
+	fm := manager.NewFileManager(dep, user)
+	defer fm.Recycle()
+	if err := ensureAuditAllowed(c, fm, uris, inventory.FileAuditActionDownload); err != nil {
+		return nil, err
+	}
+
 	if !user.Edges.Group.Permissions.Enabled(int(types.GroupPermissionArchiveDownload)) {
 		return nil, serializer.NewError(serializer.CodeGroupNotAllowed, "", nil)
 	}
@@ -458,6 +487,16 @@ func (s *FileURLService) Get(c *gin.Context) (*FileURLResponse, error) {
 	uris, err := fs.NewUriFromStrings(s.Uris...)
 	if err != nil {
 		return nil, serializer.NewError(serializer.CodeParamErr, "unknown uri", err)
+	}
+
+	// A file flagged as violating by the audit system may not be downloaded
+	// or previewed; resolve every URI to its file first.
+	auditAction := inventory.FileAuditActionPreview
+	if s.Download {
+		auditAction = inventory.FileAuditActionDownload
+	}
+	if err := ensureAuditAllowed(c, m, uris, auditAction); err != nil {
+		return nil, err
 	}
 
 	// Request entity URL
@@ -943,6 +982,15 @@ func RedirectDirectLink(c *gin.Context, name string, download bool) error {
 	}
 	if linkType == inventory.DirectLinkTypeFolder {
 		return RedirectFolderDirectLink(c, name)
+	}
+
+	// A file flagged as violating by the audit system may not be served via
+	// direct links, including anonymous visits and links issued before the
+	// flag. The blocked page mirrors the short link one so an anonymous
+	// visitor never sees a raw JSON error.
+	if err := inventory.FileAuditEnsureAllowed(c, dl.Edges.File.ID, inventory.FileAuditActionDirectLink); err != nil {
+		shortlink.ViolatedPage(c, dep, dl.Edges.File.ID)
+		return nil
 	}
 
 	m := manager.NewFileManager(dep, dl.Edges.File.Edges.Owner)

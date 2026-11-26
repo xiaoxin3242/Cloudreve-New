@@ -427,6 +427,12 @@ func (s *CreateViewerSessionService) Create(c *gin.Context) (*ViewerSessionRespo
 		return nil, serializer.NewError(serializer.CodeParamErr, "unknown viewer id", err)
 	}
 
+	// File audit guard: a violating file cannot be opened in the online
+	// viewer unless its audit record allows preview access.
+	if err := ensureAuditAllowed(c, m, []*fs.URI{uri}, inventory.FileAuditActionPreview); err != nil {
+		return nil, err
+	}
+
 	viewerSession, err := m.CreateViewerSession(c, uri, s.Version, targetViewer)
 	if err != nil {
 		return nil, err

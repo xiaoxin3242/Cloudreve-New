@@ -547,7 +547,8 @@
     "logDirectLinkDownloaded": "通过<0>直链</0>读取了此对象",
     "logRelocate": "将存储策略转移至 {{newPolicy}}",
     "myPermissions": "我的权限",
-    "inheritedFromParent": "(跟随父目录)"
+    "inheritedFromParent": "(跟随父目录)",
+    "appealViolation": "违规申诉"
   },
   "shortlink": {
     "title": "我的短链接",
@@ -1663,7 +1664,7 @@
     "refundAccount": "收款账号",
     "appliedAt": "申请时间",
     "handledAt": "处理时间",
-    "userNote": "用户备注",
+    "userNote": "备注（可选）",
     "adminNote": "审核备注",
     "qrcode": "收款码",
     "resumePayment": "重新支付",
@@ -1706,7 +1707,6 @@
     "qrcodeClickToZoom": "点击图片可放大查看",
     "deleteQrcode": "删除选中的收款码",
     "accountInfo": "收款账号",
-    "userNote": "备注（可选）",
     "submitRequest": "提交退款申请",
     "notEligible": "暂不可退款：{{reason}}",
     "refresh": "刷新",
@@ -1722,5 +1722,38 @@
     "qrcodeFormat": "仅支持 PNG / JPG 图片",
     "qrcodeTooLarge": "图片超过大小限制",
     "estimatedRefund": "预计退款金额"
+  },
+  "fileAudit": {
+    "violationTitle": "文件已被标记违规",
+    "violationMessage": "该文件因违反站点规定，已被管理员标记为违规，相关访问已被限制。",
+    "violationReasonLabel": "违规原因",
+    "violationAppealHint": "如需申诉，请在文件列表中右键该文件，选择「违规申诉」并提交说明与举证材料。",
+    "understood": "我知道了",
+    "close": "关闭",
+    "appealTitle": "违规申诉",
+    "appealTarget": "申诉文件：{{name}}",
+    "appealReasonLabel": "申诉理由",
+    "appealReasonHelp": "请说明该文件合规的理由，必要时上传举证截图（PNG/JPEG）。",
+    "appealReasonRequired": "请填写申诉理由",
+    "appealUploadImage": "上传举证图片（{{current}}/{{max}}）",
+    "appealImageLimitReached": "每个申诉最多上传 {{max}} 张图片",
+    "appealImageType": "仅支持 PNG 或 JPEG 图片",
+    "appealImageTooLarge": "图片大小超过限制（最大 {{max}}MB）",
+    "appealImageUploadFailed": "举证图片上传失败，请重试",
+    "appealSubmit": "提交申诉",
+    "appealSubmitFailed": "提交失败：该文件可能已有申诉在审核中，或不符合申诉条件",
+    "appealAlreadyUnderReview": "该文件已有申诉正在审核中，请等待管理员处理结果",
+    "appealSubmitted": "申诉已提交，请等待管理员审核",
+    "appealQuickReasons": "从理由库快速选择",
+    "appealStatus": {
+      "pending": "审核中",
+      "approved": "已通过",
+      "rejected": "已驳回"
+    },
+    "myAppealsTitle": "我的申诉",
+    "myAppealsEmpty": "暂无申诉记录",
+    "myAppealsView": "查看申诉进度",
+    "myAppealReason": "申诉理由",
+    "myAppealNote": "管理员备注"
   }
 }

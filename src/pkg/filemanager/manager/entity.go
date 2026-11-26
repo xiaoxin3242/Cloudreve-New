@@ -121,6 +121,15 @@ func (m *manager) GetDirectLink(ctx context.Context, urls ...*fs.URI) ([]DirectL
 			}
 		}
 
+		// A file flagged as violating by the audit system may be forbidden
+		// from direct links entirely.
+		if file.Type() == types.FileTypeFile {
+			if err := inventory.FileAuditEnsureAllowed(ctx, file.ID(), inventory.FileAuditActionDirectLink); err != nil {
+				ae.Add(url.String(), err)
+				continue
+			}
+		}
+
 		isFolder := file.Type() == types.FileTypeFolder
 		if file.Type() != types.FileTypeFile && !isFolder {
 			ae.Add(url.String(), fs.ErrEntityNotExist)

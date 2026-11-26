@@ -282,6 +282,14 @@ func TryServe(c *gin.Context, dep dependency.Dep) bool {
 		serverError(c, dep)
 		return true
 	}
+	// File audit guard: a violating file cannot be served through its short
+	// link unless the audit record explicitly allows shortlink access. The
+	// notice page renders the operator's custom HTML when configured.
+	if err := inventory.FileAuditEnsureAllowed(c.Request.Context(), dl.Edges.File.ID, inventory.FileAuditActionShortLink); err != nil {
+		dep.Logger().Debug("Short link %q blocked by file audit: %s", slug, err)
+		ViolatedPage(c, dep, dl.Edges.File.ID)
+		return true
+	}
 	// An earlier visit marked the link invalid because the target was missing.
 	// The file came back (for example restored from the trash), so the link can
 	// serve again instead of staying dead forever.
@@ -652,6 +660,42 @@ func hotlinkPage(c *gin.Context, dep dependency.Dep) {
 	writeHintPage(c, 403, dep,
 		"来源受限 / Hot link protected",
 		"该短链接仅允许在指定来源的页面中访问。 / This short link can only be accessed from the allowed referring pages.")
+}
+
+// ViolatedPage tells the visitor that the target file has been flagged as
+// violating by the file audit system. The operator's custom HTML replaces the
+// default hint when configured; "{{ .Reason }}" placeholders are filled with
+// the reason stored on the audit record. It is shared with the direct link
+// endpoints (/f/...) so both surfaces render the same blocked page.
+func ViolatedPage(c *gin.Context, dep dependency.Dep, fileID int) {
+	notice := ""
+	reason := ""
+	if dep != nil && dep.SettingProvider() != nil {
+		if cfg := dep.SettingProvider().FileAudit(c.Request.Context()); cfg != nil {
+			notice = strings.TrimSpace(cfg.ViolationNoticeHTML)
+		}
+		if rec, err := dep.VASClient().GetLatestAuditRecord(c.Request.Context(), fileID); err == nil && rec != nil {
+			reason = rec.Reason
+		}
+	}
+	if notice != "" {
+		// The reason is admin-authored free text; escape it so a reason
+		// containing markup cannot break out of the operator's template.
+		safeReason := html.EscapeString(reason)
+		notice = strings.ReplaceAll(notice, "{{ .Reason }}", safeReason)
+		notice = strings.ReplaceAll(notice, "{{.Reason}}", safeReason)
+		c.Header("Cache-Control", "no-store")
+		c.Data(403, "text/html; charset=utf-8", []byte(notice))
+		c.Abort()
+		return
+	}
+	message := "该文件因违规已被禁止访问。 / This file has been flagged as violating and is no longer accessible."
+	if reason != "" {
+		message = fmt.Sprintf("该文件因违规已被禁止访问：%s / This file has been flagged as violating: %s", reason, reason)
+	}
+	writeHintPage(c, 403, dep,
+		"文件已被标记违规 / File flagged as violating",
+		message)
 }
 
 func writeHintPage(c *gin.Context, status int, dep dependency.Dep, title, message string) {

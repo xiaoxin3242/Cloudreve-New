@@ -251,6 +251,8 @@ const (
 	CodeAmountTooSmall = 40085
 	// CodeNodeUsedByStoragePolicy node used by storage policy
 	CodeNodeUsedByStoragePolicy = 40086
+	// CodeFileViolated 文件已被标记违规
+	CodeFileViolated = 40090
 	// CodeDomainNotLicensed domain not licensed
 	CodeDomainNotLicensed = 40087
 	// CodeAnonymouseAccessDenied 匿名用户无法访问分享

@@ -7,6 +7,7 @@ import {
 } from "../component/Common/Snackbar/snackbar.tsx";
 import i18n from "../i18n.ts";
 import { AppThunk } from "../redux/store.ts";
+import { showViolationDialog } from "../redux/fileAuditSlice";
 import { openLockConflictDialog } from "../redux/thunks/dialog.ts";
 import { router } from "../router";
 import SessionManager from "../session";
@@ -174,7 +175,10 @@ export const Code = {
   PermissionDenied: 403,
   NodeFound: 404,
   RealnameRequired: 41011,
+  FileViolated: 40090,
 };
+
+const FileViolatedCode = Code.FileViolated;
 
 export const CrHeaderPrefix = "X-Cr-";
 export const CrHeaders = {
@@ -289,6 +293,18 @@ export function send<T = any>(
             variant: "error",
             action: RealnameRequiredAction,
           });
+          throw e;
+        }
+
+        // The file audit gate: a violating file blocked at download / preview /
+        // direct link opens the violation notice dialog instead of a snackbar.
+        // The reason travels in the raw message ("...: <reason>").
+        if (e instanceof AppError && e.code == FileViolatedCode) {
+          const raw = e.rawMessage ?? "";
+          const marker = "flagged as violating";
+          const idx = raw.toLowerCase().indexOf(marker);
+          const reason = idx >= 0 ? raw.slice(idx + marker.length).replace(/^\s*:\s*/, "") : "";
+          dispatch(showViolationDialog({ reason }));
           throw e;
         }
 

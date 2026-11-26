@@ -222,6 +222,13 @@ export const router = createBrowserRouter([
                 },
               },
               {
+                path: "file-audit",
+                async lazy() {
+                  let { FileAuditSetting } = await import("../component/Admin/AdminBundle.tsx");
+                  return { Component: FileAuditSetting };
+                },
+              },
+              {
                 path: "blob",
                 async lazy() {
                   let { EntitySetting } = await import("../component/Admin/AdminBundle.tsx");

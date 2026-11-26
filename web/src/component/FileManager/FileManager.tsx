@@ -7,6 +7,7 @@ import { resetDialogs } from "../../redux/globalStateSlice.ts";
 import { useAppDispatch } from "../../redux/hooks.ts";
 import { resetFm, selectAll, shortCutDelete } from "../../redux/thunks/filemanager.ts";
 import ImageViewer from "../Viewers/ImageViewer/ImageViewer.tsx";
+import { FileAuditDialogs } from "./FileAudit/FileAuditDialogs.tsx";
 import Explorer from "./Explorer/Explorer.tsx";
 import { FmIndexContext } from "./FmIndexContext.tsx";
 import PaginationFooter from "./Pagination/PaginationFooter.tsx";
@@ -103,6 +104,7 @@ export const FileManager = ({ index = 0, initialPath, skipRender }: FileManagerP
         <PaginationFooter />
       </Stack>
       {index == FileManagerIndex.main && <ImageViewer />}
+      {index == FileManagerIndex.main && <FileAuditDialogs />}
     </FmIndexContext.Provider>
   );
 };
