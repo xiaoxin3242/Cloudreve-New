@@ -13,6 +13,7 @@ import {
   Select,
   Stack,
   TextField,
+  Tooltip,
   Typography,
 } from "@mui/material";
 import i18next from "i18next";
@@ -456,7 +457,13 @@ const PurchaseDialog = ({
     <DraggableDialog
       title={t("application:vas.purchaseSomething", { name: effectiveName })}
       hideOk
-      dialogProps={{ open, onClose: close, fullWidth: true, maxWidth: "xs" }}
+      dialogProps={{
+        open,
+        onClose: close,
+        fullWidth: true,
+        maxWidth: "xs",
+        PaperProps: { sx: { borderRadius: 2.5, overflow: "hidden" } },
+      }}
     >
       <DialogContent sx={{ px: 3, pb: 2 }}>
         {step === 0 && !paymentSetting && (
@@ -484,7 +491,16 @@ const PurchaseDialog = ({
               />
             )}
             {specsMode && (
-              <Stack spacing={1}>
+              <Stack
+                spacing={1.5}
+                sx={{
+                  p: 1.5,
+                  borderRadius: 2,
+                  border: "1px solid",
+                  borderColor: "divider",
+                  bgcolor: "action.hover",
+                }}
+              >
                 <Typography variant="body2" color="text.secondary">
                   {t("application:vas.selectDurationSpec")}
                 </Typography>
@@ -495,26 +511,59 @@ const PurchaseDialog = ({
                   const finalPrice = discountedSpecPrice(spec.price, effDiscount);
                   const specPoints = spec.points ? discountedSpecPrice(spec.points, effDiscount) : 0;
                   const selected = selectedSpec?.days === spec.days;
+                  const rate = effDiscount / 10;
+                  const discountBadge = t("application:vas.discountBadge", {
+                    rate: Number.isInteger(rate) ? rate : rate.toFixed(1),
+                    percent: 100 - effDiscount,
+                  });
                   return (
                     <Box
                       key={spec.days}
                       onClick={() => setSelectedSpec(spec)}
                       sx={{
+                        position: "relative",
                         flex: "1 1 120px",
                         minWidth: 110,
+                        minHeight: 96,
                         px: 1.5,
-                        py: 1,
-                        borderRadius: 1.5,
+                        pt: discounted ? 2.5 : 1.5,
+                        pb: 1.5,
+                        borderRadius: 2,
                         textAlign: "center",
                         cursor: "pointer",
                         border: "1px solid",
                         borderColor: selected ? "primary.main" : "divider",
-                        bgcolor: selected ? "primary.main" : "transparent",
+                        bgcolor: selected ? "primary.main" : "background.paper",
                         color: selected ? "primary.contrastText" : "text.primary",
-                        transition: (theme) => theme.transitions.create(["background-color", "border-color"]),
+                        boxShadow: selected ? 2 : "none",
+                        transition: (theme) => theme.transitions.create(["background-color", "border-color", "box-shadow"]),
                         "&:hover": { borderColor: "primary.main" },
                       }}
                     >
+                      {discounted && (
+                        <Tooltip
+                          title={t("application:vas.discountSaved", {
+                            price: formatPrice(specCurrencyMark, spec.price - finalPrice, specCurrencyUnit),
+                          })}
+                          enterDelay={300}
+                        >
+                          <Chip
+                            size="small"
+                            label={discountBadge}
+                            sx={{
+                              position: "absolute",
+                              top: 4,
+                              right: 4,
+                              height: 20,
+                              fontSize: 11,
+                              fontWeight: 700,
+                              bgcolor: selected ? "rgba(255,255,255,0.24)" : "error.main",
+                              color: selected ? "primary.contrastText" : "common.white",
+                              "& .MuiChip-label": { px: 0.75 },
+                            }}
+                          />
+                        </Tooltip>
+                      )}
                       <Typography variant="body2" fontWeight={600} noWrap>
                         {spec.label || t("application:vas.specDayUnit", { num: spec.days })}
                       </Typography>
@@ -645,12 +694,14 @@ const PurchaseDialog = ({
             )}
             <Button
               variant="contained"
+              size="large"
               disabled={
                 specsMode
                   ? !selectedSpec || paymentOptions.length === 0
                   : !quantity || quantity <= 0
               }
               onClick={() => setStep(1)}
+              sx={{ mt: 0.5, borderRadius: 2, py: 1.2, fontWeight: 700, boxShadow: 2 }}
             >
               {t("application:vas.payAmount", { price: cashPrice })}
             </Button>
@@ -694,13 +745,14 @@ const PurchaseDialog = ({
               />
             )}
             <Stack direction="row" spacing={1}>
-              <Button onClick={() => setStep(0)} variant="outlined" disabled={polling}>
+              <Button onClick={() => setStep(0)} variant="outlined" size="large" disabled={polling} sx={{ borderRadius: 2 }}>
                 {t("application:login.back")}
               </Button>
               <Button
                 onClick={() => startPayment()}
                 variant="contained"
-                sx={{ flexGrow: 1 }}
+                size="large"
+                sx={{ flexGrow: 1, borderRadius: 2, py: 1.1, fontWeight: 700 }}
                 disabled={(!loggedIn && !email) || !providerID || polling}
               >
                 {t("application:login.continue")}

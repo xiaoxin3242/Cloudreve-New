@@ -58,7 +58,7 @@ const ORDER_FILTERS: { value: OrderFilter; labelKey: string }[] = [
   { value: "unpaid", labelKey: "application:vas.unpaid" },
   { value: "failed", labelKey: "application:refund.filterFailed" },
   { value: "refund_pending", labelKey: "application:refund.statusPending" },
-  { value: "refund_rejected", labelKey: "application:refund.statusRejected" },
+  { value: "refund_rejected", labelKey: "application:refund.filterRejected" },
   { value: "refunded", labelKey: "application:vas.refunded" },
 ];
 
@@ -192,14 +192,42 @@ const OrdersPanel = ({ refreshKey = 0 }: { refreshKey?: number }) => {
           <TableContainer component={StyledTableContainerPaper}>
             <Table size="small" stickyHeader sx={{ minWidth: 900, tableLayout: "fixed" }}>
               <TableHead>
-                <TableRow>
-                  <TableCell sx={{ width: "22%", px: 1 }}>{t("application:refund.orderName")}</TableCell>
-                  <TableCell sx={{ width: "21%", px: 1 }}>{t("application:refund.orderNo")}</TableCell>
-                  <TableCell sx={{ width: "10%", px: 1 }}>{t("application:refund.amount")}</TableCell>
-                  <TableCell sx={{ width: "11%", px: 1 }}>{t("application:refund.status")}</TableCell>
-                  <TableCell sx={{ width: "10%", px: 1 }}>{t("application:refund.provider")}</TableCell>
-                  <TableCell sx={{ width: "14%", px: 1 }}>{t("application:refund.createdAt")}</TableCell>
-                  <TableCell sx={{ width: "12%", px: 1 }}>{t("application:refund.actions")}</TableCell>
+                <TableRow sx={{ bgcolor: "action.hover" }}>
+                  <TableCell sx={{ width: "20%", px: 1, py: 1 }}>
+                    <NoWrapTypography variant="body2" fontWeight={600}>
+                      {t("application:refund.orderName")}
+                    </NoWrapTypography>
+                  </TableCell>
+                  <TableCell sx={{ width: "22%", px: 1, py: 1 }}>
+                    <NoWrapTypography variant="body2" fontWeight={600}>
+                      {t("application:refund.orderNo")}
+                    </NoWrapTypography>
+                  </TableCell>
+                  <TableCell sx={{ width: "9%", px: 1, py: 1 }}>
+                    <NoWrapTypography variant="body2" fontWeight={600}>
+                      {t("application:refund.amount")}
+                    </NoWrapTypography>
+                  </TableCell>
+                  <TableCell sx={{ width: "10%", px: 1, py: 1 }}>
+                    <NoWrapTypography variant="body2" fontWeight={600}>
+                      {t("application:refund.statusLabel")}
+                    </NoWrapTypography>
+                  </TableCell>
+                  <TableCell sx={{ width: "11%", px: 1, py: 1 }}>
+                    <NoWrapTypography variant="body2" fontWeight={600}>
+                      {t("application:refund.provider")}
+                    </NoWrapTypography>
+                  </TableCell>
+                  <TableCell sx={{ width: "16%", px: 1, py: 1 }}>
+                    <NoWrapTypography variant="body2" fontWeight={600}>
+                      {t("application:refund.createdAt")}
+                    </NoWrapTypography>
+                  </TableCell>
+                  <TableCell sx={{ width: "12%", px: 1, py: 1 }}>
+                    <NoWrapTypography variant="body2" fontWeight={600}>
+                      {t("application:refund.actions")}
+                    </NoWrapTypography>
+                  </TableCell>
                 </TableRow>
               </TableHead>
               <TableBody>
@@ -267,10 +295,17 @@ const OrderRow = ({
 }) => {
   const { t } = useTranslation();
   const dispatch = useAppDispatch();
+  const providers = useAppSelector((state) => state.siteConfig.vas?.config?.payment?.providers);
   const [canceling, setCanceling] = useState(false);
   const payment = order.payment;
   // 积分单的 amount 是积分数量（单位为 1），不能按货币最小单位（如 100）换算，标记也不该是货币符号。
   const isPoints = payment.provider === "points";
+  const providerDisplay = useMemo(() => {
+    if (isPoints) return t("application:vas.points");
+    return providers?.find((provider) => provider.id === payment.provider)?.name
+      || payment.provider
+      || t("application:refund.providerUnknown");
+  }, [isPoints, providers, payment.provider, t]);
   const priceUnit = isPoints ? 1 : currencyUnit;
   const priceMark = payment.price_mark || (isPoints ? t("application:vas.points") : currencyMark);
   const status = statusViewOf(order);
@@ -314,9 +349,11 @@ const OrderRow = ({
         <Chip size="small" color={status.color} label={t(status.labelKey)} />
       </TableCell>
       <TableCell sx={{ px: 1 }}>
-        <NoWrapTypography variant="body2" sx={{ fontSize: "inherit", lineHeight: "inherit" }}>
-          {payment.provider || t("application:refund.providerUnknown")}
-        </NoWrapTypography>
+        <Tooltip title={providerDisplay} enterDelay={400}>
+          <NoWrapTypography variant="body2" sx={{ fontSize: "inherit", lineHeight: "inherit" }}>
+            {providerDisplay}
+          </NoWrapTypography>
+        </Tooltip>
       </TableCell>
       <TableCell sx={{ px: 1 }}>
         <Tooltip title={createdAt} enterDelay={400}>
