@@ -2,6 +2,7 @@ import {
   Box,
   Chip,
   DialogContent,
+  Link,
   MenuItem,
   Table,
   TableBody,
@@ -18,6 +19,7 @@ import { useAppDispatch, useAppSelector } from "../../../redux/hooks.ts";
 import { DenseFilledTextField, SecondaryButton, StyledTableContainerPaper } from "../../Common/StyledComponents";
 import DraggableDialog from "../../Dialogs/DraggableDialog";
 import TablePagination from "../Common/TablePagination";
+import UserDialog from "../User/UserDialog/UserDialog.tsx";
 import { refundAdminList, refundAdminQRCodePreview, refundAdminResolve } from "../../../api/refund";
 import QRCodePreview from "../../Common/QRCodePreview";
 
@@ -38,6 +40,39 @@ const AdminDetailItem = ({ label, value }: { label: string; value?: string }) =>
     <Typography variant="body2" noWrap title={value || undefined}>
       {value || "-"}
     </Typography>
+  </Box>
+);
+
+/** Detail item whose value opens the admin user dialog when clicked. */
+const ClickableUserDetailItem = ({
+  label,
+  value,
+  onClick,
+}: {
+  label: string;
+  value?: string;
+  onClick: () => void;
+}) => (
+  <Box sx={{ minWidth: 0 }}>
+    <Typography variant="caption" color="text.secondary" sx={{ display: "block" }}>
+      {label}
+    </Typography>
+    {value ? (
+      <Link
+        component="button"
+        type="button"
+        variant="body2"
+        underline="hover"
+        onClick={onClick}
+        sx={{ textAlign: "left", maxWidth: "100%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}
+      >
+        {value}
+      </Link>
+    ) : (
+      <Typography variant="body2" noWrap>
+        -
+      </Typography>
+    )}
   </Box>
 );
 
@@ -62,6 +97,17 @@ const RefundRequests = () => {
   const priceMark = useAppSelector(
     (state) => state.siteConfig.vas?.config?.payment?.currency_mark ?? "¥",
   );
+  // Provider ids are opaque (UUID for custom channels); resolve them to the
+  // configured display name so the detail dialog shows "微信支付", not a UUID.
+  const paymentProviders = useAppSelector((state) => state.siteConfig.vas?.config?.payment?.providers);
+  const providerDisplayName = useCallback(
+    (id?: string) => {
+      if (!id) return undefined;
+      if (id === "points") return t("application:vas.points");
+      return paymentProviders?.find((p) => p.id === id)?.name || id;
+    },
+    [paymentProviders, t],
+  );
   const format = (min: number) => `${priceMark}${(min / currencyUnit).toFixed(2)}`;
 
   const loadQRCodeUrl = useCallback(
@@ -80,6 +126,8 @@ const RefundRequests = () => {
   const [statusFilter, setStatusFilter] = useState("");
   const [resolving, setResolving] = useState<any>();
   const [detail, setDetail] = useState<any>();
+  // Admin user whose profile dialog is opened from the refund detail view.
+  const [detailUserId, setDetailUserId] = useState<number>();
   const [decision, setDecision] = useState<"approve" | "reject">("approve");
   const [amount, setAmount] = useState<number>(0);
   // 订单实付金额（元）；未知时退回申请金额，避免上限为 0 卡死审核。
@@ -371,15 +419,21 @@ const RefundRequests = () => {
                     label={t("settings.refundAuditAmount")}
                     value={formatAmount(detail.payment, Number(detail.payment?.amount ?? 0))}
                   />
-                  <AdminDetailItem label={t("settings.refundDetailProvider")} value={detail.payment?.provider_id} />
+                  <AdminDetailItem
+                    label={t("settings.refundDetailProvider")}
+                    value={providerDisplayName(detail.payment?.provider_id)}
+                  />
                   <AdminDetailItem
                     label={t("settings.refundDetailCreatedAt")}
                     value={detail.payment?.created_at ? new Date(detail.payment.created_at).toLocaleString() : undefined}
                   />
-                  <AdminDetailItem label={t("application:login.email")} value={detail.email} />
+                  <ClickableUserDetailItem
+                    label={t("application:login.email")}
+                    value={detail.email}
+                    onClick={() => detail.user_id && setDetailUserId(detail.user_id)}
+                  />
                 </Box>
-              </Box>
-              <Box sx={{ borderTop: "1px solid", borderColor: "divider", pt: 2 }}>
+              </Box>              <Box sx={{ borderTop: "1px solid", borderColor: "divider", pt: 2 }}>
                 <Typography variant="subtitle2" sx={{ mb: 1 }}>
                   {t("settings.refundDetailRefund")}
                 </Typography>
@@ -408,7 +462,11 @@ const RefundRequests = () => {
                     label={t("settings.refundDetailHandledAt")}
                     value={detail.handled_at ? new Date(detail.handled_at).toLocaleString() : undefined}
                   />
-                  <AdminDetailItem label={t("settings.refundDetailHandler")} value={detail.handled_by ? String(detail.handled_by) : undefined} />
+                  <ClickableUserDetailItem
+                    label={t("settings.refundDetailHandler")}
+                    value={detail.handled_by ? String(detail.handled_by) : undefined}
+                    onClick={() => detail.handled_by && setDetailUserId(detail.handled_by)}
+                  />
                   <AdminDetailItem label={t("settings.refundAuditUserNote")} value={detail.user_note} />
                   <AdminDetailItem label={t("settings.refundAuditReason")} value={detail.admin_note} />
                 </Box>
@@ -426,6 +484,10 @@ const RefundRequests = () => {
             </Box>
           </DialogContent>
         </DraggableDialog>
+      )}
+
+      {detailUserId !== undefined && (
+        <UserDialog open onClose={() => setDetailUserId(undefined)} userID={detailUserId} />
       )}
     </>
   );

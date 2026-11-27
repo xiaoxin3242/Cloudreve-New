@@ -8,22 +8,25 @@ import (
 )
 
 // PromotionOverview returns the user-side landing payload.
+// OverviewService/ApplyService/PromoTextService are parameter-less, so they
+// are constructed directly instead of via the parameter-binding middleware
+// (missing binding would panic in ParametersFromContext).
 func PromotionOverview(c *gin.Context) {
-	service := ParametersFromContext[*promotion.OverviewService](c, promotion.OverviewParamCtx{})
+	service := promotion.OverviewService{}
 	res := service.Overview(c)
 	c.JSON(http.StatusOK, res)
 }
 
 // PromotionApply submits the membership application.
 func PromotionApply(c *gin.Context) {
-	service := ParametersFromContext[*promotion.ApplyService](c, promotion.ApplyParamCtx{})
+	service := promotion.ApplyService{}
 	res := service.Apply(c)
 	c.JSON(http.StatusOK, res)
 }
 
 // PromotionPromoTexts lists the enabled shareable copy entries.
 func PromotionPromoTexts(c *gin.Context) {
-	service := ParametersFromContext[*promotion.PromoTextService](c, promotion.PromoTextParamCtx{})
+	service := promotion.PromoTextService{}
 	res := service.List(c)
 	c.JSON(http.StatusOK, res)
 }

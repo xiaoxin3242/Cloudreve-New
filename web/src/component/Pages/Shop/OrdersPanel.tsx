@@ -416,8 +416,16 @@ const OrdersPanel = ({
           qrLoader={loadQRCodeUrl}
           resuming={resuming}
           canResume={!!onResumePayment && detailOrder.payment.status === PaymentStatus.created}
+          noRefundNotice={
+            htmlToPlainText(data?.promotion_no_refund_notice_html) ||
+            t("application:promotion.defaultNoRefundNotice")
+          }
           onClose={() => setDetailOrder(undefined)}
           onResume={resume}
+          onRefund={() => {
+            setDetailOrder(undefined);
+            setRefundTarget(detailOrder);
+          }}
         />
       )}
       {confirmTarget && (
@@ -636,8 +644,10 @@ const OrderDetailDialog = ({
   qrLoader,
   resuming,
   canResume,
+  noRefundNotice,
   onClose,
   onResume,
+  onRefund,
 }: {
   open: boolean;
   order: RefundOrderView;
@@ -646,8 +656,10 @@ const OrderDetailDialog = ({
   qrLoader: (id: number) => Promise<{ url: string; expires: number } | undefined>;
   resuming: boolean;
   canResume: boolean;
+  noRefundNotice: string;
   onClose: () => void;
   onResume: () => void;
+  onRefund: () => void;
 }) => {
   const { t } = useTranslation();
   const payment = order.payment;
@@ -658,6 +670,15 @@ const OrderDetailDialog = ({
   const status = statusViewOf(order);
   const formatDate = (value?: string) => (value ? new Date(value).toLocaleString() : "-");
   const refund = order.refund;
+  // Anonymous purchases record no buyer email; fall back to the session user.
+  const email = payment.anonymous_email || SessionManager.currentLoginOrNull()?.user?.email;
+  const refundBlocked = order.promotion_confirm_status === "confirmed";
+  const canRequestRefund = !order.refund_status && !refundBlocked && order.calc_eligible;
+  const ineligibleReason = !order.refund_status && !refundBlocked && !order.calc_eligible && order.calc_reason
+    ? t("application:refund.notEligible", {
+        reason: t("application:refund.reason." + order.calc_reason, { defaultValue: order.calc_reason }),
+      })
+    : "";
 
   return (
     <DraggableDialog
@@ -701,7 +722,7 @@ const OrderDetailDialog = ({
               <DetailItem label={t("application:refund.providerRef")} value={payment.provider_reference_id} />
               <DetailItem label={t("application:refund.createdAt")} value={formatDate(payment.created_at)} />
               <DetailItem label={t("application:refund.updatedAt")} value={formatDate(payment.updated_at)} />
-              <DetailItem label={t("application:refund.email")} value={payment.anonymous_email} />
+              <DetailItem label={t("application:refund.email")} value={email} />
               <DetailItem label={t("application:refund.language")} value={payment.language} />
             </Box>
           </Box>
@@ -745,7 +766,33 @@ const OrderDetailDialog = ({
             </Box>
           )}
 
-          <Stack direction="row" spacing={1} justifyContent="flex-end" sx={{ pt: 1 }}>
+          <Stack direction="row" spacing={1} justifyContent="flex-end" alignItems="center" sx={{ pt: 1 }}>
+            {ineligibleReason ? (
+              <Tooltip title={ineligibleReason} enterDelay={400}>
+                <Typography
+                  variant="caption"
+                  color="text.secondary"
+                  sx={{ mr: "auto", overflowWrap: "anywhere", textAlign: "left" }}
+                >
+                  {ineligibleReason}
+                </Typography>
+              </Tooltip>
+            ) : null}
+            {refundBlocked && !order.refund_status ? (
+              <Tooltip title={noRefundNotice} enterDelay={400}>
+                <Chip
+                  size="small"
+                  variant="outlined"
+                  color="success"
+                  label={t("application:promotion.confirmedNoRefund")}
+                />
+              </Tooltip>
+            ) : null}
+            {canRequestRefund && (
+              <LoadingButton variant="contained" onClick={onRefund}>
+                {t("application:refund.requestRefund")}
+              </LoadingButton>
+            )}
             {canResume && (
               <LoadingButton variant="contained" loading={resuming} onClick={onResume}>
                 {t("application:refund.resumePayment")}
