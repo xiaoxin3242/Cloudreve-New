@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"net/url"
+	"strings"
 	"sync"
 	"time"
 
@@ -198,23 +200,52 @@ func RenderGuestHome(c *gin.Context, dep dependency.Dep, raw string) string {
 	pwa := settings.PWA(c)
 	theme := settings.Theme(c)
 
+	// Referral attribution: the custom home is plain HTML served without the
+	// SPA, so the ?ref= code must travel on to a React route. The register
+	// link carries it (the signup page prefills from the query string) and a
+	// {RefCode} variable is exposed for hand-written pages.
+	registerURL := siteURL.JoinPath("/session/signup").String()
+	loginURL := siteURL.JoinPath("/login").String()
+	refCode := sanitizeRefCode(c.Query("ref"))
+	if refCode != "" {
+		q := "?ref=" + url.QueryEscape(refCode)
+		registerURL += q
+		loginURL += q
+	}
+
 	vars := map[string]string{
-		"SiteName":           site.Name,
-		"SiteTitle":          site.Title,
-		"SiteDescription":    site.Description,
-		"SiteNotice":         site.Notice,
-		"SiteScript":         site.Script,
-		"SiteURL":            siteURL.String(),
-		"HomeURL":            "/",
-		"LoginURL":           siteURL.JoinPath("/login").String(),
-		"RegisterURL":        siteURL.JoinPath("/register").String(),
-		"RegisterEnabled":    boolString(settings.RegisterEnabled(c)),
-		"PwaSmallIcon":       pwa.SmallIcon,
-		"PwaMediumIcon":      pwa.MediumIcon,
-		"DefaultThemeColor":  theme.DefaultTheme,
-		"Year":               fmt.Sprintf("%d", time.Now().Year()),
-		"Version":            constants.BackendVersion,
-		"UserCount":          userCountCached(c.Request.Context(), dep),
+		"SiteName":          site.Name,
+		"SiteTitle":         site.Title,
+		"SiteDescription":   site.Description,
+		"SiteNotice":        site.Notice,
+		"SiteScript":        site.Script,
+		"SiteURL":           siteURL.String(),
+		"HomeURL":           "/",
+		"LoginURL":          loginURL,
+		"RegisterURL":       registerURL,
+		"RefCode":           refCode,
+		"RegisterEnabled":   boolString(settings.RegisterEnabled(c)),
+		"PwaSmallIcon":      pwa.SmallIcon,
+		"PwaMediumIcon":     pwa.MediumIcon,
+		"DefaultThemeColor": theme.DefaultTheme,
+		"Year":              fmt.Sprintf("%d", time.Now().Year()),
+		"Version":           constants.BackendVersion,
+		"UserCount":         userCountCached(c.Request.Context(), dep),
 	}
 	return renderTemplate(raw, vars)
+}
+
+// sanitizeRefCode validates the raw ?ref= value with the same shape the SPA
+// enforces ([A-Z0-9]{4,16}); anything else is dropped instead of forwarded.
+func sanitizeRefCode(raw string) string {
+	code := strings.ToUpper(strings.TrimSpace(raw))
+	if len(code) < 4 || len(code) > 16 {
+		return ""
+	}
+	for _, r := range code {
+		if !(r >= 'A' && r <= 'Z' || r >= '0' && r <= '9') {
+			return ""
+		}
+	}
+	return code
 }

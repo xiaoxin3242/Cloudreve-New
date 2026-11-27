@@ -27,6 +27,7 @@ import {
   TextField,
   Typography,
 } from "@mui/material";
+import type * as React from "react";
 import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useQueryState } from "nuqs";
@@ -158,6 +159,45 @@ const useFmtMinor = () => {
 };
 
 const userName = (u?: { email?: string; name: string }) => u?.name || u?.email || "-";
+
+const fmtTime = (v?: string) => (v ? new Date(v).toLocaleString() : undefined);
+
+/** One label/value cell of the admin detail dialog. */
+const DetailItem = ({ label, value }: { label: string; value?: React.ReactNode }) => (
+  <Grid2 size={{ xs: 12, sm: 6 }} sx={{ minWidth: 0 }}>
+    <Typography variant="caption" color="text.secondary" sx={{ display: "block" }}>
+      {label}
+    </Typography>
+    <Typography variant="body2" sx={{ wordBreak: "break-all" }}>
+      {value ?? "-"}
+    </Typography>
+  </Grid2>
+);
+
+/** Read-only record dialog shared by the three promotion admin lists. */
+const DetailDialog = ({
+  open,
+  onClose,
+  title,
+  children,
+  actions,
+}: {
+  open: boolean;
+  onClose: () => void;
+  title: string;
+  children: React.ReactNode;
+  actions?: React.ReactNode;
+}) => (
+  <Dialog open={open} onClose={onClose} maxWidth="sm" fullWidth>
+    <DialogTitle>{title}</DialogTitle>
+    <DialogContent dividers>
+      <Grid2 container spacing={1.5}>
+        {children}
+      </Grid2>
+    </DialogContent>
+    {actions && <DialogActions>{actions}</DialogActions>}
+  </Dialog>
+);
 
 const PromotionSetting = () => {
   const { t } = useTranslation("dashboard");
@@ -421,6 +461,7 @@ const ProfilesTab = () => {
   const [toggleDisable, setToggleDisable] = useState(true);
   const [toggleReason, setToggleReason] = useState("");
   const [toggleLoading, setToggleLoading] = useState(false);
+  const [detail, setDetail] = useState<AdminPromotionProfile>();
 
   const load = useCallback(() => {
     setLoading(true);
@@ -480,7 +521,12 @@ const ProfilesTab = () => {
           </TableHead>
           <TableBody>
             {profiles.map((p) => (
-              <TableRow key={p.id} hover>
+              <TableRow
+                key={p.id}
+                hover
+                onClick={() => setDetail(p)}
+                sx={{ cursor: "pointer" }}
+              >
                 <NoWrapTableCell>{p.id}</NoWrapTableCell>
                 <NoWrapTableCell sx={{ maxWidth: 160, overflow: "hidden", textOverflow: "ellipsis" }}>
                   <Tooltip title={p.user?.email && p.user.email !== p.user.name ? `${userName(p.user)} (${p.user.email})` : userName(p.user)} enterDelay={400}>
@@ -495,7 +541,7 @@ const ProfilesTab = () => {
                 <NoWrapTableCell>
                   <Chip size="small" color={profileStatusColor(p.status)} label={t(`promotion.pst_${p.status}`)} />
                 </NoWrapTableCell>
-                <NoWrapTableCell align="right">
+                <NoWrapTableCell align="right" onClick={(e) => e.stopPropagation()}>
                   <Stack direction="row" spacing={0.5} justifyContent="flex-end">
                     {p.status === "pending" && (
                       <>
@@ -634,6 +680,99 @@ const ProfilesTab = () => {
           </LoadingButton>
         </DialogActions>
       </Dialog>
+
+      {/* Profile detail dialog */}
+      <DetailDialog
+        open={!!detail}
+        onClose={() => setDetail(undefined)}
+        title={t("promotion.detailTitle")}
+        actions={
+          detail && (
+            <>
+              <Button onClick={() => setDetail(undefined)}>{t("promotion.cancel")}</Button>
+              {detail.status === "pending" && (
+                <>
+                  <LoadingButton
+                    variant="contained"
+                    color="success"
+                    onClick={() => {
+                      setDetail(undefined);
+                      setReviewing(detail);
+                      setReviewApprove(true);
+                      setReviewNote("");
+                    }}
+                  >
+                    {t("promotion.approve")}
+                  </LoadingButton>
+                  <LoadingButton
+                    variant="contained"
+                    color="error"
+                    onClick={() => {
+                      setDetail(undefined);
+                      setReviewing(detail);
+                      setReviewApprove(false);
+                      setReviewNote("");
+                    }}
+                  >
+                    {t("promotion.reject")}
+                  </LoadingButton>
+                </>
+              )}
+              {detail.status === "active" && (
+                <LoadingButton
+                  variant="contained"
+                  color="error"
+                  onClick={() => {
+                    setDetail(undefined);
+                    setToggling(detail);
+                    setToggleDisable(true);
+                    setToggleReason("");
+                  }}
+                >
+                  {t("promotion.disable")}
+                </LoadingButton>
+              )}
+              {detail.status === "disabled" && (
+                <LoadingButton
+                  variant="contained"
+                  onClick={() => {
+                    setDetail(undefined);
+                    setToggling(detail);
+                    setToggleDisable(false);
+                    setToggleReason("");
+                  }}
+                >
+                  {t("promotion.enable")}
+                </LoadingButton>
+              )}
+            </>
+          )
+        }
+      >
+        {detail && (
+          <>
+            <DetailItem label="ID" value={detail.id} />
+            <DetailItem label={t("promotion.colStatus")} value={<Chip size="small" color={profileStatusColor(detail.status)} label={t(`promotion.pst_${detail.status}`)} />} />
+            <DetailItem label={t("promotion.colUser")} value={detail.user?.email ? `${userName(detail.user)} (${detail.user.email})` : userName(detail.user)} />
+            <DetailItem label={t("promotion.colCode")} value={detail.referral_code} />
+            <DetailItem label={t("promotion.realnameStatus")} value={detail.realname ? t("promotion.realnameYes") : t("promotion.realnameNo")} />
+            <DetailItem label={t("promotion.appliedAt")} value={fmtTime(detail.applied_at)} />
+            <DetailItem label={t("promotion.reviewedAt")} value={fmtTime(detail.reviewed_at)} />
+            <DetailItem label={t("promotion.createdAt")} value={fmtTime(detail.created_at)} />
+            {detail.disabled_reason && (
+              <DetailItem label={detail.status === "rejected" ? t("promotion.rejectReasonLabel") : t("promotion.disableReasonLabel")} value={detail.disabled_reason} />
+            )}
+            <DetailItem label={t("promotion.colUV")} value={`${detail.uv ?? 0} / ${detail.pv ?? 0}`} />
+            <DetailItem label={t("promotion.colRegs")} value={detail.registrations ?? 0} />
+            <DetailItem label={t("promotion.colPaid")} value={detail.paid ?? 0} />
+            <DetailItem label={t("promotion.colAvailable")} value={money(detail.summary?.available_minor ?? 0)} />
+            <DetailItem label={t("promotion.summaryLocked")} value={money(detail.summary?.locked_minor ?? 0)} />
+            <DetailItem label={t("promotion.summaryPaid")} value={money(detail.summary?.paid_minor ?? 0)} />
+            <DetailItem label={t("promotion.summaryReversed")} value={money(detail.summary?.reversed_minor ?? 0)} />
+            <DetailItem label={t("promotion.summaryDays")} value={t("promotion.daysUnit", { count: detail.summary?.days_granted ?? 0 })} />
+          </>
+        )}
+      </DetailDialog>
     </Stack>
   );
 };
@@ -655,6 +794,7 @@ const WithdrawalsTab = () => {
   const [approve, setApprove] = useState(true);
   const [note, setNote] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [detail, setDetail] = useState<AdminPromotionWithdrawal>();
 
   const load = useCallback(() => {
     setLoading(true);
@@ -702,7 +842,12 @@ const WithdrawalsTab = () => {
           </TableHead>
           <TableBody>
             {withdrawals.map((w) => (
-              <TableRow key={w.id} hover>
+              <TableRow
+                key={w.id}
+                hover
+                onClick={() => setDetail(w)}
+                sx={{ cursor: "pointer" }}
+              >
                 <NoWrapTableCell>{w.id}</NoWrapTableCell>
                 <NoWrapTableCell sx={{ maxWidth: 130, overflow: "hidden", textOverflow: "ellipsis" }} title={userName(w.promoter)}>{userName(w.promoter)}</NoWrapTableCell>
                 <NoWrapTableCell align="right">{money(w.amount_minor)}</NoWrapTableCell>
@@ -719,7 +864,7 @@ const WithdrawalsTab = () => {
                   />
                 </NoWrapTableCell>
                 <NoWrapTableCell sx={{ maxWidth: 160, overflow: "hidden", textOverflow: "ellipsis" }} title={w.admin_note || undefined}>{w.admin_note || "-"}</NoWrapTableCell>
-                <NoWrapTableCell align="right">
+                <NoWrapTableCell align="right" onClick={(e) => e.stopPropagation()}>
                   {w.status === "pending" && (
                     <Stack direction="row" spacing={0.5} justifyContent="flex-end">
                       <SecondaryButton
@@ -820,6 +965,82 @@ const WithdrawalsTab = () => {
           </LoadingButton>
         </DialogActions>
       </Dialog>
+
+      {/* Withdrawal detail dialog */}
+      <DetailDialog
+        open={!!detail}
+        onClose={() => setDetail(undefined)}
+        title={t("promotion.detailTitle")}
+        actions={
+          detail?.status === "pending" && (
+            <>
+              <Button onClick={() => setDetail(undefined)}>{t("promotion.cancel")}</Button>
+              <LoadingButton
+                variant="contained"
+                color="success"
+                onClick={() => {
+                  setDetail(undefined);
+                  setResolving(detail);
+                  setApprove(true);
+                  setNote("");
+                }}
+              >
+                {t("promotion.markPaid")}
+              </LoadingButton>
+              <LoadingButton
+                variant="contained"
+                color="error"
+                onClick={() => {
+                  setDetail(undefined);
+                  setResolving(detail);
+                  setApprove(false);
+                  setNote("");
+                }}
+              >
+                {t("promotion.reject")}
+              </LoadingButton>
+            </>
+          )
+        }
+      >
+        {detail && (
+          <>
+            <DetailItem label="ID" value={detail.id} />
+            <DetailItem
+              label={t("promotion.colStatus")}
+              value={
+                <Chip
+                  size="small"
+                  color={detail.status === "approved" ? "success" : detail.status === "rejected" ? "error" : "warning"}
+                  label={t(`promotion.wd_${detail.status}`)}
+                />
+              }
+            />
+            <DetailItem label={t("promotion.colUser")} value={detail.promoter?.email ? `${userName(detail.promoter)} (${detail.promoter.email})` : userName(detail.promoter)} />
+            <DetailItem label={t("promotion.withdrawAmount")} value={money(detail.amount_minor)} />
+            <DetailItem label={t("promotion.withdrawMethod")} value={detail.method} />
+            <DetailItem label={t("promotion.withdrawAccount")} value={detail.account} />
+            <DetailItem label={t("promotion.createdAt")} value={fmtTime(detail.created_at)} />
+            <DetailItem label={t("promotion.wdHandledAt")} value={fmtTime(detail.handled_at)} />
+            <DetailItem label={t("promotion.adminNote")} value={detail.admin_note || undefined} />
+            {detail.promoter?.banned && (
+              <Grid2 size={{ xs: 12 }}>
+                <Alert severity="warning">{t("promotion.bannedWarn")}</Alert>
+              </Grid2>
+            )}
+            {detail.qrcode_id && (
+              <Grid2 size={{ xs: 12 }}>
+                <Typography variant="caption" color="text.secondary">
+                  {t("promotion.colQrcode")}
+                </Typography>
+                <Box sx={{ mt: 1, display: "flex", justifyContent: "center" }}>
+                  <QRCodePreview id={detail.qrcode_id} loader={qrLoader} size={180} />
+                </Box>
+              </Grid2>
+            )}
+          </>
+        )}
+      </DetailDialog>
     </Stack>
   );
 };
@@ -839,6 +1060,7 @@ const RewardsTab = () => {
   const [reversing, setReversing] = useState<AdminPromotionReward>();
   const [reason, setReason] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [detail, setDetail] = useState<AdminPromotionReward>();
 
   const load = useCallback(() => {
     setLoading(true);
@@ -885,8 +1107,13 @@ const RewardsTab = () => {
           </TableHead>
           <TableBody>
             {rewards.map((r) => (
-              <TableRow key={r.id} hover>
-                <NoWrapTableCell>{new Date(r.created_at).toLocaleString()}</NoWrapTableCell>
+              <TableRow
+                key={r.id}
+                hover
+                onClick={() => setDetail(r)}
+                sx={{ cursor: "pointer" }}
+              >
+                <NoWrapTableCell>{fmtTime(r.created_at)}</NoWrapTableCell>
                 <NoWrapTableCell sx={{ maxWidth: 130, overflow: "hidden", textOverflow: "ellipsis" }} title={userName(r.promoter)}>{userName(r.promoter)}</NoWrapTableCell>
                 <NoWrapTableCell sx={{ maxWidth: 130, overflow: "hidden", textOverflow: "ellipsis" }} title={userName(r.invitee)}>{userName(r.invitee)}</NoWrapTableCell>
                 <NoWrapTableCell sx={{ maxWidth: 160, overflow: "hidden", textOverflow: "ellipsis" }} title={r.product_name || undefined}>{r.product_name || "-"}</NoWrapTableCell>
@@ -909,7 +1136,7 @@ const RewardsTab = () => {
                   />
                 </NoWrapTableCell>
                 <NoWrapTableCell sx={{ maxWidth: 180, overflow: "hidden", textOverflow: "ellipsis" }} title={r.reversed_reason || r.note || undefined}>{r.reversed_reason || r.note || "-"}</NoWrapTableCell>
-                <NoWrapTableCell align="right">
+                <NoWrapTableCell align="right" onClick={(e) => e.stopPropagation()}>
                   {((r.type === "cash" && ["frozen", "available"].includes(r.status)) ||
                     (r.type === "days" && r.status === "pending")) && (
                     <SecondaryButton
@@ -971,6 +1198,67 @@ const RewardsTab = () => {
           </LoadingButton>
         </DialogActions>
       </Dialog>
+
+      {/* Reward detail dialog */}
+      <DetailDialog
+        open={!!detail}
+        onClose={() => setDetail(undefined)}
+        title={t("promotion.detailTitle")}
+        actions={
+          detail &&
+          ((detail.type === "cash" && ["frozen", "available"].includes(detail.status)) ||
+            (detail.type === "days" && detail.status === "pending")) && (
+            <>
+              <Button onClick={() => setDetail(undefined)}>{t("promotion.cancel")}</Button>
+              <LoadingButton
+                variant="contained"
+                color="error"
+                onClick={() => {
+                  setDetail(undefined);
+                  setReversing(detail);
+                  setReason("");
+                }}
+              >
+                {t("promotion.reverse")}
+              </LoadingButton>
+            </>
+          )
+        }
+      >
+        {detail && (
+          <>
+            <DetailItem label="ID" value={detail.id} />
+            <DetailItem label={t("promotion.colType")} value={detail.type === "cash" ? t("promotion.modeCash") : t("promotion.modeDays")} />
+            <DetailItem
+              label={t("promotion.colStatus")}
+              value={
+                <Chip size="small" color={rewardStatusColor(detail.status)} label={t(`promotion.rs_${detail.status}`)} />
+              }
+            />
+            <DetailItem
+              label={t("promotion.rewardAmount")}
+              value={detail.type === "cash" ? money(detail.cash_amount_minor ?? 0) : t("promotion.daysUnit", { count: detail.days ?? 0 })}
+            />
+            <DetailItem label={t("promotion.colPromoter")} value={detail.promoter?.email ? `${userName(detail.promoter)} (${detail.promoter.email})` : userName(detail.promoter)} />
+            <DetailItem label={t("promotion.rewardInvitee")} value={detail.invitee?.email ? `${userName(detail.invitee)} (${detail.invitee.email})` : userName(detail.invitee)} />
+            <DetailItem label={t("promotion.rewardProduct")} value={detail.product_name} />
+            <DetailItem label={t("promotion.colOrderId")} value={detail.order_id} />
+            {detail.type === "cash" && detail.cash_percent !== undefined && (
+              <DetailItem label={t("promotion.colCashPercent")} value={`${detail.cash_percent}%`} />
+            )}
+            <DetailItem label={t("promotion.rewardTime")} value={fmtTime(detail.created_at)} />
+            <DetailItem label={t("promotion.confirmSource")} value={detail.confirmed_at ? (detail.confirm_source === "auto" ? t("promotion.confirmAuto") : t("promotion.confirmManual")) : undefined} />
+            <DetailItem label={t("promotion.confirmed")} value={fmtTime(detail.confirmed_at)} />
+            {!detail.confirmed_at && detail.confirm_expires && (
+              <DetailItem label={t("promotion.confirmExpiresAt")} value={fmtTime(detail.confirm_expires)} />
+            )}
+            <DetailItem label={t("promotion.colSettledAt")} value={fmtTime(detail.settled_at)} />
+            <DetailItem label={t("promotion.colReversedAt")} value={fmtTime(detail.reversed_at)} />
+            <DetailItem label={t("promotion.colNote")} value={detail.note || undefined} />
+            {detail.reversed_reason && <DetailItem label={t("promotion.reverseReasonLabel")} value={detail.reversed_reason} />}
+          </>
+        )}
+      </DetailDialog>
     </Stack>
   );
 };

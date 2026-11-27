@@ -127,7 +127,15 @@ export function promotionOverview(): ThunkResponse<PromotionOverviewResponse> {
 
 export function promotionApply(): ThunkResponse<{ status?: string }> {
   return async (dispatch, _getState) => {
-    return await dispatch(send(`/promotion/apply`, { method: "POST" }, { ...defaultOpts }));
+    // The intro page renders the failure inline; the real-name gate (41011)
+    // still pops its own snackbar with a verify action in request.ts, but the
+    // generic error snackbar would duplicate the inline alert.
+    return await dispatch(
+      send(`/promotion/apply`, { method: "POST" }, {
+        ...defaultOpts,
+        bypassSnackbar: () => true,
+      }),
+    );
   };
 }
 

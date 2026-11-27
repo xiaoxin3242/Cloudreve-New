@@ -13,15 +13,20 @@ import {
   DialogContent,
   DialogTitle,
   Grid2,
+  IconButton,
   MenuItem,
+  OutlinedInput,
   Stack,
+  Tab,
   Table,
   TableBody,
   TableCell,
   TableContainer,
   TableHead,
   TableRow,
+  Tabs,
   TextField,
+  Tooltip,
   Typography,
 } from "@mui/material";
 import { QRCodeSVG } from "qrcode.react";
@@ -41,12 +46,7 @@ import {
   PromotionWithdrawal,
 } from "../../../api/promotion";
 import { refundListQRCodes, refundQRCodePreview, refundUploadQRCode, RefundQRCode } from "../../../api/refund";
-import {
-  DenseFilledTextField,
-  NoWrapTableCell,
-  SecondaryButton,
-  StyledTableContainerPaper,
-} from "../../Common/StyledComponents";
+import { DenseFilledTextField, NoWrapTableCell, StyledTableContainerPaper } from "../../Common/StyledComponents";
 import QRCodePreview from "../../Common/QRCodePreview";
 import PageContainer from "../PageContainer";
 import PageHeader from "../PageHeader";
@@ -136,6 +136,9 @@ const Promotion = () => {
   const [rankMonth, setRankMonth] = useState("");
   const [rankEntries, setRankEntries] = useState<PromotionRankEntry[]>([]);
   const [rankLoading, setRankLoading] = useState(false);
+
+  // Dashboard tab (invite / promo texts / rewards / rank)
+  const [tab, setTab] = useState("invite");
 
   // Currency display mirrors the VAS payment config, matching OrdersPanel.
   const priceMark = useAppSelector((state) => state.siteConfig.vas?.config?.payment?.currency_mark) || "¥";
@@ -243,7 +246,7 @@ const Promotion = () => {
           setApplyError(t("promotion.applyFailed"));
         }
       })
-      .catch(() => setApplyError(t("promotion.applyFailed")))
+      .catch((e: Error) => setApplyError(e.message || t("promotion.applyFailed")))
       .finally(() => setApplying(false));
   };
 
@@ -352,8 +355,10 @@ const Promotion = () => {
   if (data && !data.enabled) {
     return (
       <PageContainer>
-        <PageHeader title={t("promotion.title")} />
-        <Alert severity="info">{t("promotion.disabledNotice")}</Alert>
+        <Container maxWidth="lg">
+          <PageHeader title={t("promotion.title")} />
+          <Alert severity="info">{t("promotion.disabledNotice")}</Alert>
+        </Container>
       </PageContainer>
     );
   }
@@ -366,7 +371,7 @@ const Promotion = () => {
   };
 
   const renderIntro = () => (
-    <Stack spacing={3}>
+    <Stack spacing={2}>
       {profile?.status && statusNotices[profile.status] && (
         <Alert severity={profile.status === "pending" ? "info" : "warning"}>{statusNotices[profile.status]}</Alert>
       )}
@@ -417,7 +422,12 @@ const Promotion = () => {
       )}
       {applyError && <Alert severity="error">{applyError}</Alert>}
       <Box>
-        <LoadingButton variant="contained" onClick={apply} loading={applying} disabled={profile?.status === "pending"}>
+        <LoadingButton
+          variant="contained"
+          onClick={apply}
+          loading={applying}
+          disabled={profile?.status === "pending" || (!!profile?.require_realname && !profile?.realname_passed)}
+        >
           {t("promotion.applyNow")}
         </LoadingButton>
       </Box>
@@ -428,7 +438,12 @@ const Promotion = () => {
   const renderRank = () => (
     <Card variant="outlined">
       <CardContent>
-        <Stack direction={{ xs: "column", sm: "row" }} alignItems={{ xs: "stretch", sm: "center" }} spacing={1} sx={{ mb: 1.5 }}>
+        <Stack
+          direction={{ xs: "column", sm: "row" }}
+          alignItems={{ xs: "stretch", sm: "center" }}
+          spacing={1}
+          sx={{ mb: 1.5 }}
+        >
           <Typography variant="h6" sx={{ flexShrink: 0 }}>
             {t("promotion.rankTitle")}
           </Typography>
@@ -472,7 +487,10 @@ const Promotion = () => {
                 {rankEntries.map((e) => (
                   <TableRow key={e.rank}>
                     <NoWrapTableCell>{e.rank}</NoWrapTableCell>
-                    <NoWrapTableCell sx={{ maxWidth: 160, overflow: "hidden", textOverflow: "ellipsis" }} title={e.name}>
+                    <NoWrapTableCell
+                      sx={{ maxWidth: 160, overflow: "hidden", textOverflow: "ellipsis" }}
+                      title={e.name}
+                    >
                       {e.name}
                     </NoWrapTableCell>
                     <NoWrapTableCell align="right">{e.invitees}</NoWrapTableCell>
@@ -489,10 +507,10 @@ const Promotion = () => {
     </Card>
   );
 
-  const renderDashboard = () => {
+  const renderInviteTab = () => {
     const stats = data?.stats;
     return (
-      <Stack spacing={3}>
+      <Stack spacing={2}>
         {/* Stats */}
         <Grid2 container spacing={1.5}>
           <Grid2 size={{ xs: 6, sm: 4, md: 2 }}>
@@ -531,300 +549,339 @@ const Promotion = () => {
         {/* Invite card */}
         <Card variant="outlined">
           <CardContent>
-            <Typography variant="h6" gutterBottom>
-              {t("promotion.inviteTitle")}
-            </Typography>
-            <Stack spacing={2} direction={{ xs: "column", md: "row" }} alignItems={{ md: "center" }}>
+            <Stack spacing={1.5} direction={{ xs: "column", sm: "row" }} alignItems={{ sm: "center" }}>
               <Stack spacing={1} sx={{ flexGrow: 1, minWidth: 0 }}>
-                <Stack direction="row" spacing={1} alignItems="center" sx={{ minWidth: 0 }}>
-                  <Typography variant="body2" color="text.secondary" sx={{ flexShrink: 0 }}>
-                    {t("promotion.inviteLink")}
-                  </Typography>
-                  <Typography
-                    variant="body2"
+                <Stack direction="row" spacing={0.5} alignItems="center" sx={{ minWidth: 0 }}>
+                  <OutlinedInput
+                    readOnly
+                    size="small"
+                    value={profile?.invite_link ?? ""}
                     sx={{
                       flexGrow: 1,
                       minWidth: 0,
-                      overflow: "hidden",
-                      textOverflow: "ellipsis",
-                      whiteSpace: "nowrap",
-                      userSelect: "all",
+                      fontSize: "0.8125rem",
+                      bgcolor: "action.hover",
+                      borderRadius: 1,
+                      "& .MuiOutlinedInput-input": { py: 0.75, px: 1.25, userSelect: "all" },
                     }}
-                    title={profile?.invite_link}
-                  >
-                    {profile?.invite_link}
-                  </Typography>
-                  <SecondaryButton
-                    startIcon={<DocumentCopyFilled />}
-                    size="small"
-                    sx={{ flexShrink: 0 }}
-                    onClick={() => copyText(profile?.invite_link ?? "")}
-                  >
-                    {t("promotion.copy")}
-                  </SecondaryButton>
+                  />
+                  <Tooltip title={t("promotion.copy")}>
+                    <IconButton size="small" onClick={() => copyText(profile?.invite_link ?? "")}>
+                      <DocumentCopyFilled />
+                    </IconButton>
+                  </Tooltip>
                 </Stack>
-                <Stack direction="row" spacing={1} alignItems="center" sx={{ minWidth: 0 }}>
-                  <Typography variant="body2" color="text.secondary" sx={{ flexShrink: 0 }}>
-                    {t("promotion.inviteCode")}
-                  </Typography>
-                  <Typography variant="body1" fontWeight={600} sx={{ letterSpacing: 2, userSelect: "all", overflowWrap: "anywhere" }}>
-                    {profile?.referral_code}
-                  </Typography>
-                  <SecondaryButton
-                    startIcon={<DocumentCopyFilled />}
+                <Stack direction="row" spacing={0.5} alignItems="center" sx={{ minWidth: 0, flexWrap: "wrap" }}>
+                  <Chip
                     size="small"
-                    sx={{ flexShrink: 0 }}
-                    onClick={() => copyText(profile?.referral_code ?? "")}
-                  >
-                    {t("promotion.copy")}
-                  </SecondaryButton>
+                    label={profile?.referral_code}
+                    sx={{ fontWeight: 600, letterSpacing: 2, userSelect: "all", maxWidth: "100%" }}
+                  />
+                  <Tooltip title={t("promotion.copy")}>
+                    <IconButton size="small" onClick={() => copyText(profile?.referral_code ?? "")}>
+                      <DocumentCopyFilled />
+                    </IconButton>
+                  </Tooltip>
                 </Stack>
               </Stack>
               <Box
                 sx={{
-                  p: 1,
+                  p: 0.75,
                   bgcolor: "#fff",
                   borderRadius: 1,
                   border: (theme) => `1px solid ${theme.palette.divider}`,
                   flexShrink: 0,
+                  alignSelf: { xs: "center", sm: "flex-start" },
                 }}
               >
-                {profile?.invite_link && <QRCodeSVG value={profile.invite_link} size={110} />}
+                {profile?.invite_link && <QRCodeSVG value={profile.invite_link} size={96} />}
               </Box>
             </Stack>
           </CardContent>
         </Card>
+      </Stack>
+    );
+  };
 
-        {/* Promo texts */}
-        {(data?.promo_texts?.length ?? 0) > 0 && (
-          <Card variant="outlined">
-            <CardContent>
-              <Typography variant="h6" gutterBottom>
-                {t("promotion.promoTextsTitle")}
-              </Typography>
-              <Stack spacing={1.5}>
-                {data!.promo_texts.map((text) => (
-                  <Box key={text.id} sx={{ p: 1.5, border: (theme) => `1px solid ${theme.palette.divider}`, borderRadius: 1 }}>
-                    <Stack direction="row" alignItems="center" spacing={1} sx={{ mb: 0.5, minWidth: 0 }}>
-                      <Typography variant="subtitle2" fontWeight={600} noWrap sx={{ minWidth: 0 }}>
-                        {text.title}
-                      </Typography>
-                      <Box sx={{ flexGrow: 1 }} />
-                      <SecondaryButton
-                        size="small"
-                        startIcon={<DocumentCopyFilled />}
-                        sx={{ flexShrink: 0 }}
-                        onClick={() => copyText(text.content)}
-                      >
-                        {t("promotion.copy")}
-                      </SecondaryButton>
-                    </Stack>
-                    <Typography
-                      variant="body2"
-                      color="text.secondary"
-                      sx={{
-                        whiteSpace: "pre-wrap",
-                        overflowWrap: "anywhere",
-                        wordBreak: "break-word",
-                        maxHeight: 160,
-                        overflow: "auto",
-                      }}
-                    >
-                      {text.content}
-                    </Typography>
-                  </Box>
-                ))}
-              </Stack>
-            </CardContent>
-          </Card>
-        )}
-
-        {/* Withdrawal */}
-        {data?.cash_enabled && (
-          <Card variant="outlined">
-            <CardContent>
-              <Stack direction={{ xs: "column", sm: "row" }} alignItems={{ xs: "stretch", sm: "center" }} spacing={1} sx={{ mb: 1 }}>
-                <Typography variant="h6" sx={{ flexShrink: 0 }}>
-                  {t("promotion.withdrawTitle")}
-                </Typography>
-                <Box sx={{ flexGrow: 1 }} />
-                <Button
-                  variant="contained"
-                  sx={{ flexShrink: 0 }}
-                  onClick={openWithdrawDialog}
-                  disabled={(stats?.available_minor ?? 0) <= 0 || (data?.withdraw_methods?.length ?? 0) === 0}
+  const renderPromoTextsTab = () => {
+    if ((data?.promo_texts?.length ?? 0) === 0) return null;
+    return (
+      <Card variant="outlined">
+        <CardContent>
+          <Stack spacing={1.5}>
+            {data!.promo_texts.map((text) => (
+              <Box
+                key={text.id}
+                sx={{ p: 1.5, border: (theme) => `1px solid ${theme.palette.divider}`, borderRadius: 1 }}
+              >
+                <Stack
+                  direction="row"
+                  alignItems="center"
+                  spacing={0.5}
+                  sx={{ mb: 0.5, minWidth: 0, flexWrap: "wrap" }}
                 >
-                  {t("promotion.withdrawApply")}
-                </Button>
-              </Stack>
-              <Typography variant="body2" color="text.secondary">
-                {(data?.withdraw_min_minor ?? 0) > 0
-                  ? t("promotion.withdrawThreshold", { min: fmtMinor(data!.withdraw_min_minor) })
-                  : t("promotion.withdrawNoThreshold")}
-              </Typography>
-              {withdrawals.length > 0 && (
-                <TableContainer component={StyledTableContainerPaper} variant="outlined" sx={{ mt: 1.5 }}>
-                  <Table size="small" sx={{ minWidth: 620 }}>
-                    <TableHead>
-                      <TableRow>
-                        <NoWrapTableCell>{t("promotion.withdrawTime")}</NoWrapTableCell>
-                        <NoWrapTableCell align="right">{t("promotion.withdrawAmount")}</NoWrapTableCell>
-                        <NoWrapTableCell>{t("promotion.withdrawMethod")}</NoWrapTableCell>
-                        <NoWrapTableCell>{t("promotion.status")}</NoWrapTableCell>
-                        <NoWrapTableCell>{t("promotion.adminNote")}</NoWrapTableCell>
-                      </TableRow>
-                    </TableHead>
-                    <TableBody>
-                      {withdrawals.map((w) => (
-                        <TableRow key={w.id}>
-                          <NoWrapTableCell>{new Date(w.created_at).toLocaleString()}</NoWrapTableCell>
-                          <NoWrapTableCell align="right">{fmtMinor(w.amount_minor)}</NoWrapTableCell>
-                          <NoWrapTableCell sx={{ maxWidth: 100, overflow: "hidden", textOverflow: "ellipsis" }} title={w.method}>
-                            {w.method}
-                          </NoWrapTableCell>
-                          <NoWrapTableCell>
-                            <Chip size="small" color={WITHDRAWAL_STATUS_COLOR[w.status] ?? "default"} label={t(`promotion.wd_${w.status}`)} />
-                          </NoWrapTableCell>
-                          <NoWrapTableCell
-                            sx={{ maxWidth: 160, overflow: "hidden", textOverflow: "ellipsis" }}
-                            title={w.admin_note || undefined}
-                          >
-                            {w.admin_note || "-"}
-                          </NoWrapTableCell>
-                        </TableRow>
-                      ))}
-                    </TableBody>
-                  </Table>
-                </TableContainer>
-              )}
-              {withdrawTotal > 10 && (
-                <Stack direction="row" justifyContent="flex-end" sx={{ mt: 1 }}>
-                  <Button
-                    size="small"
-                    disabled={withdrawPage <= 1 || withdrawLoading}
-                    onClick={() => {
-                      const p = withdrawPage - 1;
-                      setWithdrawPage(p);
-                      loadWithdrawals(p);
-                    }}
-                  >
-                    {t("promotion.prevPage")}
-                  </Button>
-                  <Button
-                    size="small"
-                    disabled={withdrawPage * 10 >= withdrawTotal || withdrawLoading}
-                    onClick={() => {
-                      const p = withdrawPage + 1;
-                      setWithdrawPage(p);
-                      loadWithdrawals(p);
-                    }}
-                  >
-                    {t("promotion.nextPage")}
-                  </Button>
+                  <Typography variant="subtitle2" fontWeight={600} noWrap sx={{ minWidth: 0 }}>
+                    {text.title}
+                  </Typography>
+                  <Tooltip title={t("promotion.copy")}>
+                    <IconButton size="small" sx={{ flexShrink: 0 }} onClick={() => copyText(text.content)}>
+                      <DocumentCopyFilled />
+                    </IconButton>
+                  </Tooltip>
                 </Stack>
-              )}
-            </CardContent>
-          </Card>
-        )}
+                <Typography
+                  variant="body2"
+                  color="text.secondary"
+                  sx={{
+                    whiteSpace: "pre-wrap",
+                    overflowWrap: "anywhere",
+                    wordBreak: "break-word",
+                    maxHeight: 160,
+                    overflow: "auto",
+                  }}
+                >
+                  {text.content}
+                </Typography>
+              </Box>
+            ))}
+          </Stack>
+        </CardContent>
+      </Card>
+    );
+  };
 
-        {/* Reward ledger */}
+  const renderRewardsTab = () => (
+    <Stack spacing={2}>
+      {data?.cash_enabled && (
         <Card variant="outlined">
           <CardContent>
-            <Typography variant="h6" gutterBottom>
-              {t("promotion.rewardsTitle")}
-            </Typography>
-            {rewardsLoading ? (
-              <Box sx={{ display: "flex", justifyContent: "center", py: 3 }}>
-                <CircularProgress size={28} />
-              </Box>
-            ) : rewards.length === 0 ? (
-              <Typography variant="body2" color="text.secondary">
-                {t("promotion.rewardsEmpty")}
+            <Stack
+              direction={{ xs: "column", sm: "row" }}
+              alignItems={{ xs: "stretch", sm: "center" }}
+              spacing={1}
+              sx={{ mb: 1 }}
+            >
+              <Typography variant="h6" sx={{ flexShrink: 0 }}>
+                {t("promotion.withdrawTitle")}
               </Typography>
-            ) : (
-              <>
-                <TableContainer component={StyledTableContainerPaper} variant="outlined">
-                  <Table size="small" sx={{ minWidth: 620 }}>
-                    <TableHead>
-                      <TableRow>
-                        <NoWrapTableCell>{t("promotion.rewardTime")}</NoWrapTableCell>
-                        <NoWrapTableCell>{t("promotion.rewardInvitee")}</NoWrapTableCell>
-                        <NoWrapTableCell>{t("promotion.rewardProduct")}</NoWrapTableCell>
-                        <NoWrapTableCell align="right">{t("promotion.rewardAmount")}</NoWrapTableCell>
-                        <NoWrapTableCell>{t("promotion.status")}</NoWrapTableCell>
+              <Box sx={{ flexGrow: 1 }} />
+              <Button
+                variant="contained"
+                sx={{ flexShrink: 0 }}
+                onClick={openWithdrawDialog}
+                disabled={(data?.stats?.available_minor ?? 0) <= 0 || (data?.withdraw_methods?.length ?? 0) === 0}
+              >
+                {t("promotion.withdrawApply")}
+              </Button>
+            </Stack>
+            <Typography variant="body2" color="text.secondary">
+              {(data?.withdraw_min_minor ?? 0) > 0
+                ? t("promotion.withdrawThreshold", { min: fmtMinor(data!.withdraw_min_minor) })
+                : t("promotion.withdrawNoThreshold")}
+            </Typography>
+            {withdrawals.length > 0 && (
+              <TableContainer component={StyledTableContainerPaper} variant="outlined" sx={{ mt: 1.5 }}>
+                <Table size="small" sx={{ minWidth: 620 }}>
+                  <TableHead>
+                    <TableRow>
+                      <NoWrapTableCell>{t("promotion.withdrawTime")}</NoWrapTableCell>
+                      <NoWrapTableCell align="right">{t("promotion.withdrawAmount")}</NoWrapTableCell>
+                      <NoWrapTableCell>{t("promotion.withdrawMethod")}</NoWrapTableCell>
+                      <NoWrapTableCell>{t("promotion.status")}</NoWrapTableCell>
+                      <NoWrapTableCell>{t("promotion.adminNote")}</NoWrapTableCell>
+                    </TableRow>
+                  </TableHead>
+                  <TableBody>
+                    {withdrawals.map((w) => (
+                      <TableRow key={w.id}>
+                        <NoWrapTableCell>{new Date(w.created_at).toLocaleString()}</NoWrapTableCell>
+                        <NoWrapTableCell align="right">{fmtMinor(w.amount_minor)}</NoWrapTableCell>
+                        <NoWrapTableCell
+                          sx={{ maxWidth: 100, overflow: "hidden", textOverflow: "ellipsis" }}
+                          title={w.method}
+                        >
+                          {w.method}
+                        </NoWrapTableCell>
+                        <NoWrapTableCell>
+                          <Chip
+                            size="small"
+                            color={WITHDRAWAL_STATUS_COLOR[w.status] ?? "default"}
+                            label={t(`promotion.wd_${w.status}`)}
+                          />
+                        </NoWrapTableCell>
+                        <NoWrapTableCell
+                          sx={{ maxWidth: 160, overflow: "hidden", textOverflow: "ellipsis" }}
+                          title={w.admin_note || undefined}
+                        >
+                          {w.admin_note || "-"}
+                        </NoWrapTableCell>
                       </TableRow>
-                    </TableHead>
-                    <TableBody>
-                      {rewards.map((r) => (
-                        <TableRow key={r.id}>
-                          <NoWrapTableCell>{new Date(r.created_at).toLocaleString()}</NoWrapTableCell>
-                          <NoWrapTableCell
-                            sx={{ maxWidth: 120, overflow: "hidden", textOverflow: "ellipsis" }}
-                            title={r.invitee?.name || undefined}
-                          >
-                            {r.invitee?.name || "-"}
-                          </NoWrapTableCell>
-                          <NoWrapTableCell
-                            sx={{ maxWidth: 160, overflow: "hidden", textOverflow: "ellipsis" }}
-                            title={r.product_name || undefined}
-                          >
-                            {r.product_name || "-"}
-                          </NoWrapTableCell>
-                          <NoWrapTableCell align="right">
-                            {r.type === "cash" ? fmtMinor(r.cash_amount_minor ?? 0) : t("promotion.daysUnit", { count: r.days ?? 0 })}
-                            {r.type === "cash" && (r.cash_percent ?? 0) > 0 && (
-                              <Typography variant="caption" color="text.secondary" sx={{ ml: 0.5 }}>
-                                {`(${r.cash_percent}%)`}
-                              </Typography>
-                            )}
-                          </NoWrapTableCell>
-                          <NoWrapTableCell>
-                            <Chip size="small" color={REWARD_STATUS_COLOR[r.status] ?? "default"} label={t(`promotion.rs_${r.status}`)} />
-                          </NoWrapTableCell>
-                        </TableRow>
-                      ))}
-                    </TableBody>
-                  </Table>
-                </TableContainer>
-                <Stack direction="row" justifyContent="flex-end" sx={{ mt: 1 }}>
-                  <Button
-                    size="small"
-                    disabled={rewardPage <= 1 || rewardsLoading}
-                    onClick={() => {
-                      const p = rewardPage - 1;
-                      setRewardPage(p);
-                      loadRewards(p);
-                    }}
-                  >
-                    {t("promotion.prevPage")}
-                  </Button>
-                  <Button
-                    size="small"
-                    disabled={rewardPage * 10 >= rewardTotal || rewardsLoading}
-                    onClick={() => {
-                      const p = rewardPage + 1;
-                      setRewardPage(p);
-                      loadRewards(p);
-                    }}
-                  >
-                    {t("promotion.nextPage")}
-                  </Button>
-                </Stack>
-              </>
+                    ))}
+                  </TableBody>
+                </Table>
+              </TableContainer>
+            )}
+            {withdrawTotal > 10 && (
+              <Stack direction="row" justifyContent="flex-end" sx={{ mt: 1 }}>
+                <Button
+                  size="small"
+                  disabled={withdrawPage <= 1 || withdrawLoading}
+                  onClick={() => {
+                    const p = withdrawPage - 1;
+                    setWithdrawPage(p);
+                    loadWithdrawals(p);
+                  }}
+                >
+                  {t("promotion.prevPage")}
+                </Button>
+                <Button
+                  size="small"
+                  disabled={withdrawPage * 10 >= withdrawTotal || withdrawLoading}
+                  onClick={() => {
+                    const p = withdrawPage + 1;
+                    setWithdrawPage(p);
+                    loadWithdrawals(p);
+                  }}
+                >
+                  {t("promotion.nextPage")}
+                </Button>
+              </Stack>
             )}
           </CardContent>
         </Card>
+      )}
 
-        {/* Rank */}
-        {data?.rank_enabled && renderRank()}
+      {/* Reward ledger */}
+      <Card variant="outlined">
+        <CardContent>
+          <Typography variant="h6" gutterBottom>
+            {t("promotion.rewardsTitle")}
+          </Typography>
+          {rewardsLoading ? (
+            <Box sx={{ display: "flex", justifyContent: "center", py: 3 }}>
+              <CircularProgress size={28} />
+            </Box>
+          ) : rewards.length === 0 ? (
+            <Typography variant="body2" color="text.secondary">
+              {t("promotion.rewardsEmpty")}
+            </Typography>
+          ) : (
+            <>
+              <TableContainer component={StyledTableContainerPaper} variant="outlined">
+                <Table size="small" sx={{ minWidth: 620 }}>
+                  <TableHead>
+                    <TableRow>
+                      <NoWrapTableCell>{t("promotion.rewardTime")}</NoWrapTableCell>
+                      <NoWrapTableCell>{t("promotion.rewardInvitee")}</NoWrapTableCell>
+                      <NoWrapTableCell>{t("promotion.rewardProduct")}</NoWrapTableCell>
+                      <NoWrapTableCell align="right">{t("promotion.rewardAmount")}</NoWrapTableCell>
+                      <NoWrapTableCell>{t("promotion.status")}</NoWrapTableCell>
+                    </TableRow>
+                  </TableHead>
+                  <TableBody>
+                    {rewards.map((r) => (
+                      <TableRow key={r.id}>
+                        <NoWrapTableCell>{new Date(r.created_at).toLocaleString()}</NoWrapTableCell>
+                        <NoWrapTableCell
+                          sx={{ maxWidth: 120, overflow: "hidden", textOverflow: "ellipsis" }}
+                          title={r.invitee?.name || undefined}
+                        >
+                          {r.invitee?.name || "-"}
+                        </NoWrapTableCell>
+                        <NoWrapTableCell
+                          sx={{ maxWidth: 160, overflow: "hidden", textOverflow: "ellipsis" }}
+                          title={r.product_name || undefined}
+                        >
+                          {r.product_name || "-"}
+                        </NoWrapTableCell>
+                        <NoWrapTableCell align="right">
+                          {r.type === "cash"
+                            ? fmtMinor(r.cash_amount_minor ?? 0)
+                            : t("promotion.daysUnit", { count: r.days ?? 0 })}
+                          {r.type === "cash" && (r.cash_percent ?? 0) > 0 && (
+                            <Typography variant="caption" color="text.secondary" sx={{ ml: 0.5 }}>
+                              {`(${r.cash_percent}%)`}
+                            </Typography>
+                          )}
+                        </NoWrapTableCell>
+                        <NoWrapTableCell>
+                          <Chip
+                            size="small"
+                            color={REWARD_STATUS_COLOR[r.status] ?? "default"}
+                            label={t(`promotion.rs_${r.status}`)}
+                          />
+                        </NoWrapTableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </TableContainer>
+              <Stack direction="row" justifyContent="flex-end" sx={{ mt: 1 }}>
+                <Button
+                  size="small"
+                  disabled={rewardPage <= 1 || rewardsLoading}
+                  onClick={() => {
+                    const p = rewardPage - 1;
+                    setRewardPage(p);
+                    loadRewards(p);
+                  }}
+                >
+                  {t("promotion.prevPage")}
+                </Button>
+                <Button
+                  size="small"
+                  disabled={rewardPage * 10 >= rewardTotal || rewardsLoading}
+                  onClick={() => {
+                    const p = rewardPage + 1;
+                    setRewardPage(p);
+                    loadRewards(p);
+                  }}
+                >
+                  {t("promotion.nextPage")}
+                </Button>
+              </Stack>
+            </>
+          )}
+        </CardContent>
+      </Card>
+    </Stack>
+  );
+
+  const renderDashboard = () => {
+    const tabDefs = [
+      { value: "invite", label: t("promotion.inviteTitle"), node: renderInviteTab() },
+      {
+        value: "texts",
+        label: t("promotion.promoTextsTitle"),
+        node: renderPromoTextsTab(),
+        show: (data?.promo_texts?.length ?? 0) > 0,
+      },
+      { value: "rewards", label: t("promotion.rewardsTitle"), node: renderRewardsTab() },
+      { value: "rank", label: t("promotion.rankTitle"), node: renderRank(), show: data?.rank_enabled ?? false },
+    ].filter((d) => d.show !== false);
+    const current = tabDefs.find((d) => d.value === tab) ?? tabDefs[0];
+    return (
+      <Stack spacing={2}>
+        <Tabs
+          value={current.value}
+          onChange={(_, v: string) => setTab(v)}
+          variant="scrollable"
+          scrollButtons="auto"
+          sx={{ borderBottom: 1, borderColor: "divider" }}
+        >
+          {tabDefs.map((d) => (
+            <Tab key={d.value} value={d.value} label={d.label} disableRipple />
+          ))}
+        </Tabs>
+        {current.node}
       </Stack>
     );
   };
 
   return (
     <PageContainer>
-      <PageHeader title={t("promotion.title")} onRefresh={loadOverview} loading={loading} />
-      <Container maxWidth="lg" sx={{ mb: 4, px: { xs: 1, sm: 2, md: 3 } }}>
+      <Container maxWidth="md">
+        <PageHeader title={t("promotion.title")} onRefresh={loadOverview} loading={loading} />
         {active ? renderDashboard() : renderIntro()}
       </Container>
 
@@ -883,7 +940,9 @@ const Promotion = () => {
                       borderRadius: 1,
                       cursor: "pointer",
                       border: (theme) =>
-                        withdrawQRID === qr.id ? `2px solid ${theme.palette.primary.main}` : `1px solid ${theme.palette.divider}`,
+                        withdrawQRID === qr.id
+                          ? `2px solid ${theme.palette.primary.main}`
+                          : `1px solid ${theme.palette.divider}`,
                     }}
                   >
                     <QRCodePreview id={qr.id} loader={qrLoader} size={64} />

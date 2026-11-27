@@ -22,7 +22,6 @@ import (
 var (
 	ErrFeatureDisabled      = errors.New("promotion feature is disabled")
 	ErrAlreadyApplied       = errors.New("already applied for the promotion program")
-	ErrRealnameRequired     = errors.New("real-name verification is required")
 	ErrNotPromoter          = errors.New("not a promoter")
 	ErrInvalidMonth         = errors.New("invalid month")
 	ErrWithdrawDisabled     = errors.New("withdrawal is not available")
@@ -338,7 +337,10 @@ func (s *ApplyService) Apply(c *gin.Context) serializer.Response {
 
 	realnameOK := realnamePassed(c, dep)
 	if cfg.RequireRealname && !realnameOK {
-		return serviceError(ErrRealnameRequired, "Real-name verification is required")
+		// 41011 is the site-wide real-name gate code: the frontend maps it to
+		// a localized notice with a "go verify" action instead of a generic
+		// database-error snackbar.
+		return serviceError(serializer.NewError(41011, "尚未完成实名认证，请前往实名认证后再申请", nil), "Real-name verification is required")
 	}
 
 	var (
