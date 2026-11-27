@@ -703,7 +703,7 @@ var DefaultSettings = map[string]string{
 	"file_audit_violation_notice_html":           ``,
 	"file_audit_appeal_intro_html":               ``,
 	"file_audit_appeal_result_html":              ``,
-	"file_audit_notify_owner":                    `0`,
+	"file_audit_notify_owner":                    `1`,
 	"file_audit_appeal_image_owner_uid":          `1`,
 	"file_audit_appeal_image_folder":             `/违规申诉举证`,
 	"file_audit_appeal_image_max_size":           `2097152`,

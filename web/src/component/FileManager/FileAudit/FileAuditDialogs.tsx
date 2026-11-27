@@ -281,7 +281,12 @@ const AppealDialog = () => {
         dispatch(closeAppealDialog());
         enqueueSnackbar(t("fileAudit.appealSubmitted"), { variant: "success" });
       })
-      .catch(() => setFormError(t("fileAudit.appealSubmitFailed")))
+      .catch((e: any) =>
+        // Prefer the real backend message (already localized by AppError);
+        // the generic fallback once mislead users into thinking the failure
+        // was always "an appeal is already under review".
+        setFormError(e?.message ? String(e.message) : t("fileAudit.appealSubmitFailed")),
+      )
       .finally(() => setSubmitting(false));
   };
 

@@ -1154,7 +1154,7 @@ func (s *settingProvider) FileAudit(ctx context.Context) *FileAuditSetting {
 		ViolationNoticeHTML: s.getStringCompat(ctx, "file_audit_violation_notice_html", "file_audit_violation_notice_html", ""),
 		AppealIntroHTML:     s.getStringCompat(ctx, "file_audit_appeal_intro_html", "file_audit_appeal_intro_html", ""),
 		AppealResultHTML:    s.getStringCompat(ctx, "file_audit_appeal_result_html", "file_audit_appeal_result_html", ""),
-		NotifyOwner:         s.getBooleanCompat(ctx, "file_audit_notify_owner", "file_audit_notify_owner", false),
+		NotifyOwner:         s.getBooleanCompat(ctx, "file_audit_notify_owner", "file_audit_notify_owner", true),
 		ImageOwnerUID:       s.getIntCompat(ctx, "file_audit_appeal_image_owner_uid", "file_audit_appeal_image_owner_uid", 1),
 		ImageFolder:         s.getStringCompat(ctx, "file_audit_appeal_image_folder", "file_audit_appeal_image_folder", "/违规申诉举证"),
 		ImageMaxSize:        s.getInt64Compat(ctx, "file_audit_appeal_image_max_size", "file_audit_appeal_image_max_size", 2097152),

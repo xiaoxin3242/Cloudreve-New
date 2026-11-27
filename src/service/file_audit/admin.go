@@ -40,7 +40,6 @@ func (s *AdminMarkService) Mark(c *gin.Context) serializer.Response {
 		return serializer.Response{Code: serializer.CodeParamErr, Msg: "Too many files"}
 	}
 
-	// Resolve the owner for the audit trail; files may belong to anyone.
 	files, _, err := dep.FileClient().GetByIDs(c, s.FileIDs, 0)
 	if err != nil {
 		return serializer.Response{Code: serializer.CodeDBError, Msg: "Failed to load files", Error: err.Error()}
@@ -48,11 +47,14 @@ func (s *AdminMarkService) Mark(c *gin.Context) serializer.Response {
 	if len(files) != len(s.FileIDs) {
 		return serializer.Response{Code: serializer.CodeNotFound, Msg: "Some files do not exist"}
 	}
+	// Resolve the owner for the audit trail; files may belong to anyone.
+	// Use the owner_id scalar column instead of the Owner edge: eager
+	// loading here is context-flag driven and LoadFileUser is not set on
+	// this request, so Edges.Owner is always nil — every record used to be
+	// stored with a NULL owner, permanently blocking the owner's appeal.
 	owners := make(map[int]int, len(files))
 	for _, f := range files {
-		if f.Edges.Owner != nil {
-			owners[f.ID] = f.Edges.Owner.ID
-		}
+		owners[f.ID] = f.OwnerID
 	}
 
 	now := time.Now()

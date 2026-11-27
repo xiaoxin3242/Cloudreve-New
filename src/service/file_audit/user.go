@@ -168,10 +168,19 @@ func (s *CreateAppealService) Create(c *gin.Context) serializer.Response {
 	if rec == nil {
 		return serializer.Response{Code: serializer.CodeParamErr, Msg: "This file is not flagged as violating"}
 	}
-	// Only the file owner may appeal. A missing owner on the record is
-	// treated as "not the appellant" rather than a wildcard match.
+	// Only the file owner may appeal. Records written by older builds may
+	// carry a NULL owner (the mark service read an unloaded edge), so fall
+	// back to the file's authoritative owner_id column before rejecting;
+	// this heals historical records while keeping the same guarantee:
+	// nobody but the file owner can appeal.
 	if rec.OwnerID == nil || *rec.OwnerID != user.ID {
-		return serializer.Response{Code: serializer.CodeNoPermissionErr, Msg: "Forbidden"}
+		healed := false
+		if f, ferr := dep.FileClient().GetByID(c, fileID); ferr == nil && f != nil && f.OwnerID == user.ID {
+			healed = true
+		}
+		if !healed {
+			return serializer.Response{Code: serializer.CodeNoPermissionErr, Msg: "Forbidden"}
+		}
 	}
 	if existing, err := dep.VASClient().GetActiveAuditAppeal(c, fileID); err == nil && existing != nil {
 		return serializer.Response{Code: serializer.CodeConflict, Msg: "An appeal is already under review for this file"}

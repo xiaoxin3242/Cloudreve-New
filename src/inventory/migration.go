@@ -611,6 +611,35 @@ var patches = []Patch{
 			return nil
 		},
 	},
+	{
+		Name:       "enable_file_audit_notify_owner",
+		EndVersion: "4.21.51",
+		Func: func(l logging.Logger, client *ent.Client, ctx context.Context) error {
+			// v4.21.50 shipped with an inverted default for this switch: the
+			// feature promises owner notification "can be turned off", i.e. on
+			// by default, but the registered default was "0" and existing
+			// installations had already seeded it. The mark service also wrote
+			// NULL owners in v4.21.50, so nobody ever received a notice. Flip
+			// only rows still holding the shipped default; administrators who
+			// explicitly chose a value keep it.
+			row, err := client.Setting.Query().Where(setting.Name("file_audit_notify_owner")).First(ctx)
+			if err != nil {
+				if ent.IsNotFound(err) {
+					// ensureSettingRows seeds the new default ("1").
+					return nil
+				}
+				return fmt.Errorf("failed to query file_audit_notify_owner setting: %w", err)
+			}
+			if row.Value != "0" {
+				return nil
+			}
+			if _, err := client.Setting.UpdateOne(row).SetValue("1").Save(ctx); err != nil {
+				return fmt.Errorf("failed to correct file_audit_notify_owner setting: %w", err)
+			}
+			l.Info("Corrected file_audit_notify_owner default to enabled (inverted in v4.21.50).")
+			return nil
+		},
+	},
 }
 
 func applyPatches(l logging.Logger, client *ent.Client, ctx context.Context, requiredDbVersion string) error {
