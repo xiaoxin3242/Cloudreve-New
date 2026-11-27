@@ -1,0 +1,1172 @@
+import { LoadingButton } from "@mui/lab";
+import {
+  Alert,
+  Box,
+  Button,
+  Chip,
+  Container,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogTitle,
+  Divider,
+  FormControlLabel,
+  Grid2,
+  MenuItem,
+  Stack,
+  Switch,
+  Tab,
+  Tabs,
+  Table,
+  Tooltip,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableHead,
+  TableRow,
+  TextField,
+  Typography,
+} from "@mui/material";
+import { useCallback, useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
+import { useQueryState } from "nuqs";
+import { getSettings, sendSetSetting } from "../../../api/api";
+import {
+  adminListPromotionProfiles,
+  adminListPromotionRewards,
+  adminListPromotionWithdrawals,
+  adminResolvePromotionWithdrawal,
+  adminReviewPromotionProfile,
+  adminReversePromotionReward,
+  adminTogglePromotionProfile,
+  AdminPromotionProfile,
+  AdminPromotionReward,
+  AdminPromotionWithdrawal,
+} from "../../../api/promotion";
+import { refundAdminQRCodePreview } from "../../../api/refund";
+import { isTrueVal } from "../../../session/utils";
+import { useAppDispatch, useAppSelector } from "../../../redux/hooks";
+import {
+  DenseFilledTextField,
+  NoWrapTypography,
+  NoWrapTableCell,
+  SecondaryButton,
+  StyledTableContainerPaper,
+} from "../../Common/StyledComponents";
+import QRCodePreview from "../../Common/QRCodePreview";
+import PageContainer from "../../Pages/PageContainer";
+import PageHeader from "../../Pages/PageHeader";
+import TablePagination from "../Common/TablePagination";
+import Add from "../../Icons/Add";
+import Delete from "../../Icons/Delete";
+import Edit from "../../Icons/Edit";
+
+const PromotionTabQuery = "promotion_tab";
+
+const PROMO_SETTING_KEYS = [
+  "promotion_enabled",
+  "promotion_nav_enabled",
+  "promotion_cash_enabled",
+  "promotion_days_enabled",
+  "promotion_require_realname",
+  "promotion_apply_review",
+  "promotion_intro_html",
+  "promotion_confirm_days",
+  "promotion_mask_invitee",
+  "promotion_cash_percent",
+  "promotion_withdraw_min_minor",
+  "promotion_withdraw_methods",
+  "promotion_days_percent",
+  "promotion_days_cap",
+  "promotion_days_permanent_mode",
+  "promotion_days_permanent_group",
+  "promotion_confirm_notice_html",
+  "promotion_no_refund_notice_html",
+  "promotion_rank_enabled",
+  "promotion_rank_top_n",
+  "promotion_rank_day_value",
+  "promotion_rank_mask",
+  "promotion_register_cookie_days",
+];
+
+const PROMO_TEXTS_KEY = "promotion_promo_texts";
+
+interface PromoTextEntry {
+  id: string;
+  title: string;
+  content: string;
+  enabled: boolean;
+  sort: number;
+}
+
+const parsePromoTexts = (raw?: string): PromoTextEntry[] => {
+  if (!raw) return [];
+  try {
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.map((e, idx) => ({
+      id: String(e?.id ?? `entry_${idx}`),
+      title: String(e?.title ?? ""),
+      content: String(e?.content ?? ""),
+      enabled: e?.enabled !== false,
+      sort: Number(e?.sort ?? idx),
+    }));
+  } catch {
+    return [];
+  }
+};
+
+const profileStatusColor = (status: string): "default" | "warning" | "success" | "error" => {
+  switch (status) {
+    case "active":
+      return "success";
+    case "pending":
+      return "warning";
+    case "rejected":
+    case "disabled":
+      return "error";
+    default:
+      return "default";
+  }
+};
+
+const rewardStatusColor = (status: string): "default" | "warning" | "success" | "error" | "info" => {
+  switch (status) {
+    case "available":
+    case "granted":
+      return "success";
+    case "frozen":
+    case "pending":
+      return "warning";
+    case "locked":
+      return "info";
+    case "reversed":
+    case "cancelled":
+      return "error";
+    default:
+      return "default";
+  }
+};
+
+const fmtMinor = (minor: number, mark = "¥", unit = 100) => `${mark}${((minor ?? 0) / unit).toFixed(2)}`;
+
+// Format minor units with the site's configured currency, matching the shop.
+const useFmtMinor = () => {
+  const mark = useAppSelector((state) => state.siteConfig.vas?.config?.payment?.currency_mark) || "¥";
+  const unit = Number(useAppSelector((state) => state.siteConfig.vas?.config?.payment?.currency_unit)) || 100;
+  return (minor: number) => fmtMinor(minor, mark, unit);
+};
+
+const userName = (u?: { email?: string; name: string }) => u?.name || u?.email || "-";
+
+const PromotionSetting = () => {
+  const { t } = useTranslation("dashboard");
+  const [tab, setTab] = useQueryState(PromotionTabQuery, { defaultValue: "settings" });
+
+  return (
+    <PageContainer>
+      <Container maxWidth="xl" sx={{ px: { xs: 1, sm: 2, md: 3 } }}>
+        <PageHeader title={t("nav.promotion")} />
+        <Tabs
+          value={tab}
+          onChange={(_, v) => setTab(v)}
+          variant="scrollable"
+          scrollButtons="auto"
+          allowScrollButtonsMobile
+          sx={{ mb: 2 }}
+        >
+          <Tab value="settings" label={t("promotion.tabSettings")} />
+          <Tab value="profiles" label={t("promotion.tabProfiles")} />
+          <Tab value="withdrawals" label={t("promotion.tabWithdrawals")} />
+          <Tab value="rewards" label={t("promotion.tabRewards")} />
+          <Tab value="texts" label={t("promotion.tabTexts")} />
+        </Tabs>
+        {tab === "settings" && <SettingsTab />}
+        {tab === "profiles" && <ProfilesTab />}
+        {tab === "withdrawals" && <WithdrawalsTab />}
+        {tab === "rewards" && <RewardsTab />}
+        {tab === "texts" && <PromoTextsTab />}
+      </Container>
+    </PageContainer>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// Settings tab
+// ---------------------------------------------------------------------------
+const SettingsTab = () => {
+  const { t } = useTranslation("dashboard");
+  const dispatch = useAppDispatch();
+  const [settings, setSettings] = useState<Record<string, string>>({});
+  const [loading, setLoading] = useState(true);
+  const [dirty, setDirty] = useState(false);
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    setLoading(true);
+    dispatch(getSettings({ keys: PROMO_SETTING_KEYS }))
+      .then((res) => setSettings(res ?? {}))
+      .catch(() => undefined)
+      .finally(() => setLoading(false));
+  }, [dispatch]);
+
+  const setValue = (key: string, value: string) => {
+    setSettings((prev) => ({ ...prev, [key]: value }));
+    setDirty(true);
+  };
+
+  const setBool = (key: string, checked: boolean) => setValue(key, checked ? "1" : "0");
+
+  const save = () => {
+    // Clamp numeric fields on save. The backend clamps too; doing it here
+    // keeps the visible form values and the stored values consistent instead
+    // of silently storing e.g. 1000% cashback.
+    const clamped: Record<string, string> = { ...settings };
+    const ranges: Record<string, [number, number]> = {
+      promotion_cash_percent: [0, 100],
+      promotion_days_percent: [0, 100],
+      promotion_withdraw_min_minor: [0, Number.MAX_SAFE_INTEGER],
+      promotion_days_cap: [0, Number.MAX_SAFE_INTEGER],
+      promotion_confirm_days: [1, Number.MAX_SAFE_INTEGER],
+      promotion_register_cookie_days: [1, 365],
+      promotion_rank_top_n: [1, Number.MAX_SAFE_INTEGER],
+      promotion_rank_day_value: [0, Number.MAX_SAFE_INTEGER],
+      promotion_days_permanent_group: [0, Number.MAX_SAFE_INTEGER],
+    };
+    for (const [key, [min, max]] of Object.entries(ranges)) {
+      const raw = clamped[key];
+      if (raw === undefined || raw === "") continue;
+      const n = Number(raw);
+      if (Number.isFinite(n)) clamped[key] = String(Math.min(max, Math.max(min, Math.round(n))));
+    }
+    setSettings(clamped);
+    setSaving(true);
+    dispatch(sendSetSetting({ settings: clamped }))
+      .then(() => setDirty(false))
+      .catch(() => undefined)
+      .finally(() => setSaving(false));
+  };
+
+  const boolSwitch = (key: string, label: string, hint?: string) => (
+    <Grid2 size={{ xs: 12, sm: 6, md: 4 }}>
+      <FormControlLabel
+        control={<Switch checked={isTrueVal(settings[key] ?? "")} onChange={(e) => setBool(key, e.target.checked)} />}
+        label={
+          <Stack>
+            <Typography variant="body2">{label}</Typography>
+            {hint && (
+              <Typography variant="caption" color="text.secondary">
+                {hint}
+              </Typography>
+            )}
+          </Stack>
+        }
+      />
+    </Grid2>
+  );
+
+  const numField = (key: string, label: string, min?: number, max?: number, hint?: string) => (
+    <Grid2 size={{ xs: 12, sm: 6, md: 4 }}>
+      <DenseFilledTextField
+        label={label}
+        type="number"
+        value={settings[key] ?? ""}
+        onChange={(e) => setValue(key, e.target.value)}
+        inputProps={{ min, max }}
+        helperText={hint}
+        fullWidth
+      />
+    </Grid2>
+  );
+
+  return (
+    <Stack spacing={2}>
+      <Box>
+        <Grid2 container spacing={2}>
+          {boolSwitch("promotion_enabled", t("promotion.setEnabled"), t("promotion.setEnabledHint"))}
+          {boolSwitch("promotion_nav_enabled", t("promotion.setNav"), t("promotion.setNavHint"))}
+          {boolSwitch("promotion_cash_enabled", t("promotion.setCash"), t("promotion.setCashHint"))}
+          {boolSwitch("promotion_days_enabled", t("promotion.setDays"), t("promotion.setDaysHint"))}
+          {boolSwitch("promotion_require_realname", t("promotion.setRealname"))}
+          {boolSwitch("promotion_apply_review", t("promotion.setReview"), t("promotion.setReviewHint"))}
+        </Grid2>
+      </Box>
+      <Divider />
+      <Typography variant="subtitle2">{t("promotion.sectionCash")}</Typography>
+      <Grid2 container spacing={2}>
+        {numField("promotion_cash_percent", t("promotion.setCashPercent"), 0, 100, t("promotion.setCashPercentHint"))}
+        {numField("promotion_withdraw_min_minor", t("promotion.setWithdrawMin"), 0, undefined, t("promotion.setWithdrawMinHint"))}
+        <Grid2 size={{ xs: 12, sm: 6, md: 4 }}>
+          <DenseFilledTextField
+            label={t("promotion.setWithdrawMethods")}
+            value={settings["promotion_withdraw_methods"] ?? ""}
+            onChange={(e) => setValue("promotion_withdraw_methods", e.target.value)}
+            helperText={t("promotion.setWithdrawMethodsHint")}
+            fullWidth
+          />
+        </Grid2>
+      </Grid2>
+      <Divider />
+      <Typography variant="subtitle2">{t("promotion.sectionDays")}</Typography>
+      <Grid2 container spacing={2}>
+        {numField("promotion_days_percent", t("promotion.setDaysPercent"), 0, 100, t("promotion.setDaysPercentHint"))}
+        {numField("promotion_days_cap", t("promotion.setDaysCap"), 1, undefined, t("promotion.setDaysCapHint"))}
+        <Grid2 size={{ xs: 12, sm: 6, md: 4 }}>
+          <DenseFilledTextField
+            select
+            label={t("promotion.setPermanentMode")}
+            value={settings["promotion_days_permanent_mode"] || "skip"}
+            onChange={(e) => setValue("promotion_days_permanent_mode", e.target.value)}
+            helperText={t("promotion.setPermanentModeHint")}
+            fullWidth
+          >
+            <MenuItem value="skip">{t("promotion.permanentSkip")}</MenuItem>
+            <MenuItem value="group">{t("promotion.permanentGroup")}</MenuItem>
+          </DenseFilledTextField>
+        </Grid2>
+        <Grid2 size={{ xs: 12, sm: 6, md: 4 }}>
+          <DenseFilledTextField
+            label={t("promotion.setPermanentGroup")}
+            type="number"
+            value={settings["promotion_days_permanent_group"] ?? "0"}
+            onChange={(e) => setValue("promotion_days_permanent_group", e.target.value)}
+            helperText={t("promotion.setPermanentGroupHint")}
+            fullWidth
+          />
+        </Grid2>
+      </Grid2>
+      <Divider />
+      <Typography variant="subtitle2">{t("promotion.sectionConfirm")}</Typography>
+      <Grid2 container spacing={2}>
+        {numField("promotion_confirm_days", t("promotion.setConfirmDays"), 1, undefined, t("promotion.setConfirmDaysHint"))}
+        {numField("promotion_register_cookie_days", t("promotion.setCookieDays"), 1, 365, t("promotion.setCookieDaysHint"))}
+        {boolSwitch("promotion_mask_invitee", t("promotion.setMaskInvitee"), t("promotion.setMaskInviteeHint"))}
+      </Grid2>
+      <Grid2 container spacing={2}>
+        <Grid2 size={{ xs: 12, md: 6 }}>
+          <DenseFilledTextField
+            label={t("promotion.setConfirmNotice")}
+            value={settings["promotion_confirm_notice_html"] ?? ""}
+            onChange={(e) => setValue("promotion_confirm_notice_html", e.target.value)}
+            helperText={t("promotion.setNoticeHtmlHint")}
+            fullWidth
+            multiline
+            minRows={3}
+          />
+        </Grid2>
+        <Grid2 size={{ xs: 12, md: 6 }}>
+          <DenseFilledTextField
+            label={t("promotion.setNoRefundNotice")}
+            value={settings["promotion_no_refund_notice_html"] ?? ""}
+            onChange={(e) => setValue("promotion_no_refund_notice_html", e.target.value)}
+            helperText={t("promotion.setNoticeHtmlHint")}
+            fullWidth
+            multiline
+            minRows={3}
+          />
+        </Grid2>
+      </Grid2>
+      <Grid2 container spacing={2}>
+        <Grid2 size={{ xs: 12, md: 6 }}>
+          <DenseFilledTextField
+            label={t("promotion.setIntro")}
+            value={settings["promotion_intro_html"] ?? ""}
+            onChange={(e) => setValue("promotion_intro_html", e.target.value)}
+            helperText={t("promotion.setNoticeHtmlHint")}
+            fullWidth
+            multiline
+            minRows={3}
+          />
+        </Grid2>
+      </Grid2>
+      <Divider />
+      <Typography variant="subtitle2">{t("promotion.sectionRank")}</Typography>
+      <Grid2 container spacing={2}>
+        {boolSwitch("promotion_rank_enabled", t("promotion.setRankEnabled"))}
+        {boolSwitch("promotion_rank_mask", t("promotion.setRankMask"))}
+        {numField("promotion_rank_top_n", t("promotion.setRankTopN"), 1, 200)}
+        {numField("promotion_rank_day_value", t("promotion.setRankDayValue"), 0, undefined, t("promotion.setRankDayValueHint"))}
+      </Grid2>
+      <Stack direction="row" justifyContent="flex-end" alignItems="center" spacing={1}>
+        {dirty && (
+          <Typography variant="caption" color="warning.main">
+            {t("promotion.unsavedChanges")}
+          </Typography>
+        )}
+        <LoadingButton variant="contained" onClick={save} loading={saving}>
+          {t("promotion.save")}
+        </LoadingButton>
+      </Stack>
+    </Stack>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// Profiles tab
+// ---------------------------------------------------------------------------
+const ProfilesTab = () => {
+  const { t } = useTranslation("dashboard");
+  const money = useFmtMinor();
+  const dispatch = useAppDispatch();
+  const [profiles, setProfiles] = useState<AdminPromotionProfile[]>([]);
+  const [total, setTotal] = useState(0);
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(20);
+  const [loading, setLoading] = useState(false);
+  const [reviewing, setReviewing] = useState<AdminPromotionProfile>();
+  const [reviewApprove, setReviewApprove] = useState(true);
+  const [reviewNote, setReviewNote] = useState("");
+  const [reviewLoading, setReviewLoading] = useState(false);
+  const [toggling, setToggling] = useState<AdminPromotionProfile>();
+  const [toggleDisable, setToggleDisable] = useState(true);
+  const [toggleReason, setToggleReason] = useState("");
+  const [toggleLoading, setToggleLoading] = useState(false);
+
+  const load = useCallback(() => {
+    setLoading(true);
+    dispatch(adminListPromotionProfiles(page, pageSize, ""))
+      .then((res) => {
+        setProfiles(res?.profiles ?? []);
+        setTotal(res?.total ?? 0);
+      })
+      .catch(() => undefined)
+      .finally(() => setLoading(false));
+  }, [dispatch, page, pageSize]);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  const submitReview = () => {
+    if (!reviewing) return;
+    setReviewLoading(true);
+    dispatch(adminReviewPromotionProfile(reviewing.id, reviewApprove, reviewNote))
+      .then(() => {
+        setReviewing(undefined);
+        load();
+      })
+      .catch(() => undefined)
+      .finally(() => setReviewLoading(false));
+  };
+
+  const submitToggle = () => {
+    if (!toggling) return;
+    setToggleLoading(true);
+    dispatch(adminTogglePromotionProfile(toggling.id, toggleDisable, toggleReason))
+      .then(() => {
+        setToggling(undefined);
+        load();
+      })
+      .catch(() => undefined)
+      .finally(() => setToggleLoading(false));
+  };
+
+  return (
+    <Stack spacing={1}>
+      <TableContainer component={StyledTableContainerPaper} variant="outlined">
+        <Table size="small" sx={{ minWidth: 1180 }}>
+          <TableHead>
+            <TableRow>
+              <NoWrapTableCell>ID</NoWrapTableCell>
+              <NoWrapTableCell>{t("promotion.colUser")}</NoWrapTableCell>
+              <NoWrapTableCell>{t("promotion.colCode")}</NoWrapTableCell>
+              <NoWrapTableCell align="right">{t("promotion.colUV")}</NoWrapTableCell>
+              <NoWrapTableCell align="right">{t("promotion.colRegs")}</NoWrapTableCell>
+              <NoWrapTableCell align="right">{t("promotion.colPaid")}</NoWrapTableCell>
+              <NoWrapTableCell align="right">{t("promotion.colAvailable")}</NoWrapTableCell>
+              <NoWrapTableCell>{t("promotion.colStatus")}</NoWrapTableCell>
+              <NoWrapTableCell align="right">{t("promotion.colActions")}</NoWrapTableCell>
+            </TableRow>
+          </TableHead>
+          <TableBody>
+            {profiles.map((p) => (
+              <TableRow key={p.id} hover>
+                <NoWrapTableCell>{p.id}</NoWrapTableCell>
+                <NoWrapTableCell sx={{ maxWidth: 160, overflow: "hidden", textOverflow: "ellipsis" }}>
+                  <Tooltip title={p.user?.email && p.user.email !== p.user.name ? `${userName(p.user)} (${p.user.email})` : userName(p.user)} enterDelay={400}>
+                    <NoWrapTypography variant="body2">{userName(p.user)}</NoWrapTypography>
+                  </Tooltip>
+                </NoWrapTableCell>
+                <NoWrapTableCell sx={{ letterSpacing: 1, maxWidth: 120, overflow: "hidden", textOverflow: "ellipsis" }} title={p.referral_code}>{p.referral_code}</NoWrapTableCell>
+                <NoWrapTableCell align="right">{`${p.uv ?? 0}/${p.pv ?? 0}`}</NoWrapTableCell>
+                <NoWrapTableCell align="right">{p.registrations ?? 0}</NoWrapTableCell>
+                <NoWrapTableCell align="right">{p.paid ?? 0}</NoWrapTableCell>
+                <NoWrapTableCell align="right">{money(p.summary?.available_minor ?? 0)}</NoWrapTableCell>
+                <NoWrapTableCell>
+                  <Chip size="small" color={profileStatusColor(p.status)} label={t(`promotion.pst_${p.status}`)} />
+                </NoWrapTableCell>
+                <NoWrapTableCell align="right">
+                  <Stack direction="row" spacing={0.5} justifyContent="flex-end">
+                    {p.status === "pending" && (
+                      <>
+                        <SecondaryButton
+                          size="small"
+                          onClick={() => {
+                            setReviewing(p);
+                            setReviewApprove(true);
+                            setReviewNote("");
+                          }}
+                        >
+                          {t("promotion.approve")}
+                        </SecondaryButton>
+                        <SecondaryButton
+                          size="small"
+                          onClick={() => {
+                            setReviewing(p);
+                            setReviewApprove(false);
+                            setReviewNote("");
+                          }}
+                        >
+                          {t("promotion.reject")}
+                        </SecondaryButton>
+                      </>
+                    )}
+                    {p.status === "active" && (
+                      <SecondaryButton
+                        size="small"
+                        onClick={() => {
+                          setToggling(p);
+                          setToggleDisable(true);
+                          setToggleReason("");
+                        }}
+                      >
+                        {t("promotion.disable")}
+                      </SecondaryButton>
+                    )}
+                    {p.status === "disabled" && (
+                      <SecondaryButton
+                        size="small"
+                        onClick={() => {
+                          setToggling(p);
+                          setToggleDisable(false);
+                          setToggleReason("");
+                        }}
+                      >
+                        {t("promotion.enable")}
+                      </SecondaryButton>
+                    )}
+                  </Stack>
+                </NoWrapTableCell>
+              </TableRow>
+            ))}
+            {profiles.length === 0 && !loading && (
+              <TableRow>
+                <TableCell colSpan={9} align="center">
+                  <Typography variant="body2" color="text.secondary">
+                    {t("promotion.emptyRows")}
+                  </Typography>
+                </TableCell>
+              </TableRow>
+            )}
+          </TableBody>
+        </Table>
+      </TableContainer>
+      <TablePagination
+        page={page}
+        rowsPerPage={pageSize}
+        totalItems={total}
+        onRowsPerPageChange={(v) => {
+          setPageSize(v);
+          setPage(1);
+        }}
+        onChange={(_, v) => setPage(v)}
+      />
+
+      {/* Review dialog */}
+      <Dialog open={!!reviewing} onClose={() => setReviewing(undefined)} maxWidth="xs" fullWidth>
+        <DialogTitle>{reviewApprove ? t("promotion.approve") : t("promotion.reject")}</DialogTitle>
+        <DialogContent>
+          <Stack spacing={2} sx={{ pt: 0.5 }}>
+            <Typography variant="body2">{userName(reviewing?.user)}</Typography>
+            {!reviewApprove && (
+              <DenseFilledTextField
+                label={t("promotion.rejectReasonLabel")}
+                value={reviewNote}
+                onChange={(e) => setReviewNote(e.target.value)}
+                fullWidth
+                multiline
+                minRows={2}
+              />
+            )}
+          </Stack>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setReviewing(undefined)}>{t("promotion.cancel")}</Button>
+          <LoadingButton
+            variant="contained"
+            loading={reviewLoading}
+            disabled={!reviewApprove && !reviewNote.trim()}
+            onClick={submitReview}
+          >
+            {t("promotion.confirmAction")}
+          </LoadingButton>
+        </DialogActions>
+      </Dialog>
+
+      {/* Toggle dialog */}
+      <Dialog open={!!toggling} onClose={() => setToggling(undefined)} maxWidth="xs" fullWidth>
+        <DialogTitle>{toggleDisable ? t("promotion.disable") : t("promotion.enable")}</DialogTitle>
+        <DialogContent>
+          <Stack spacing={2} sx={{ pt: 0.5 }}>
+            <Typography variant="body2">{userName(toggling?.user)}</Typography>
+            {toggleDisable && (
+              <DenseFilledTextField
+                label={t("promotion.disableReasonLabel")}
+                value={toggleReason}
+                onChange={(e) => setToggleReason(e.target.value)}
+                fullWidth
+                multiline
+                minRows={2}
+              />
+            )}
+          </Stack>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setToggling(undefined)}>{t("promotion.cancel")}</Button>
+          <LoadingButton
+            variant="contained"
+            color={toggleDisable ? "error" : "primary"}
+            loading={toggleLoading}
+            disabled={toggleDisable && !toggleReason}
+            onClick={submitToggle}
+          >
+            {t("promotion.confirmAction")}
+          </LoadingButton>
+        </DialogActions>
+      </Dialog>
+    </Stack>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// Withdrawals tab
+// ---------------------------------------------------------------------------
+const WithdrawalsTab = () => {
+  const { t } = useTranslation("dashboard");
+  const money = useFmtMinor();
+  const dispatch = useAppDispatch();
+  const qrLoader = useCallback((id: number) => dispatch(refundAdminQRCodePreview(id)), [dispatch]);
+  const [withdrawals, setWithdrawals] = useState<AdminPromotionWithdrawal[]>([]);
+  const [total, setTotal] = useState(0);
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(20);
+  const [loading, setLoading] = useState(false);
+  const [resolving, setResolving] = useState<AdminPromotionWithdrawal>();
+  const [approve, setApprove] = useState(true);
+  const [note, setNote] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+
+  const load = useCallback(() => {
+    setLoading(true);
+    dispatch(adminListPromotionWithdrawals(page, pageSize, ""))
+      .then((res) => {
+        setWithdrawals(res?.withdrawals ?? []);
+        setTotal(res?.total ?? 0);
+      })
+      .catch(() => undefined)
+      .finally(() => setLoading(false));
+  }, [dispatch, page, pageSize]);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  const submit = () => {
+    if (!resolving) return;
+    setSubmitting(true);
+    dispatch(adminResolvePromotionWithdrawal(resolving.id, approve, note))
+      .then(() => {
+        setResolving(undefined);
+        load();
+      })
+      .catch(() => undefined)
+      .finally(() => setSubmitting(false));
+  };
+
+  return (
+    <Stack spacing={1}>
+      <TableContainer component={StyledTableContainerPaper} variant="outlined">
+        <Table size="small" sx={{ minWidth: 1180 }}>
+          <TableHead>
+            <TableRow>
+              <NoWrapTableCell>ID</NoWrapTableCell>
+              <NoWrapTableCell>{t("promotion.colUser")}</NoWrapTableCell>
+              <NoWrapTableCell align="right">{t("promotion.withdrawAmount")}</NoWrapTableCell>
+              <NoWrapTableCell>{t("promotion.withdrawMethod")}</NoWrapTableCell>
+              <NoWrapTableCell>{t("promotion.withdrawAccount")}</NoWrapTableCell>
+              <NoWrapTableCell>{t("promotion.colQrcode")}</NoWrapTableCell>
+              <NoWrapTableCell>{t("promotion.colStatus")}</NoWrapTableCell>
+              <NoWrapTableCell>{t("promotion.adminNote")}</NoWrapTableCell>
+              <NoWrapTableCell align="right">{t("promotion.colActions")}</NoWrapTableCell>
+            </TableRow>
+          </TableHead>
+          <TableBody>
+            {withdrawals.map((w) => (
+              <TableRow key={w.id} hover>
+                <NoWrapTableCell>{w.id}</NoWrapTableCell>
+                <NoWrapTableCell sx={{ maxWidth: 130, overflow: "hidden", textOverflow: "ellipsis" }} title={userName(w.promoter)}>{userName(w.promoter)}</NoWrapTableCell>
+                <NoWrapTableCell align="right">{money(w.amount_minor)}</NoWrapTableCell>
+                <NoWrapTableCell>{w.method}</NoWrapTableCell>
+                <NoWrapTableCell sx={{ maxWidth: 180, overflow: "hidden", textOverflow: "ellipsis" }} title={w.account}>{w.account}</NoWrapTableCell>
+                <NoWrapTableCell>
+                  {w.qrcode_id ? <QRCodePreview id={w.qrcode_id} loader={qrLoader} size={64} /> : "-"}
+                </NoWrapTableCell>
+                <NoWrapTableCell>
+                  <Chip
+                    size="small"
+                    color={w.status === "approved" ? "success" : w.status === "rejected" ? "error" : "warning"}
+                    label={t(`promotion.wd_${w.status}`)}
+                  />
+                </NoWrapTableCell>
+                <NoWrapTableCell sx={{ maxWidth: 160, overflow: "hidden", textOverflow: "ellipsis" }} title={w.admin_note || undefined}>{w.admin_note || "-"}</NoWrapTableCell>
+                <NoWrapTableCell align="right">
+                  {w.status === "pending" && (
+                    <Stack direction="row" spacing={0.5} justifyContent="flex-end">
+                      <SecondaryButton
+                        size="small"
+                        onClick={() => {
+                          setResolving(w);
+                          setApprove(true);
+                          setNote("");
+                        }}
+                      >
+                        {t("promotion.markPaid")}
+                      </SecondaryButton>
+                      <SecondaryButton
+                        size="small"
+                        onClick={() => {
+                          setResolving(w);
+                          setApprove(false);
+                          setNote("");
+                        }}
+                      >
+                        {t("promotion.reject")}
+                      </SecondaryButton>
+                    </Stack>
+                  )}
+                </NoWrapTableCell>
+              </TableRow>
+            ))}
+            {withdrawals.length === 0 && !loading && (
+              <TableRow>
+                <TableCell colSpan={9} align="center">
+                  <Typography variant="body2" color="text.secondary">
+                    {t("promotion.emptyRows")}
+                  </Typography>
+                </TableCell>
+              </TableRow>
+            )}
+          </TableBody>
+        </Table>
+      </TableContainer>
+      <TablePagination
+        page={page}
+        rowsPerPage={pageSize}
+        totalItems={total}
+        onRowsPerPageChange={(v) => {
+          setPageSize(v);
+          setPage(1);
+        }}
+        onChange={(_, v) => setPage(v)}
+      />
+
+      <Dialog open={!!resolving} onClose={() => setResolving(undefined)} maxWidth="xs" fullWidth>
+        <DialogTitle>{approve ? t("promotion.markPaid") : t("promotion.reject")}</DialogTitle>
+        <DialogContent>
+          <Stack spacing={2} sx={{ pt: 0.5 }}>
+            {resolving && (
+              <Typography variant="body2">
+                {`${userName(resolving.promoter)} · ${money(resolving.amount_minor)} · ${resolving.method}`}
+              </Typography>
+            )}
+            {resolving?.promoter?.banned && <Alert severity="warning">{t("promotion.bannedWarn")}</Alert>}
+            {resolving?.qrcode_id ? (
+              <Box sx={{ display: "flex", justifyContent: "center" }}>
+                <QRCodePreview id={resolving.qrcode_id} loader={qrLoader} size={180} />
+              </Box>
+            ) : null}
+            {!approve && (
+              <DenseFilledTextField
+                label={t("promotion.rejectReasonLabel")}
+                value={note}
+                onChange={(e) => setNote(e.target.value)}
+                fullWidth
+                multiline
+                minRows={2}
+              />
+            )}
+            {approve && (
+              <DenseFilledTextField
+                label={t("promotion.paidNoteLabel")}
+                value={note}
+                onChange={(e) => setNote(e.target.value)}
+                fullWidth
+                multiline
+                minRows={2}
+              />
+            )}
+          </Stack>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setResolving(undefined)}>{t("promotion.cancel")}</Button>
+          <LoadingButton
+            variant="contained"
+            color={approve ? "success" : "error"}
+            loading={submitting}
+            disabled={!approve && !note}
+            onClick={submit}
+          >
+            {t("promotion.confirmAction")}
+          </LoadingButton>
+        </DialogActions>
+      </Dialog>
+    </Stack>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// Rewards tab
+// ---------------------------------------------------------------------------
+const RewardsTab = () => {
+  const { t } = useTranslation("dashboard");
+  const money = useFmtMinor();
+  const dispatch = useAppDispatch();
+  const [rewards, setRewards] = useState<AdminPromotionReward[]>([]);
+  const [total, setTotal] = useState(0);
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(20);
+  const [loading, setLoading] = useState(false);
+  const [reversing, setReversing] = useState<AdminPromotionReward>();
+  const [reason, setReason] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+
+  const load = useCallback(() => {
+    setLoading(true);
+    dispatch(adminListPromotionRewards(page, pageSize, ""))
+      .then((res) => {
+        setRewards(res?.rewards ?? []);
+        setTotal(res?.total ?? 0);
+      })
+      .catch(() => undefined)
+      .finally(() => setLoading(false));
+  }, [dispatch, page, pageSize]);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  const submit = () => {
+    if (!reversing || !reason) return;
+    setSubmitting(true);
+    dispatch(adminReversePromotionReward(reversing.id, reason))
+      .then(() => {
+        setReversing(undefined);
+        load();
+      })
+      .catch(() => undefined)
+      .finally(() => setSubmitting(false));
+  };
+
+  return (
+    <Stack spacing={1}>
+      <TableContainer component={StyledTableContainerPaper} variant="outlined">
+        <Table size="small" sx={{ minWidth: 1080 }}>
+          <TableHead>
+            <TableRow>
+              <NoWrapTableCell>{t("promotion.rewardTime")}</NoWrapTableCell>
+              <NoWrapTableCell>{t("promotion.colPromoter")}</NoWrapTableCell>
+              <NoWrapTableCell>{t("promotion.rewardInvitee")}</NoWrapTableCell>
+              <NoWrapTableCell>{t("promotion.rewardProduct")}</NoWrapTableCell>
+              <NoWrapTableCell align="right">{t("promotion.rewardAmount")}</NoWrapTableCell>
+              <NoWrapTableCell>{t("promotion.colStatus")}</NoWrapTableCell>
+              <NoWrapTableCell>{t("promotion.colNote")}</NoWrapTableCell>
+              <NoWrapTableCell align="right">{t("promotion.colActions")}</NoWrapTableCell>
+            </TableRow>
+          </TableHead>
+          <TableBody>
+            {rewards.map((r) => (
+              <TableRow key={r.id} hover>
+                <NoWrapTableCell>{new Date(r.created_at).toLocaleString()}</NoWrapTableCell>
+                <NoWrapTableCell sx={{ maxWidth: 130, overflow: "hidden", textOverflow: "ellipsis" }} title={userName(r.promoter)}>{userName(r.promoter)}</NoWrapTableCell>
+                <NoWrapTableCell sx={{ maxWidth: 130, overflow: "hidden", textOverflow: "ellipsis" }} title={userName(r.invitee)}>{userName(r.invitee)}</NoWrapTableCell>
+                <NoWrapTableCell sx={{ maxWidth: 160, overflow: "hidden", textOverflow: "ellipsis" }} title={r.product_name || undefined}>{r.product_name || "-"}</NoWrapTableCell>
+                <NoWrapTableCell align="right">
+                  {r.type === "cash" ? money(r.cash_amount_minor ?? 0) : t("promotion.daysUnit", { count: r.days ?? 0 })}
+                </NoWrapTableCell>
+                <NoWrapTableCell>
+                  <Chip
+                    size="small"
+                    color={rewardStatusColor(r.status)}
+                    label={t(`promotion.rs_${r.status}`)}
+                    title={[
+                      r.confirmed_at
+                        ? [t("promotion.confirmed"), r.confirm_source, new Date(r.confirmed_at).toLocaleString()].join(" · ")
+                        : undefined,
+                      !r.confirmed_at && r.confirm_expires ? new Date(r.confirm_expires).toLocaleString() : undefined,
+                    ]
+                      .filter(Boolean)
+                      .join(" · ") || undefined}
+                  />
+                </NoWrapTableCell>
+                <NoWrapTableCell sx={{ maxWidth: 180, overflow: "hidden", textOverflow: "ellipsis" }} title={r.reversed_reason || r.note || undefined}>{r.reversed_reason || r.note || "-"}</NoWrapTableCell>
+                <NoWrapTableCell align="right">
+                  {((r.type === "cash" && ["frozen", "available"].includes(r.status)) ||
+                    (r.type === "days" && r.status === "pending")) && (
+                    <SecondaryButton
+                      size="small"
+                      color="error"
+                      onClick={() => {
+                        setReversing(r);
+                        setReason("");
+                      }}
+                    >
+                      {t("promotion.reverse")}
+                    </SecondaryButton>
+                  )}
+                </NoWrapTableCell>
+              </TableRow>
+            ))}
+            {rewards.length === 0 && !loading && (
+              <TableRow>
+                <TableCell colSpan={8} align="center">
+                  <Typography variant="body2" color="text.secondary">
+                    {t("promotion.emptyRows")}
+                  </Typography>
+                </TableCell>
+              </TableRow>
+            )}
+          </TableBody>
+        </Table>
+      </TableContainer>
+      <TablePagination
+        page={page}
+        rowsPerPage={pageSize}
+        totalItems={total}
+        onRowsPerPageChange={(v) => {
+          setPageSize(v);
+          setPage(1);
+        }}
+        onChange={(_, v) => setPage(v)}
+      />
+
+      <Dialog open={!!reversing} onClose={() => setReversing(undefined)} maxWidth="xs" fullWidth>
+        <DialogTitle>{t("promotion.reverse")}</DialogTitle>
+        <DialogContent>
+          <Stack spacing={2} sx={{ pt: 0.5 }}>
+            <Alert severity="warning">{t("promotion.reverseWarning")}</Alert>
+            <DenseFilledTextField
+              label={t("promotion.reverseReasonLabel")}
+              value={reason}
+              onChange={(e) => setReason(e.target.value)}
+              fullWidth
+              multiline
+              minRows={2}
+            />
+          </Stack>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setReversing(undefined)}>{t("promotion.cancel")}</Button>
+          <LoadingButton variant="contained" color="error" loading={submitting} disabled={!reason} onClick={submit}>
+            {t("promotion.confirmAction")}
+          </LoadingButton>
+        </DialogActions>
+      </Dialog>
+    </Stack>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// Promo texts tab
+// ---------------------------------------------------------------------------
+const PromoTextsTab = () => {
+  const { t } = useTranslation("dashboard");
+  const dispatch = useAppDispatch();
+  const [texts, setTexts] = useState<PromoTextEntry[]>([]);
+  const [raw, setRaw] = useState<string>("");
+  const [loading, setLoading] = useState(true);
+  const [dirty, setDirty] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [editing, setEditing] = useState<PromoTextEntry>();
+  const [isNew, setIsNew] = useState(false);
+  const [deleting, setDeleting] = useState<PromoTextEntry>();
+
+  useEffect(() => {
+    setLoading(true);
+    dispatch(getSettings({ keys: [PROMO_TEXTS_KEY] }))
+      .then((res) => {
+        const value = res?.[PROMO_TEXTS_KEY] ?? "[]";
+        setRaw(value);
+        setTexts(parsePromoTexts(value));
+        setDirty(false);
+      })
+      .catch(() => undefined)
+      .finally(() => setLoading(false));
+  }, [dispatch]);
+
+  const commit = (next: PromoTextEntry[]) => {
+    const sorted = [...next].sort((a, b) => a.sort - b.sort);
+    setTexts(sorted);
+    setRaw(JSON.stringify(sorted));
+    setDirty(true);
+  };
+
+  const save = () => {
+    setSaving(true);
+    dispatch(sendSetSetting({ settings: { [PROMO_TEXTS_KEY]: raw } }))
+      .then(() => setDirty(false))
+      .catch(() => undefined)
+      .finally(() => setSaving(false));
+  };
+
+  const openNew = () => {
+    const maxSort = texts.reduce((acc, cur) => Math.max(acc, cur.sort), -1);
+    setEditing({ id: `text_${Date.now()}`, title: "", content: "", enabled: true, sort: maxSort + 1 });
+    setIsNew(true);
+  };
+
+  const submitEdit = () => {
+    if (!editing) return;
+    const next = isNew ? [...texts, editing] : texts.map((e) => (e.id === editing.id ? editing : e));
+    commit(next);
+    setEditing(undefined);
+  };
+
+  const remove = (id: string) => {
+    commit(texts.filter((e) => e.id !== id));
+  };
+
+  const toggle = (entry: PromoTextEntry) => {
+    commit(texts.map((e) => (e.id === entry.id ? { ...e, enabled: !e.enabled } : e)));
+  };
+
+  return (
+    <Stack spacing={2}>
+      <Alert severity="info">{t("promotion.textsHint")}</Alert>
+      <Stack direction="row" justifyContent="flex-end">
+        <SecondaryButton startIcon={<Add />} onClick={openNew}>
+          {t("promotion.textsAdd")}
+        </SecondaryButton>
+      </Stack>
+      <Stack spacing={1.5}>
+        {texts.map((entry) => (
+          <Box key={entry.id} sx={{ p: 1.5, border: (theme) => `1px solid ${theme.palette.divider}`, borderRadius: 1 }}>
+            <Stack direction="row" alignItems="center" spacing={1} useFlexGap sx={{ minWidth: 0, flexWrap: "wrap" }}>
+              <Typography variant="subtitle2" fontWeight={600} noWrap sx={{ minWidth: 0 }}>
+                {entry.title || entry.id}
+              </Typography>
+              <Chip size="small" color={entry.enabled ? "success" : "default"} label={entry.enabled ? t("promotion.textsEnabled") : t("promotion.textsDisabled")} />
+              <Box sx={{ flexGrow: 1 }} />
+              <SecondaryButton size="small" onClick={() => toggle(entry)}>
+                {entry.enabled ? t("promotion.textsDisableAction") : t("promotion.textsEnableAction")}
+              </SecondaryButton>
+              <SecondaryButton
+                size="small"
+                startIcon={<Edit />}
+                onClick={() => {
+                  setEditing({ ...entry });
+                  setIsNew(false);
+                }}
+              >
+                {t("promotion.textsEdit")}
+              </SecondaryButton>
+              <SecondaryButton size="small" color="error" startIcon={<Delete />} onClick={() => setDeleting(entry)}>
+                {t("promotion.textsDelete")}
+              </SecondaryButton>
+            </Stack>
+            <Typography
+              variant="body2"
+              color="text.secondary"
+              sx={{ mt: 1, whiteSpace: "pre-wrap", overflowWrap: "anywhere", wordBreak: "break-word", maxHeight: 120, overflow: "auto" }}
+            >
+              {entry.content}
+            </Typography>
+          </Box>
+        ))}
+        {texts.length === 0 && !loading && (
+          <Typography variant="body2" color="text.secondary">
+            {t("promotion.textsEmpty")}
+          </Typography>
+        )}
+      </Stack>
+      <Stack direction="row" justifyContent="flex-end" alignItems="center" spacing={1}>
+        {dirty && (
+          <Typography variant="caption" color="warning.main">
+            {t("promotion.unsavedChanges")}
+          </Typography>
+        )}
+        <LoadingButton variant="contained" onClick={save} loading={saving} disabled={!dirty}>
+          {t("promotion.save")}
+        </LoadingButton>
+      </Stack>
+
+      <Dialog open={!!editing} onClose={() => setEditing(undefined)} maxWidth="sm" fullWidth>
+        <DialogTitle>{isNew ? t("promotion.textsAdd") : t("promotion.textsEdit")}</DialogTitle>
+        <DialogContent sx={{ maxHeight: "70vh", overflowY: "auto" }}>
+          <Stack spacing={2} sx={{ pt: 0.5 }}>
+            <DenseFilledTextField
+              label={t("promotion.textsTitleLabel")}
+              value={editing?.title ?? ""}
+              onChange={(e) => setEditing((prev) => (prev ? { ...prev, title: e.target.value } : prev))}
+              fullWidth
+            />
+            <DenseFilledTextField
+              label={t("promotion.textsContentLabel")}
+              value={editing?.content ?? ""}
+              onChange={(e) => setEditing((prev) => (prev ? { ...prev, content: e.target.value } : prev))}
+              fullWidth
+              multiline
+              minRows={5}
+              helperText={t("promotion.textsPlaceholderHint")}
+            />
+            <Stack direction={{ xs: "column", sm: "row" }} spacing={2} alignItems={{ xs: "stretch", sm: "center" }}>
+              <DenseFilledTextField
+                label={t("promotion.textsSortLabel")}
+                type="number"
+                value={editing?.sort ?? 0}
+                onChange={(e) => setEditing((prev) => (prev ? { ...prev, sort: Number(e.target.value) } : prev))}
+                sx={{ width: { xs: "100%", sm: 140 } }}
+              />
+              <FormControlLabel
+                control={
+                  <Switch
+                    checked={editing?.enabled ?? true}
+                    onChange={(e) => setEditing((prev) => (prev ? { ...prev, enabled: e.target.checked } : prev))}
+                  />
+                }
+                label={t("promotion.textsEnabled")}
+              />
+            </Stack>
+          </Stack>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setEditing(undefined)}>{t("promotion.cancel")}</Button>
+          <Button variant="contained" disabled={!editing?.title || !editing?.content} onClick={submitEdit}>
+            {t("promotion.confirmAction")}
+          </Button>
+        </DialogActions>
+      </Dialog>
+      <Dialog open={!!deleting} onClose={() => setDeleting(undefined)} maxWidth="xs" fullWidth>
+        <DialogTitle>{t("promotion.textsDeleteConfirmTitle")}</DialogTitle>
+        <DialogContent>
+          <Typography variant="body2">
+            {t("promotion.textsDeleteConfirm", { title: deleting?.title || deleting?.id || "" })}
+          </Typography>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setDeleting(undefined)}>{t("promotion.cancel")}</Button>
+          <Button
+            color="error"
+            onClick={() => {
+              if (deleting) remove(deleting.id);
+              setDeleting(undefined);
+            }}
+          >
+            {t("promotion.textsDelete")}
+          </Button>
+        </DialogActions>
+      </Dialog>
+    </Stack>
+  );
+};
+
+export default PromotionSetting;

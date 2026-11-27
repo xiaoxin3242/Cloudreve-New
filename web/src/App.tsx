@@ -5,7 +5,7 @@ import i18next from "i18next";
 import { enqueueSnackbar, MaterialDesignContent, SnackbarProvider } from "notistack";
 import { Suspense, useEffect, useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
-import { Outlet } from "react-router-dom";
+import { Outlet, useLocation } from "react-router-dom";
 import FileIconSnackbar from "./component/Common/Snackbar/FileIconSnackbar.tsx";
 import LoadingSnackbar from "./component/Common/Snackbar/LoadingSnackbar.tsx";
 import { ServiceWorkerUpdateAction } from "./component/Common/Snackbar/snackbar.tsx";
@@ -14,6 +14,7 @@ import { GrowDialogTransition } from "./component/FileManager/Search/SearchPopup
 import Warning from "./component/Icons/Warning.tsx";
 import { useAppSelector } from "./redux/hooks.ts";
 import { changeThemeColor } from "./util";
+import { capturePromoRef } from "./util/promotionAttribution";
 
 export const applyThemeWithOverrides = (themeConfig: ThemeOptions): ThemeOptions => {
   return {
@@ -421,6 +422,18 @@ const AppContent = () => {
     const loader = document.getElementById("app-loader");
     if (loader) loader.style.display = "none";
   }, []);
+
+  // Promotion referral attribution: any page loaded with ?ref=CODE writes the
+  // attribution cookie and reports one (deduplicated) visit. Track the search
+  // string so SPA navigation to a referral link is also captured.
+  const location = useLocation();
+  useEffect(() => {
+    try {
+      capturePromoRef();
+    } catch {
+      // Attribution must never break the app.
+    }
+  }, [location.search]);
 
   return (
     <>

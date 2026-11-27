@@ -97,6 +97,12 @@ const ProductDialog = ({ open, onClose, onSave, product, currencySymbol, currenc
     const next = { ...values };
     next.chip = values.chip?.trim() ? values.chip : undefined;
     next.purchase_notice = values.purchase_notice?.trim() ? values.purchase_notice.trim() : undefined;
+    // Blank = inherit global default; explicit 0 excludes this product.
+    const rawPercent = (values as any).promotion_cash_percent;
+    (next as any).promotion_cash_percent =
+      rawPercent === undefined || rawPercent === null || rawPercent === ""
+        ? undefined
+        : Math.max(0, Math.min(100, Number(rawPercent) || 0));
     next.points = usePoints && values.points ? values.points : undefined;
     // Clean the spec list: drop incomplete rows, keep the first entry per day
     // count (days double as the spec id), and only persist when enabled.
@@ -213,6 +219,21 @@ const ProductDialog = ({ open, onClose, onSave, product, currencySymbol, currenc
                 />
                 <Typography variant="caption" color="text.secondary" sx={{ mt: 1 }}>
                   {t("settings.purchaseNoticeHelp")}
+                </Typography>
+              </FormControl>
+            </SettingForm>
+            <SettingForm title={t("promotion.productCashPercent")} lgWidth={12}>
+              <FormControl fullWidth>
+                <DenseFilledTextField
+                  type="number"
+                  inputProps={{ min: 0, max: 100, step: 1 }}
+                  value={(values as any).promotion_cash_percent ?? ""}
+                  onChange={(e) =>
+                    setValues({ ...values, promotion_cash_percent: e.target.value === "" ? undefined : Number(e.target.value) } as any)
+                  }
+                />
+                <Typography variant="caption" color="text.secondary" sx={{ mt: 1 }}>
+                  {t("promotion.productCashPercentHelp")}
                 </Typography>
               </FormControl>
             </SettingForm>

@@ -108,6 +108,12 @@ const RealnameNavigationItem: NavigationItem = {
   path: "/realname",
 };
 
+const PromotionNavigationItem: NavigationItem = {
+  label: "promotion.title",
+  icon: [People, People],
+  path: "/promotion",
+};
+
 // Action entry, not a route: the path is only there to satisfy the item shape
 // and is chosen so the "active" highlighting can never match a real page.
 const ClearCacheNavigationItem: NavigationItem = {
@@ -226,6 +232,11 @@ AdminNavigationItems = [
     path: "/admin/file-audit",
   },
   {
+    label: "dashboard:nav.promotion",
+    icon: [People, People],
+    path: "/admin/promotion",
+  },
+  {
     label: "dashboard:nav.entities",
     icon: [BoxMultipleFilled, BoxMultiple],
     path: "/admin/blob",
@@ -290,6 +301,7 @@ const PageNavigation = () => {
   const realnameEnabled = useAppSelector((state) => state.siteConfig.basic.config.realname_enabled);
   const realnameEntryVisible = useAppSelector((state) => state.siteConfig.basic.config.realname_entry_visible);
   const shortlinkEnabled = useAppSelector((state) => state.siteConfig.basic.config.shortlink_enabled);
+  const promotionNavEnabled = useAppSelector((state) => state.siteConfig.basic.config.promotion_nav_enabled);
   const cacheCleanupEnabled = useAppSelector((state) => state.siteConfig.basic.config.cache_cleanup_enabled);
   const appPromotionEnabled = useAppSelector((state) => state.siteConfig.basic.config.app_promotion);
   const user = SessionManager.currentLoginOrNull();
@@ -379,6 +391,7 @@ const PageNavigation = () => {
             <SideNavItemComponent item={TaskNavigationItem} />
             {remoteDownloadEnabled && <SideNavItemComponent item={RemoteDownloadNavigationItem} />}
             {shopNavEnabled && <SideNavItemComponent item={ShopNavigationItem} />}
+            {promotionNavEnabled && <SideNavItemComponent item={PromotionNavigationItem} />}
             {realnameEnabled && realnameEntryVisible !== false && (
               <SideNavItemComponent item={RealnameNavigationItem} />
             )}

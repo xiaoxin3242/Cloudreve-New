@@ -424,6 +424,22 @@ type MailTemplateContent struct {
 	AuditTailViolation  string
 	AuditTailApproved   string
 	AuditTailRejected   string
+
+	// Built-in referral program notification templates (same shared shell).
+	// Runtime variables: {{ .Result }}, {{ .Detail }}, {{ .Note }}.
+	PromotionApplyTitle      string
+	PromotionRewardTitle     string
+	PromotionWithdrawalTitle string
+	PromotionItemRight       string // 推介计划 / Referral program
+	PromotionStatusLeft      string // 状态 / Status
+	PromotionResultApproved  string // 已通过 / Approved
+	PromotionResultRejected  string // 未通过 / Rejected
+	PromotionResultGranted   string // 已发放 / Granted
+	PromotionDetailLabel     string // 详情 / Detail
+	PromotionNoteLabel       string // 备注 / Note
+	PromotionTailApply       string
+	PromotionTailReward      string
+	PromotionTailWithdrawal  string
 }
 
 var mailTemplateContents = []MailTemplateContent{
@@ -447,21 +463,34 @@ var mailTemplateContents = []MailTemplateContent{
 		RefundTailApproved:   "The refund will be issued via the payout method you provided. Contact the site administrator if you have any questions.",
 		RefundTailRejected:   "Unfortunately your refund request was not approved. Contact the site administrator if you have any questions.",
 
-		AuditViolationTitle: "File flagged as violating",
-		AuditApprovedTitle:  "Appeal approved",
-		AuditRejectedTitle:  "Appeal rejected",
-		AuditItemRight:      "File audit",
-		AuditStatusLeft:     "Status",
-		AuditStatusViolated: "Violating",
-		AuditStatusRestored: "Restored",
-		AuditStatusKept:     "Still violating",
-		AuditFileLabel:      "File",
-		AuditPathLabel:      "Location",
-		AuditReasonLabel:    "Reason",
-		AuditNoteLabel:      "Admin note",
-		AuditTailViolation:  "You can submit an appeal for this file via its context menu after signing in.",
-		AuditTailApproved:   "The file has been restored and is accessible again.",
-		AuditTailRejected:   "The file stays flagged as violating. Contact the site administrator if you have any questions.",
+		AuditViolationTitle:      "File flagged as violating",
+		AuditApprovedTitle:       "Appeal approved",
+		AuditRejectedTitle:       "Appeal rejected",
+		AuditItemRight:           "File audit",
+		AuditStatusLeft:          "Status",
+		AuditStatusViolated:      "Violating",
+		AuditStatusRestored:      "Restored",
+		AuditStatusKept:          "Still violating",
+		AuditFileLabel:           "File",
+		AuditPathLabel:           "Location",
+		AuditReasonLabel:         "Reason",
+		AuditNoteLabel:           "Admin note",
+		AuditTailViolation:       "You can submit an appeal for this file via its context menu after signing in.",
+		AuditTailApproved:        "The file has been restored and is accessible again.",
+		AuditTailRejected:        "The file stays flagged as violating. Contact the site administrator if you have any questions.",
+		PromotionApplyTitle:      "Referral program application result",
+		PromotionRewardTitle:     "Referral reward granted",
+		PromotionWithdrawalTitle: "Payout request result",
+		PromotionItemRight:       "Referral program",
+		PromotionStatusLeft:      "Status",
+		PromotionResultApproved:  "Approved",
+		PromotionResultRejected:  "Rejected",
+		PromotionResultGranted:   "Granted",
+		PromotionDetailLabel:     "Detail",
+		PromotionNoteLabel:       "Admin note",
+		PromotionTailApply:       "Thank you for your interest in the referral program.",
+		PromotionTailReward:      "The reward has been credited to your account.",
+		PromotionTailWithdrawal:  "Contact the site administrator if you have any questions.",
 	},
 	{
 		Language:             "zh-CN",
@@ -483,21 +512,34 @@ var mailTemplateContents = []MailTemplateContent{
 		RefundTailApproved:   "退款金额将按您提供的收款方式完成打款，如果对此退款有疑问，请联系站点管理人员。",
 		RefundTailRejected:   "很抱歉您的退款申请未能通过审核，如对此结果有疑问，请联系站点管理人员。",
 
-		AuditViolationTitle: "文件违规通知",
-		AuditApprovedTitle:  "申诉已通过",
-		AuditRejectedTitle:  "申诉未通过",
-		AuditItemRight:      "文件审核",
-		AuditStatusLeft:     "审核状态",
-		AuditStatusViolated: "已违规",
-		AuditStatusRestored: "已恢复",
-		AuditStatusKept:     "维持违规",
-		AuditFileLabel:      "文件",
-		AuditPathLabel:      "存放位置",
-		AuditReasonLabel:    "违规原因",
-		AuditNoteLabel:      "审核备注",
-		AuditTailViolation:  "登录站点后，您可以在该文件的右键菜单中发起违规申诉。",
-		AuditTailApproved:   "文件已恢复正常访问。",
-		AuditTailRejected:   "文件仍处于违规拦截状态，如有疑问请联系站点管理人员。",
+		AuditViolationTitle:      "文件违规通知",
+		AuditApprovedTitle:       "申诉已通过",
+		AuditRejectedTitle:       "申诉未通过",
+		AuditItemRight:           "文件审核",
+		AuditStatusLeft:          "审核状态",
+		AuditStatusViolated:      "已违规",
+		AuditStatusRestored:      "已恢复",
+		AuditStatusKept:          "维持违规",
+		AuditFileLabel:           "文件",
+		AuditPathLabel:           "存放位置",
+		AuditReasonLabel:         "违规原因",
+		AuditNoteLabel:           "审核备注",
+		AuditTailViolation:       "登录站点后，您可以在该文件的右键菜单中发起违规申诉。",
+		AuditTailApproved:        "文件已恢复正常访问。",
+		AuditTailRejected:        "文件仍处于违规拦截状态，如有疑问请联系站点管理人员。",
+		PromotionApplyTitle:      "推介计划申请结果",
+		PromotionRewardTitle:     "推介奖励到账",
+		PromotionWithdrawalTitle: "提现申请结果",
+		PromotionItemRight:       "推介计划",
+		PromotionStatusLeft:      "状态",
+		PromotionResultApproved:  "已通过",
+		PromotionResultRejected:  "未通过",
+		PromotionResultGranted:   "已发放",
+		PromotionDetailLabel:     "详情",
+		PromotionNoteLabel:       "管理员备注",
+		PromotionTailApply:       "感谢你对推介计划的关注。",
+		PromotionTailReward:      "奖励已发放到你的账户。",
+		PromotionTailWithdrawal:  "如有疑问请联系站点管理人员。",
 	},
 	{
 		Language:             "zh-TW",
@@ -519,21 +561,34 @@ var mailTemplateContents = []MailTemplateContent{
 		RefundTailApproved:   "退款金額將按您提供的收款方式完成打款，如果對此退款有疑問，請聯繫站點管理人員。",
 		RefundTailRejected:   "很抱歉您的退款申請未能通過審核，如對此結果有疑問，請聯繫站點管理人員。",
 
-		AuditViolationTitle: "檔案違規通知",
-		AuditApprovedTitle:  "申訴已通過",
-		AuditRejectedTitle:  "申訴未通過",
-		AuditItemRight:      "檔案審核",
-		AuditStatusLeft:     "審核狀態",
-		AuditStatusViolated: "已違規",
-		AuditStatusRestored: "已恢復",
-		AuditStatusKept:     "維持違規",
-		AuditFileLabel:      "檔案",
-		AuditPathLabel:      "存放位置",
-		AuditReasonLabel:    "違規原因",
-		AuditNoteLabel:      "審核備註",
-		AuditTailViolation:  "登入站點後，您可以在該檔案的右鍵選單中發起違規申訴。",
-		AuditTailApproved:   "檔案已恢復正常存取。",
-		AuditTailRejected:   "檔案仍處於違規攔截狀態，如有疑問請聯繫站點管理人員。",
+		AuditViolationTitle:      "檔案違規通知",
+		AuditApprovedTitle:       "申訴已通過",
+		AuditRejectedTitle:       "申訴未通過",
+		AuditItemRight:           "檔案審核",
+		AuditStatusLeft:          "審核狀態",
+		AuditStatusViolated:      "已違規",
+		AuditStatusRestored:      "已恢復",
+		AuditStatusKept:          "維持違規",
+		AuditFileLabel:           "檔案",
+		AuditPathLabel:           "存放位置",
+		AuditReasonLabel:         "違規原因",
+		AuditNoteLabel:           "審核備註",
+		AuditTailViolation:       "登入站點後，您可以在該檔案的右鍵選單中發起違規申訴。",
+		AuditTailApproved:        "檔案已恢復正常存取。",
+		AuditTailRejected:        "檔案仍處於違規攔截狀態，如有疑問請聯繫站點管理人員。",
+		PromotionApplyTitle:      "推介計畫申請結果",
+		PromotionRewardTitle:     "推介獎勵到帳",
+		PromotionWithdrawalTitle: "提領申請結果",
+		PromotionItemRight:       "推介計畫",
+		PromotionStatusLeft:      "狀態",
+		PromotionResultApproved:  "已通過",
+		PromotionResultRejected:  "未通過",
+		PromotionResultGranted:   "已發放",
+		PromotionDetailLabel:     "詳情",
+		PromotionNoteLabel:       "管理員備註",
+		PromotionTailApply:       "感謝你對推介計畫的關注。",
+		PromotionTailReward:      "獎勵已發放到你的帳戶。",
+		PromotionTailWithdrawal:  "如有疑問請聯繫站點管理人員。",
 	},
 	{
 		Language:        "de-DE",
@@ -713,6 +768,31 @@ var DefaultSettings = map[string]string{
 	"file_audit_appeal_image_folder":             `/违规申诉举证`,
 	"file_audit_appeal_image_max_size":           `2097152`,
 	"file_audit_appeal_image_max_per_appeal":     `3`,
+	"promotion_enabled":                          `0`,
+	"promotion_nav_enabled":                      `0`,
+	"promotion_cash_enabled":                     `0`,
+	"promotion_days_enabled":                     `0`,
+	"promotion_require_realname":                 `0`,
+	"promotion_apply_review":                     `0`,
+	"promotion_intro_html":                       ``,
+	"promotion_confirm_days":                     `7`,
+	"promotion_mask_invitee":                     `1`,
+	"promotion_cash_percent":                     `0`,
+	"promotion_withdraw_min_minor":               `0`,
+	"promotion_withdraw_methods":                 `支付宝,微信`,
+	"promotion_days_percent":                     `0`,
+	"promotion_days_cap":                         `365`,
+	"promotion_days_permanent_mode":              `skip`,
+	"promotion_days_permanent_group":             `0`,
+	"promotion_confirm_notice_html":              ``,
+	"promotion_no_refund_notice_html":            ``,
+	"promotion_rank_enabled":                     `0`,
+	"promotion_rank_top_n":                       `20`,
+	"promotion_rank_day_value":                   `10`,
+	"promotion_rank_mask":                        `0`,
+	"promotion_register_cookie_days":             `30`,
+	"promotion_promo_texts":                      `[{"id":"welcome","title":"基础邀请文案","content":"我正在使用 {{site_name}}，超大容量、高速下载！点击我的专属链接注册：{{invite_link}} （邀请码：{{invite_code}}）","enabled":true},{"id":"quota","title":"容量福利文案","content":"新人注册就送容量！{{site_name}} 网盘邀请链接：{{invite_link}}，邀请码 {{invite_code}}，手慢无～","enabled":true},{"id":"short","title":"短文案","content":"{{site_name}} 网盘，注册送福利：{{invite_link}}","enabled":true}]`,
+	"cron_promotion_confirm":                     `@every 30m`,
 	"vas_currency_unit":                          `100`,
 	"vas_payment_providers":                      `[]`,
 	"vas_storage_products":                       `[]`,
@@ -969,6 +1049,15 @@ func ensureFileAuditMailTemplateLanguages(ctx context.Context, client *ent.Clien
 		"mail_audit_violation_template",
 		"mail_audit_appeal_approved_template",
 		"mail_audit_appeal_rejected_template")
+}
+
+// ensurePromotionMailTemplateLanguages repairs the built-in referral program
+// mail templates, preserving admin customizations.
+func ensurePromotionMailTemplateLanguages(ctx context.Context, client *ent.Client) (int, error) {
+	return ensureMailTemplateLanguages(ctx, client,
+		"mail_promotion_apply_result_template",
+		"mail_promotion_reward_template",
+		"mail_promotion_withdrawal_result_template")
 }
 
 // ensureMailTemplateLanguages repairs the given mail template settings that
@@ -1320,6 +1409,81 @@ func init() {
 	DefaultSettings["mail_audit_violation_template"] = buildAuditMail(true, false)
 	DefaultSettings["mail_audit_appeal_approved_template"] = buildAuditMail(false, true)
 	DefaultSettings["mail_audit_appeal_rejected_template"] = buildAuditMail(false, false)
+
+	// Built-in referral program mails reuse the same receipt-style shell. The
+	// order-number slot renders the detail line, and the status word is baked
+	// into each variant so admins can edit it. Missing translations fall back
+	// to English.
+	buildPromotionMail := func(kind string) string {
+		var enFallback MailTemplateContent
+		for _, lc := range mailTemplateContents {
+			if lc.Language == "en-US" {
+				enFallback = lc
+				break
+			}
+		}
+		pick := func(v, fb string) string {
+			if v == "" {
+				return fb
+			}
+			return v
+		}
+		mails := []map[string]string{}
+		for _, langContents := range mailTemplateContents {
+			var title, status, tail string
+			switch kind {
+			case "apply":
+				title = pick(langContents.PromotionApplyTitle, enFallback.PromotionApplyTitle)
+				// The review outcome is dynamic; bake the runtime variable so
+				// one template covers both approved and rejected results.
+				status = "{{ .Result }}"
+				tail = pick(langContents.PromotionTailApply, enFallback.PromotionTailApply)
+			case "reward":
+				title = pick(langContents.PromotionRewardTitle, enFallback.PromotionRewardTitle)
+				status = pick(langContents.PromotionResultGranted, enFallback.PromotionResultGranted)
+				tail = pick(langContents.PromotionTailReward, enFallback.PromotionTailReward)
+			default: // withdrawal
+				title = pick(langContents.PromotionWithdrawalTitle, enFallback.PromotionWithdrawalTitle)
+				status = "{{ .Result }}"
+				tail = pick(langContents.PromotionTailWithdrawal, enFallback.PromotionTailWithdrawal)
+			}
+			sig := langContents.EmailIsAutoSend
+			if sig == "" {
+				sig = enFallback.EmailIsAutoSend
+			}
+			body := util.Replace(map[string]string{
+				"[[ .Lang ]]":         langContents.Language,
+				"[[ .Title ]]":        title,
+				"[[ .ItemRight ]]":    pick(langContents.PromotionItemRight, enFallback.PromotionItemRight),
+				"[[ .TotalLeft ]]":    pick(langContents.PromotionStatusLeft, enFallback.PromotionStatusLeft),
+				"[[ .TotalRight ]]":   status,
+				"[[ .TradeNoLabel ]]": pick(langContents.PromotionDetailLabel, enFallback.PromotionDetailLabel),
+				// The shared shell has a product-name row; promotion mails have
+				// no payment product, so render the site name instead of leaving
+				// the Go template token to become "<no value>" at send time.
+				"{{ .Payment.Name }}":    "{{ .CommonContext.SiteBasic.Name }}",
+				"{{ .Payment.TradeNo }}": "{{ .Detail }}",
+				"[[ .PathRow ]]":         "",
+				"[[ .NoteLabel ]]":       pick(langContents.PromotionNoteLabel, enFallback.PromotionNoteLabel),
+				"[[ .NoteValue ]]":       "{{ .Note }}",
+				"[[ .Tail ]]":            tail,
+				"[[ .Sig ]]":             sig,
+			}, defaultRefundMailShell)
+			mails = append(mails, map[string]string{
+				"language": langContents.Language,
+				"title":    "[{{ .CommonContext.SiteBasic.Name }}] " + title,
+				"body":     body,
+			})
+		}
+		data, err := json.Marshal(mails)
+		if err != nil {
+			panic(err)
+		}
+		return string(data)
+	}
+	DefaultSettings["mail_promotion_apply_result_template"] = buildPromotionMail("apply")
+	DefaultSettings["mail_promotion_reward_template"] = buildPromotionMail("reward")
+	DefaultSettings["mail_promotion_withdrawal_result_template"] = buildPromotionMail("withdrawal")
 
 	key := make([]byte, 32)
 	if _, err := io.ReadFull(rand.Reader, key); err != nil {

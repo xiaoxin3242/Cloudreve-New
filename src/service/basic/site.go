@@ -82,6 +82,16 @@ type SiteConfig struct {
 	// link dialog; when off, every user-facing short link entry is hidden.
 	ShortlinkEnabled bool `json:"shortlink_enabled,omitempty"`
 
+	// Referral program entry, used by the sidebar navigation. Mirrors the
+	// promotion_enabled master switch.
+	PromotionNavEnabled bool `json:"promotion_nav_enabled,omitempty"`
+	// Referral program master switch, independent of the sidebar entry: the
+	// signup referral-code field must stay usable even when the operator hides
+	// the navigation entry.
+	PromotionEnabled bool `json:"promotion_enabled,omitempty"`
+	// Referral attribution cookie lifetime in days, configurable by admins.
+	PromotionCookieDays int `json:"promotion_cookie_days,omitempty"`
+
 	// Browser cache cleanup entry in the sidebar: registers a menu item that
 	// unregisters the service worker, wipes CacheStorage and reloads. Off by
 	// default; operators enable it when they need a way to force stale
@@ -180,6 +190,9 @@ func (s *GetSettingService) GetSiteConfig(c *gin.Context) (*SiteConfig, error) {
 			RealnameEnabled:      realnameEnabled(c),
 			RealnameEntryVisible: realnameEntryVisible(c),
 			ShortlinkEnabled:     shortlinkEnabled(c),
+			PromotionNavEnabled:  settings.Promotion(c).Enabled && settings.Promotion(c).NavEnabled,
+			PromotionEnabled:     settings.Promotion(c).Enabled,
+			PromotionCookieDays:  settings.Promotion(c).RegisterCookieDays,
 		}, nil
 	case "emojis":
 		emojis := settings.EmojiPresets(c)

@@ -23,6 +23,7 @@ import (
 	fileauditsvc "github.com/cloudreve/Cloudreve/v4/service/file_audit"
 	"github.com/cloudreve/Cloudreve/v4/service/node"
 	"github.com/cloudreve/Cloudreve/v4/service/oauth"
+	promotionsvc "github.com/cloudreve/Cloudreve/v4/service/promotion"
 	refundsvc "github.com/cloudreve/Cloudreve/v4/service/refund"
 	"github.com/cloudreve/Cloudreve/v4/service/setting"
 	sharesvc "github.com/cloudreve/Cloudreve/v4/service/share"
@@ -1230,6 +1231,53 @@ func initMasterRouter(dep dependency.Dep) *gin.Engine {
 			realnameCallback.GET("return/:provider", controllers.RealnameReturn)
 		}
 
+		// Referral program: anonymous visit reporting lives outside the auth
+		// group; everything else requires login.
+		promotionGroup := v4.Group("promotion")
+		{
+			promotionGroup.POST("visit",
+				controllers.FromJSON[promotionsvc.ReportVisitService](promotionsvc.ReportVisitParamCtx{}),
+				controllers.PromotionReportVisit,
+			)
+			promotionGroup.GET("overview",
+				middleware.LoginRequired(),
+				controllers.PromotionOverview,
+			)
+			promotionGroup.POST("apply",
+				middleware.LoginRequired(),
+				controllers.PromotionApply,
+			)
+			promotionGroup.GET("promo-texts",
+				middleware.LoginRequired(),
+				controllers.PromotionPromoTexts,
+			)
+			promotionGroup.GET("rewards",
+				middleware.LoginRequired(),
+				controllers.FromQuery[promotionsvc.ListRewardsService](promotionsvc.ListRewardsParamCtx{}),
+				controllers.PromotionListRewards,
+			)
+			promotionGroup.POST("confirm",
+				middleware.LoginRequired(),
+				controllers.FromJSON[promotionsvc.ConfirmOrderService](promotionsvc.ConfirmOrderParamCtx{}),
+				controllers.PromotionConfirmOrder,
+			)
+			promotionGroup.POST("withdrawal",
+				middleware.LoginRequired(),
+				controllers.FromJSON[promotionsvc.CreateWithdrawalService](promotionsvc.CreateWithdrawalParamCtx{}),
+				controllers.PromotionCreateWithdrawal,
+			)
+			promotionGroup.GET("withdrawals",
+				middleware.LoginRequired(),
+				controllers.FromQuery[promotionsvc.ListMyWithdrawalsService](promotionsvc.ListMyWithdrawalsParamCtx{}),
+				controllers.PromotionListMyWithdrawals,
+			)
+			promotionGroup.GET("rank",
+				middleware.LoginRequired(),
+				controllers.FromQuery[promotionsvc.RankService](promotionsvc.RankParamCtx{}),
+				controllers.PromotionRank,
+			)
+		}
+
 		// 需要登录保护的
 		auth := v4.Group("")
 		auth.Use(middleware.LoginRequired())
@@ -1263,6 +1311,43 @@ func initMasterRouter(dep dependency.Dep) *gin.Engine {
 						middleware.RequiredScopes(types.ScopeAdminWrite),
 						controllers.FromJSON[refundsvc.AdminResolveRefundService](refundsvc.AdminResolveRefundParamCtx{}),
 						controllers.RefundAdminResolve,
+					)
+				}
+
+				// 推介计划管理
+				adminPromotion := admin.Group("promotion")
+				{
+					adminPromotion.GET("profiles",
+						controllers.FromQuery[promotionsvc.AdminListProfilesService](promotionsvc.AdminListProfilesParamCtx{}),
+						controllers.PromotionAdminListProfiles,
+					)
+					adminPromotion.POST("profiles/review",
+						middleware.RequiredScopes(types.ScopeAdminWrite),
+						controllers.FromJSON[promotionsvc.AdminReviewProfileService](promotionsvc.AdminReviewProfileParamCtx{}),
+						controllers.PromotionAdminReviewProfile,
+					)
+					adminPromotion.POST("profiles/toggle",
+						middleware.RequiredScopes(types.ScopeAdminWrite),
+						controllers.FromJSON[promotionsvc.AdminToggleProfileService](promotionsvc.AdminToggleProfileParamCtx{}),
+						controllers.PromotionAdminToggleProfile,
+					)
+					adminPromotion.GET("rewards",
+						controllers.FromQuery[promotionsvc.AdminListRewardsService](promotionsvc.AdminListRewardsParamCtx{}),
+						controllers.PromotionAdminListRewards,
+					)
+					adminPromotion.POST("rewards/reverse",
+						middleware.RequiredScopes(types.ScopeAdminWrite),
+						controllers.FromJSON[promotionsvc.AdminReverseRewardService](promotionsvc.AdminReverseRewardParamCtx{}),
+						controllers.PromotionAdminReverseReward,
+					)
+					adminPromotion.GET("withdrawals",
+						controllers.FromQuery[promotionsvc.AdminListWithdrawalsService](promotionsvc.AdminListWithdrawalsParamCtx{}),
+						controllers.PromotionAdminListWithdrawals,
+					)
+					adminPromotion.POST("withdrawals/resolve",
+						middleware.RequiredScopes(types.ScopeAdminWrite),
+						controllers.FromJSON[promotionsvc.AdminResolveWithdrawalService](promotionsvc.AdminResolveWithdrawalParamCtx{}),
+						controllers.PromotionAdminResolveWithdrawal,
 					)
 				}
 

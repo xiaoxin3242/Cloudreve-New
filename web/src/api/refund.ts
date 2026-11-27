@@ -55,6 +55,11 @@ export interface RefundOrderView {
   calc_eligible: boolean;
   calc_amount: number;
   calc_reason?: string;
+  // Referral-program order confirmation state: absent = not a referred order,
+  // "pending" = awaiting confirmation (refund still allowed),
+  // "confirmed" = rewards settled, refund is blocked.
+  promotion_confirm_status?: "pending" | "confirmed";
+  promotion_confirm_expires?: string;
 }
 
 export interface RefundOrdersResponse {
@@ -65,6 +70,8 @@ export interface RefundOrdersResponse {
   channels: RefundChannel[];
   cancel_membership: boolean;
   cancel_storage: boolean;
+  promotion_confirm_notice_html?: string;
+  promotion_no_refund_notice_html?: string;
 }
 
 export interface RefundQRCode {

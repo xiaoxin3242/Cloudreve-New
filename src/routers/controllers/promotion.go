@@ -1,0 +1,120 @@
+package controllers
+
+import (
+	"net/http"
+
+	"github.com/cloudreve/Cloudreve/v4/service/promotion"
+	"github.com/gin-gonic/gin"
+)
+
+// PromotionOverview returns the user-side landing payload.
+func PromotionOverview(c *gin.Context) {
+	service := ParametersFromContext[*promotion.OverviewService](c, promotion.OverviewParamCtx{})
+	res := service.Overview(c)
+	c.JSON(http.StatusOK, res)
+}
+
+// PromotionApply submits the membership application.
+func PromotionApply(c *gin.Context) {
+	service := ParametersFromContext[*promotion.ApplyService](c, promotion.ApplyParamCtx{})
+	res := service.Apply(c)
+	c.JSON(http.StatusOK, res)
+}
+
+// PromotionPromoTexts lists the enabled shareable copy entries.
+func PromotionPromoTexts(c *gin.Context) {
+	service := ParametersFromContext[*promotion.PromoTextService](c, promotion.PromoTextParamCtx{})
+	res := service.List(c)
+	c.JSON(http.StatusOK, res)
+}
+
+// PromotionReportVisit records one anonymous attributed visit.
+func PromotionReportVisit(c *gin.Context) {
+	service := ParametersFromContext[*promotion.ReportVisitService](c, promotion.ReportVisitParamCtx{})
+	res := service.Report(c)
+	c.JSON(http.StatusOK, res)
+}
+
+// PromotionListRewards returns the promoter's reward ledger.
+func PromotionListRewards(c *gin.Context) {
+	service := ParametersFromContext[*promotion.ListRewardsService](c, promotion.ListRewardsParamCtx{})
+	res := service.List(c)
+	c.JSON(http.StatusOK, res)
+}
+
+// PromotionConfirmOrder confirms a referred order (invitee action).
+func PromotionConfirmOrder(c *gin.Context) {
+	service := ParametersFromContext[*promotion.ConfirmOrderService](c, promotion.ConfirmOrderParamCtx{})
+	res := service.Confirm(c)
+	c.JSON(http.StatusOK, res)
+}
+
+// PromotionCreateWithdrawal submits a payout request.
+func PromotionCreateWithdrawal(c *gin.Context) {
+	service := ParametersFromContext[*promotion.CreateWithdrawalService](c, promotion.CreateWithdrawalParamCtx{})
+	res := service.Create(c)
+	c.JSON(http.StatusOK, res)
+}
+
+// PromotionListMyWithdrawals lists the promoter's payout history.
+func PromotionListMyWithdrawals(c *gin.Context) {
+	service := ParametersFromContext[*promotion.ListMyWithdrawalsService](c, promotion.ListMyWithdrawalsParamCtx{})
+	res := service.List(c)
+	c.JSON(http.StatusOK, res)
+}
+
+// PromotionRank renders the monthly leaderboard.
+func PromotionRank(c *gin.Context) {
+	service := ParametersFromContext[*promotion.RankService](c, promotion.RankParamCtx{})
+	res := service.Rank(c)
+	c.JSON(http.StatusOK, res)
+}
+
+// PromotionAdminListProfiles lists memberships for the admin console.
+func PromotionAdminListProfiles(c *gin.Context) {
+	service := ParametersFromContext[*promotion.AdminListProfilesService](c, promotion.AdminListProfilesParamCtx{})
+	res := service.List(c)
+	c.JSON(http.StatusOK, res)
+}
+
+// PromotionAdminReviewProfile approves/rejects a pending application.
+func PromotionAdminReviewProfile(c *gin.Context) {
+	service := ParametersFromContext[*promotion.AdminReviewProfileService](c, promotion.AdminReviewProfileParamCtx{})
+	res := service.Review(c)
+	c.JSON(http.StatusOK, res)
+}
+
+// PromotionAdminToggleProfile enables/disables a membership.
+func PromotionAdminToggleProfile(c *gin.Context) {
+	service := ParametersFromContext[*promotion.AdminToggleProfileService](c, promotion.AdminToggleProfileParamCtx{})
+	res := service.Toggle(c)
+	c.JSON(http.StatusOK, res)
+}
+
+// PromotionAdminListRewards lists the reward ledger.
+func PromotionAdminListRewards(c *gin.Context) {
+	service := ParametersFromContext[*promotion.AdminListRewardsService](c, promotion.AdminListRewardsParamCtx{})
+	res := service.List(c)
+	c.JSON(http.StatusOK, res)
+}
+
+// PromotionAdminReverseReward rules a reward invalid and pulls it back.
+func PromotionAdminReverseReward(c *gin.Context) {
+	service := ParametersFromContext[*promotion.AdminReverseRewardService](c, promotion.AdminReverseRewardParamCtx{})
+	res := service.Reverse(c)
+	c.JSON(http.StatusOK, res)
+}
+
+// PromotionAdminListWithdrawals lists payout requests.
+func PromotionAdminListWithdrawals(c *gin.Context) {
+	service := ParametersFromContext[*promotion.AdminListWithdrawalsService](c, promotion.AdminListWithdrawalsParamCtx{})
+	res := service.List(c)
+	c.JSON(http.StatusOK, res)
+}
+
+// PromotionAdminResolveWithdrawal approves/rejects a payout request.
+func PromotionAdminResolveWithdrawal(c *gin.Context) {
+	service := ParametersFromContext[*promotion.AdminResolveWithdrawalService](c, promotion.AdminResolveWithdrawalParamCtx{})
+	res := service.Resolve(c)
+	c.JSON(http.StatusOK, res)
+}

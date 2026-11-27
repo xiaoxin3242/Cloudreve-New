@@ -187,6 +187,38 @@ const EmailTemplates: React.FC = () => {
         { value: "fileAudit.magicNote", name: "{{ .Note }}", example: "Evidence insufficient" },
       ],
     },
+    {
+      key: "mail_promotion_apply_result_template",
+      title: "promotionApplyResultEmailTemplate",
+      description: "promotionApplyResultEmailTemplateDes",
+      magicVars: [
+        ...commonMagicVars,
+        ...userMagicVars,
+        { value: "promotion.mailResult", name: "{{ .Result }}", example: "approved" },
+        { value: "promotion.mailNote", name: "{{ .Note }}", example: "-" },
+      ],
+    },
+    {
+      key: "mail_promotion_reward_template",
+      title: "promotionRewardEmailTemplate",
+      description: "promotionRewardEmailTemplateDes",
+      magicVars: [
+        ...commonMagicVars,
+        ...userMagicVars,
+        { value: "promotion.mailDetail", name: "{{ .Detail }}", example: "cash: 1200; days: 7" },
+      ],
+    },
+    {
+      key: "mail_promotion_withdrawal_result_template",
+      title: "promotionWithdrawalResultEmailTemplate",
+      description: "promotionWithdrawalResultEmailTemplateDes",
+      magicVars: [
+        ...commonMagicVars,
+        ...userMagicVars,
+        { value: "promotion.mailResult", name: "{{ .Result }}", example: "approved" },
+        { value: "promotion.mailNote", name: "{{ .Note }}", example: "Paid via Alipay" },
+      ],
+    },
   ];
 
   return (

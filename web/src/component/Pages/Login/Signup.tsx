@@ -11,10 +11,12 @@ import { AppError, Code } from "../../../api/request.ts";
 import { useAppDispatch, useAppSelector } from "../../../redux/hooks.ts";
 import PageTitle from "../../../router/PageTitle.tsx";
 import { useQuery } from "../../../util";
+import { readPromoRef } from "../../../util/promotionAttribution";
 import { Captcha, CaptchaParams } from "../../Common/Captcha/Captcha.tsx";
 import { OutlineIconTextField } from "../../Common/Form/OutlineIconTextField.tsx";
 import { DefaultCloseAction } from "../../Common/Snackbar/snackbar.tsx";
 import EmailClock from "../../Icons/EmailClock.tsx";
+import GiftOutlined from "../../Icons/Gift.tsx";
 import MailOutlined from "../../Icons/MailOutlined.tsx";
 import Password from "../../Icons/Password.tsx";
 import { LegalLinks } from "./Phases/PhaseCollectEmail.tsx";
@@ -42,6 +44,11 @@ const SignUp = () => {
   const { reg_captcha } = useAppSelector((state) => state.siteConfig.login.config);
   const tos = useAppSelector((state) => state.siteConfig.login.config.tos_url);
   const privacyPolicy = useAppSelector((state) => state.siteConfig.login.config.privacy_policy_url);
+  // The signup referral-code field follows the program master switch, not the
+  // sidebar entry: operators may hide the nav item while still accepting codes.
+  const promotionEnabled = useAppSelector(
+    (state) => state.siteConfig.basic.config.promotion_enabled ?? state.siteConfig.basic.config.promotion_nav_enabled,
+  );
   const navigate = useNavigate();
   const { enqueueSnackbar } = useSnackbar();
   const dispatch = useAppDispatch();
@@ -52,6 +59,7 @@ const SignUp = () => {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [passwordRepeat, setPasswordRepeat] = useState("");
+  const [referral, setReferral] = useState("");
   const [captchaGen, setCaptchaGen] = useState(0);
   const captchaState = useRef<CaptchaParams>();
   const [loading, setLoading] = useState(false);
@@ -62,6 +70,10 @@ const SignUp = () => {
     if (!!query.get("email")) {
       setEmail(query.get("email") ?? "");
     }
+    // Prefill the invite code: an explicit ?ref= in the URL wins, otherwise
+    // fall back to the attribution cookie written by an earlier visit.
+    const urlRef = (query.get("ref") ?? "").trim();
+    setReferral(urlRef || readPromoRef());
   }, []);
 
   const submit = () => {
@@ -89,6 +101,9 @@ const SignUp = () => {
         email,
         password,
         language: i18next.language,
+        // Codes submitted while the program is disabled would never be
+        // attributed, so only send the field when it is active.
+        referral_code: promotionEnabled && referral.trim() ? referral.trim() : undefined,
         ...captchaState.current,
       }),
     )
@@ -206,6 +221,24 @@ const SignUp = () => {
                         autoComplete={"false"}
                       />
                     </FormControl>
+                    {promotionEnabled && (
+                      <FormControl variant="standard" margin="normal" fullWidth>
+                        <OutlineIconTextField
+                          variant={"outlined"}
+                          label={t("login.referralCode")}
+                          inputProps={{
+                            name: "referralCode",
+                            type: "text",
+                            id: "referralCode",
+                            maxLength: 16,
+                          }}
+                          onChange={(e) => setReferral(e.target.value.toUpperCase())}
+                          icon={<GiftOutlined />}
+                          value={referral}
+                          autoComplete={"off"}
+                        />
+                      </FormControl>
+                    )}
                     {reg_captcha && (
                       <FormControl variant="standard" margin="normal" required fullWidth>
                         <Captcha

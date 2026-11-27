@@ -26,6 +26,7 @@ import (
 	"github.com/cloudreve/Cloudreve/v4/pkg/serializer"
 	"github.com/cloudreve/Cloudreve/v4/pkg/setting"
 	"github.com/cloudreve/Cloudreve/v4/service/audit"
+	"github.com/cloudreve/Cloudreve/v4/service/promotion"
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 )
@@ -239,8 +240,8 @@ type (
 		// Spec selects a duration spec of the SKU ("31"/"93"/"365"...). The
 		// matching spec's price and length always come from the server-side
 		// configuration; the client can never name its own price.
-		Spec             string                `json:"spec"`
-		Product          *CreatePaymentProduct `json:"product"`
+		Spec    string                `json:"spec"`
+		Product *CreatePaymentProduct `json:"product"`
 	}
 	CreatePaymentProduct struct {
 		Type  inventory.ProductType `json:"type"`
@@ -275,6 +276,11 @@ type (
 		Request             *PaymentRequestView   `json:"request,omitempty"`
 		Order               *PaymentView          `json:"payment,omitempty"`
 		QRCodePreferred     bool                  `json:"qr_code_preferred"`
+		// Promotion confirm state for referred orders: "" = not referred,
+		// "pending" = awaiting the invitee's (or the automatic) confirmation,
+		// "confirmed" = confirmed; refund is blocked once confirmed.
+		PromotionConfirmStatus  string     `json:"promotion_confirm_status,omitempty"`
+		PromotionConfirmExpires *time.Time `json:"promotion_confirm_expires,omitempty"`
 	}
 
 	// PaymentRequestView mirrors the checkout information exposed by Pro.
@@ -308,6 +314,11 @@ type (
 		Pagination    *inventory.PaginationResults `json:"pagination,omitempty"`
 		Payments      []PaymentResponse            `json:"payments"`
 		NextPageToken string                       `json:"next_page_token,omitempty"`
+		// Global promotion notices (HTML, admin-customizable) delivered
+		// alongside the order list so the orders panel can render the
+		// confirm/refund dialogs without an extra request.
+		PromotionConfirmNoticeHTML  string `json:"promotion_confirm_notice_html,omitempty"`
+		PromotionNoRefundNoticeHTML string `json:"promotion_no_refund_notice_html,omitempty"`
 	}
 
 	// PaymentStatusService polls the status of an order.
@@ -1233,11 +1244,47 @@ func (s *ListPaymentsService) List(c *gin.Context) (*ListPaymentsResponse, error
 	if res.PaginationResults != nil && (page+1)*pageSize < int(res.PaginationResults.TotalItems) {
 		nextPageToken = strconv.Itoa(page + 1)
 	}
-	return &ListPaymentsResponse{
+	list := &ListPaymentsResponse{
 		Pagination:    res.PaginationResults,
 		Payments:      payments,
 		NextPageToken: nextPageToken,
-	}, nil
+	}
+
+	// Referred orders: surface the confirm state and the admin-customized
+	// notices so the orders panel can gate refunds and confirmations.
+	if cfg := dep.SettingProvider().Promotion(c); cfg.Enabled {
+		list.PromotionConfirmNoticeHTML = cfg.ConfirmNoticeHTML
+		list.PromotionNoRefundNoticeHTML = cfg.NoRefundNoticeHTML
+		attachPromotionConfirms(c, dep, payments)
+	}
+	return list, nil
+}
+
+// attachPromotionConfirms decorates payments that belong to the promotion
+// program with their confirm state (pending/confirmed). Not-referred orders
+// are left untouched.
+func attachPromotionConfirms(c *gin.Context, dep dependency.Dep, payments []PaymentResponse) {
+	orderIDs := make([]int, 0, len(payments))
+	for _, p := range payments {
+		orderIDs = append(orderIDs, p.ID)
+	}
+	confirms, err := dep.VASClient().ListPromotionOrderConfirmsByOrders(c, orderIDs)
+	if err != nil {
+		return
+	}
+	for i := range payments {
+		confirm, ok := confirms[payments[i].ID]
+		if !ok || confirm == nil {
+			continue
+		}
+		if confirm.ConfirmedAt != nil {
+			payments[i].PromotionConfirmStatus = "confirmed"
+			continue
+		}
+		payments[i].PromotionConfirmStatus = "pending"
+		expires := confirm.ExpiresAt
+		payments[i].PromotionConfirmExpires = &expires
+	}
 }
 
 // Status polls an order status by trade number and signature.
@@ -2253,6 +2300,10 @@ func fulfillPayment(c context.Context, payment *inventory.Payment) (retErr error
 			_ = client.AddLog(c, verification.ID, verification.UserID, 0, "paid", payment.TradeNo)
 		}
 	}
+
+	// Referral program: create frozen/pending rewards for referred orders.
+	// Best-effort; never fails the product fulfillment itself.
+	promotion.OnPaymentFulfilled(c, payment)
 
 	return nil
 }

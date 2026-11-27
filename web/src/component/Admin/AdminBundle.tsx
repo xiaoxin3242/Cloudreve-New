@@ -12,6 +12,7 @@ import NodeSetting from "./Node/NodeSetting";
 import EditOAuthClient from "./OAuthClient/EditOAuthClient/EditOAuthClient";
 import OAuthClientSetting from "./OAuthClient/OAuthClientSetting";
 import PaymentList from "./Payment/PaymentList";
+import PromotionSetting from "./Promotion/PromotionSetting";
 import Settings from "./Settings/Settings";
 import ShareList from "./Share/ShareList";
 import EditStoragePolicy from "./StoragePolicy/EditStoragePolicy/EditStoragePolicy";
@@ -40,6 +41,7 @@ export {
   OAuthClientSetting,
   OauthCallback,
   PaymentList,
+  PromotionSetting,
   Settings,
   ShareList,
   StoragePolicySetting,

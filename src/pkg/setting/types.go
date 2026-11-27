@@ -180,6 +180,9 @@ var (
 	CronTypeRealnamePaymentSync = CronType("realname_payment_sync")
 	CronTypeNotifyUser          = CronType("notify_user")
 	CronTypeBanUser             = CronType("ban_user")
+	// CronTypePromotionConfirm auto-confirms referred orders whose reward
+	// freeze window has elapsed.
+	CronTypePromotionConfirm = CronType("promotion_confirm")
 )
 
 type Theme struct {

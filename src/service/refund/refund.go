@@ -19,6 +19,7 @@ import (
 	"github.com/cloudreve/Cloudreve/v4/pkg/serializer"
 	"github.com/cloudreve/Cloudreve/v4/pkg/setting"
 	"github.com/cloudreve/Cloudreve/v4/service/audit"
+	"github.com/cloudreve/Cloudreve/v4/service/promotion"
 )
 
 type (
@@ -136,6 +137,10 @@ type RefundOrderView struct {
 	CalcEligible bool              `json:"calc_eligible"`
 	CalcAmount   int64             `json:"calc_amount"`
 	CalcReason   string            `json:"calc_reason,omitempty"`
+	// Promotion confirm state: "" = not referred, "pending" = awaiting
+	// confirmation (refund still allowed), "confirmed" = refund blocked.
+	PromotionConfirmStatus  string     `json:"promotion_confirm_status,omitempty"`
+	PromotionConfirmExpires *time.Time `json:"promotion_confirm_expires,omitempty"`
 }
 
 // fail converts an AppError into an API response.
@@ -241,8 +246,31 @@ func (s *ListOrdersService) List(c *gin.Context) serializer.Response {
 
 	now := time.Now()
 	views := make([]RefundOrderView, 0, len(orders))
+
+	// Referred-order confirm states, resolved in one batch.
+	promoCfg := dep.SettingProvider().Promotion(c)
+	confirms := map[int]*inventory.PromotionOrderConfirm{}
+	if promoCfg.Enabled {
+		orderIDs := make([]int, 0, len(orders))
+		for _, p := range orders {
+			orderIDs = append(orderIDs, p.ID)
+		}
+		if m, err := dep.VASClient().ListPromotionOrderConfirmsByOrders(c, orderIDs); err == nil {
+			confirms = m
+		}
+	}
+
 	for _, p := range orders {
 		view := RefundOrderView{Payment: paymentView(p)}
+		if cf, ok := confirms[p.ID]; ok && cf != nil {
+			if cf.ConfirmedAt != nil {
+				view.PromotionConfirmStatus = "confirmed"
+			} else {
+				view.PromotionConfirmStatus = "pending"
+				expires := cf.ExpiresAt
+				view.PromotionConfirmExpires = &expires
+			}
+		}
 		if r, ok := refundMap[p.ID]; ok {
 			view.RefundStatus = r.Status
 			view.RefundID = r.ID
@@ -280,7 +308,7 @@ func (s *ListOrdersService) List(c *gin.Context) serializer.Response {
 		}
 		views = append(views, view)
 	}
-	return serializer.Response{Data: map[string]any{
+	data := map[string]any{
 		"orders":            views,
 		"enabled":           cfg.Enabled,
 		"notice":            cfg.NoticeHTML,
@@ -288,7 +316,14 @@ func (s *ListOrdersService) List(c *gin.Context) serializer.Response {
 		"channels":          cfg.Channels,
 		"cancel_membership": cfg.CancelMembership,
 		"cancel_storage":    cfg.CancelStorage,
-	}}
+	}
+	// Surface the admin-customized promotion notices so the orders panel can
+	// render the confirm warning and the no-refund hint without an extra call.
+	if promoCfg.Enabled {
+		data["promotion_confirm_notice_html"] = promoCfg.ConfirmNoticeHTML
+		data["promotion_no_refund_notice_html"] = promoCfg.NoRefundNoticeHTML
+	}
+	return serializer.Response{Data: data}
 }
 
 // Create submits a refund request after running every eligibility check
@@ -310,6 +345,11 @@ func (s *CreateRefundService) Create(c *gin.Context) serializer.Response {
 	}
 	if payment.Status != paymentStatusFulfilled {
 		return serviceError(ErrOrderNotRefundable, "Order is not refundable")
+	}
+	// Referred orders confirmed by the buyer (manually or by timeout) can no
+	// longer be refunded: the promoter's rewards already settled.
+	if confirm, confirmErr := dep.VASClient().GetPromotionOrderConfirmByOrder(c, payment.ID); confirmErr == nil && confirm.ConfirmedAt != nil {
+		return serviceError(ErrOrderNotRefundable, "This referred order is confirmed and can no longer be refunded")
 	}
 	if payment.AnonymousEmail != "" {
 		return serviceError(ErrOrderNotRefundable, "Guest orders cannot be refunded")
@@ -751,6 +791,13 @@ func (s *AdminResolveRefundService) Resolve(c *gin.Context) serializer.Response 
 	now := time.Now()
 	switch strings.ToLower(s.Decision) {
 	case "approve":
+		// Re-check the referral confirmation at approval time. A request may
+		// have been filed while still pending, then auto-confirmed by the
+		// cron before the admin acted; paying that refund would leave the
+		// promoter's already-granted rewards unrecoverable.
+		if confirm, confirmErr := dep.VASClient().GetPromotionOrderConfirmByOrder(c, payment.ID); confirmErr == nil && confirm.ConfirmedAt != nil {
+			return serviceError(ErrOrderNotRefundable, "This referred order is confirmed and can no longer be refunded")
+		}
 		amount := req.Amount
 		if s.Amount != nil && *s.Amount >= 0 {
 			amount = *s.Amount
@@ -799,6 +846,10 @@ func (s *AdminResolveRefundService) Resolve(c *gin.Context) serializer.Response 
 		if cancelErr != nil {
 			dep.Logger().Warning("Failed to revoke entitlement for refund %d: %s", req.ID, cancelErr)
 		}
+
+		// Referral program: pull back the rewards attached to this order
+		// (frozen/available cash reversed, pending days cancelled).
+		promotion.OnRefundApproved(c, payment.ID, s.Reason)
 
 		// Points-settled orders have no cash flow: the refund returns the spent
 		// points to the buyer's balance (the entitlement revocation above may

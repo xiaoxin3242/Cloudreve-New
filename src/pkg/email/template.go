@@ -154,9 +154,9 @@ type ActivationContext struct {
 // ReceiptContext contains the variables available to payment receipt emails.
 type ReceiptContext struct {
 	*CommonContext
-	User    *ent.User
-	Payment map[string]any
-	Url     string
+	User     *ent.User
+	Payment  map[string]any
+	Url      string
 	PaidWith string
 }
 
@@ -171,9 +171,9 @@ type QuotaExceedContext struct {
 // RefundEmailContext contains the variables available to refund emails.
 type RefundEmailContext struct {
 	*CommonContext
-	User    *ent.User
-	Payment map[string]any
-	Refund  map[string]any
+	User     *ent.User
+	Payment  map[string]any
+	Refund   map[string]any
 	PaidWith string
 }
 
@@ -319,8 +319,6 @@ func NewRefundApprovedEmail(ctx context.Context, settings setting.Provider, user
 	}
 	return renderEmailTemplates("refund_approved", selected, ctxData.templateData())
 }
-
-
 
 // currencyUnit resolves the configured currency minor-unit divisor (e.g. 100).
 func currencyUnit(ctx context.Context, settings setting.Provider) int64 {
@@ -517,6 +515,82 @@ func NewFileAuditAppealRejectedEmail(ctx context.Context, settings setting.Provi
 		Note:          note,
 	}
 	return renderEmailTemplates("audit_appeal_rejected", selected, auditCtx.templateData())
+}
+
+// PromotionContext carries the variables available to the built-in referral
+// program notifications (application review, reward settlement, withdrawal
+// review).
+type PromotionContext struct {
+	*CommonContext
+	User *ent.User
+	// Result is the human-readable outcome, e.g. approved/rejected for an
+	// application or withdrawal, granted/frozen for a reward.
+	Result string
+	// Detail is the body line describing the event (amount, days, order, etc.).
+	Detail string
+	// Note is the admin's decision note (e.g. rejection reason).
+	Note string
+}
+
+func (c PromotionContext) templateData() map[string]any {
+	return map[string]any{
+		"CommonContext": c.CommonContext.templateData(),
+		"User":          c.User,
+		"Result":        c.Result,
+		"Detail":        c.Detail,
+		"Note":          c.Note,
+	}
+}
+
+// NewPromotionApplyResultEmail renders the application-approved/rejected notice.
+func NewPromotionApplyResultEmail(ctx context.Context, settings setting.Provider, user *ent.User,
+	result, note string) (string, string, error) {
+	templates := settings.PromotionApplyResultEmailTemplate(ctx)
+	if len(templates) == 0 {
+		return "", "", fmt.Errorf("promotion apply result email template not configured")
+	}
+	selected := selectTemplate(templates, user)
+	promoCtx := PromotionContext{
+		CommonContext: commonContext(ctx, settings),
+		User:          user,
+		Result:        result,
+		Note:          note,
+	}
+	return renderEmailTemplates("promotion_apply_result", selected, promoCtx.templateData())
+}
+
+// NewPromotionRewardEmail renders the reward-settled notice (cash unlocked or
+// days granted after an order is confirmed).
+func NewPromotionRewardEmail(ctx context.Context, settings setting.Provider, user *ent.User,
+	detail string) (string, string, error) {
+	templates := settings.PromotionRewardEmailTemplate(ctx)
+	if len(templates) == 0 {
+		return "", "", fmt.Errorf("promotion reward email template not configured")
+	}
+	selected := selectTemplate(templates, user)
+	promoCtx := PromotionContext{
+		CommonContext: commonContext(ctx, settings),
+		User:          user,
+		Detail:        detail,
+	}
+	return renderEmailTemplates("promotion_reward", selected, promoCtx.templateData())
+}
+
+// NewPromotionWithdrawalResultEmail renders the payout-approved/rejected notice.
+func NewPromotionWithdrawalResultEmail(ctx context.Context, settings setting.Provider, user *ent.User,
+	result, note string) (string, string, error) {
+	templates := settings.PromotionWithdrawalResultEmailTemplate(ctx)
+	if len(templates) == 0 {
+		return "", "", fmt.Errorf("promotion withdrawal result email template not configured")
+	}
+	selected := selectTemplate(templates, user)
+	promoCtx := PromotionContext{
+		CommonContext: commonContext(ctx, settings),
+		User:          user,
+		Result:        result,
+		Note:          note,
+	}
+	return renderEmailTemplates("promotion_withdrawal_result", selected, promoCtx.templateData())
 }
 
 func renderEmailTemplates(name string, selected setting.EmailTemplate, data map[string]any) (string, string, error) {

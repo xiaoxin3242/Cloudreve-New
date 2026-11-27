@@ -95,6 +95,10 @@ func InitializeDBClient(l logging.Logger,
 		return nil, err
 	}
 
+	if err := EnsurePromotionSchema(ctx, client, l); err != nil {
+		return nil, err
+	}
+
 	if err := EnsureDefaultSettings(ctx, client, kv, l); err != nil {
 		return nil, err
 	}
@@ -122,6 +126,13 @@ func EnsureDefaultSettings(ctx context.Context, client *ent.Client, kv cache.Dri
 
 	// File audit notification mails ship with the same built-in templates.
 	repaired, err = ensureFileAuditMailTemplateLanguages(ctx, client)
+	if err != nil {
+		return err
+	}
+	changed += repaired
+
+	// Referral program notification mails ship with built-in templates too.
+	repaired, err = ensurePromotionMailTemplateLanguages(ctx, client)
 	if err != nil {
 		return err
 	}

@@ -22,6 +22,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { useTranslation } from "react-i18next";
 import { useSnackbar } from "notistack";
 import { resumePayment } from "../../../api/api.ts";
+import { promotionConfirmOrder } from "../../../api/promotion.ts";
 import { Payment, PaymentStatus } from "../../../api/dashboard.ts";
 import {
   refundCancelRequest,
@@ -118,6 +119,98 @@ const statusViewOf = (order: RefundOrderView): { labelKey: string; color: "defau
   return { labelKey: "application:vas.paid", color: "success" };
 };
 
+// Admin-customizable notices fall back to localized built-in defaults.
+
+// Admin notices are HTML; tooltips need plain text.
+const htmlToPlainText = (html?: string): string => {
+  if (!html) return "";
+  return html
+    .replace(/<br\s*\/?>/gi, " ")
+    .replace(/<[^>]*>/g, "")
+    .replace(/&nbsp;/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+};
+
+/**
+ * Confirm dialog for referred orders. Warns the invitee that confirming
+ * permanently closes the refund window, then settles the promoter's rewards.
+ */
+const ConfirmOrderDialog = ({
+  open,
+  order,
+  noticeHTML,
+  onClose,
+  onDone,
+}: {
+  open: boolean;
+  order: RefundOrderView;
+  noticeHTML?: string;
+  onClose: () => void;
+  onDone: () => void;
+}) => {
+  const { t } = useTranslation();
+  const dispatch = useAppDispatch();
+  const { enqueueSnackbar } = useSnackbar();
+  const [submitting, setSubmitting] = useState(false);
+
+  const confirm = () => {
+    setSubmitting(true);
+    dispatch(promotionConfirmOrder(order.payment.id))
+      .then(() => {
+        onDone();
+        enqueueSnackbar({
+          variant: "success",
+          message: t("application:promotion.confirmSuccess"),
+          action: DefaultCloseAction,
+        });
+      })
+      .catch((e: Error) => {
+        enqueueSnackbar({
+          variant: "error",
+          message: e.message || t("application:promotion.confirmFailed"),
+          action: DefaultCloseAction,
+        });
+      })
+      .finally(() => setSubmitting(false));
+  };
+
+  return (
+    <DraggableDialog
+      title={t("application:promotion.confirmAction")}
+      loading={submitting}
+      showActions
+      showCancel
+      onAccept={confirm}
+      okText={t("application:promotion.confirmAction")}
+      dialogProps={{ open, onClose, fullWidth: true, maxWidth: "xs" }}
+    >
+      <DialogContent sx={{ px: 3, pb: 1 }}>
+        <Stack spacing={1.5} sx={{ pt: 1 }}>
+          <Typography variant="body2" color="text.secondary">
+            {t("application:promotion.confirmOrderHint", { name: order.payment.name })}
+          </Typography>
+          <Box
+            sx={{
+              border: "1px solid",
+              borderColor: "warning.main",
+              bgcolor: "warning.light",
+              borderRadius: 1.5,
+              p: 1.5,
+              fontSize: "0.85rem",
+              wordBreak: "break-word",
+              "& img": { maxWidth: "100%" },
+            }}
+            dangerouslySetInnerHTML={{
+              __html: sanitizeHtml(noticeHTML || t("application:promotion.defaultConfirmNoticeHTML")),
+            }}
+          />
+        </Stack>
+      </DialogContent>
+    </DraggableDialog>
+  );
+};
+
 const OrdersPanel = ({
   refreshKey = 0,
   onResumePayment,
@@ -132,6 +225,7 @@ const OrdersPanel = ({
   const [data, setData] = useState<RefundOrdersResponse>();
   const [refundTarget, setRefundTarget] = useState<RefundOrderView>();
   const [detailOrder, setDetailOrder] = useState<RefundOrderView>();
+  const [confirmTarget, setConfirmTarget] = useState<RefundOrderView>();
   const [resuming, setResuming] = useState(false);
   const [statusFilter, setStatusFilter] = useState<OrderFilter>("all");
   const loadSeq = useRef(0);
@@ -151,6 +245,7 @@ const OrdersPanel = ({
         // Guard against a stale response arriving after a newer refresh.
         if (seq === loadSeq.current) setData(res);
       })
+      .catch(() => undefined)
       .finally(() => {
         if (seq === loadSeq.current) setLoading(false);
       });
@@ -219,7 +314,7 @@ const OrdersPanel = ({
         </Box>
       ) : !loggedIn ? (
         <Typography color="text.secondary" sx={{ py: 4, textAlign: "center" }}>
-          {t("application:login.pleaseLogin")}
+          {t("application:share.pleaseLogin")}
         </Typography>
       ) : !data?.orders?.length ? (
         <Typography color="text.secondary" sx={{ py: 4, textAlign: "center" }}>
@@ -296,9 +391,14 @@ const OrdersPanel = ({
                       order={order}
                       currencyMark={currencyMark}
                       currencyUnit={currencyUnit}
+                      noRefundNotice={
+                        htmlToPlainText(data?.promotion_no_refund_notice_html) ||
+                        t("application:promotion.defaultNoRefundNotice")
+                      }
                       onOpen={() => setDetailOrder(order)}
                       onRefund={() => setRefundTarget(order)}
                       onRefunded={load}
+                      onConfirm={() => setConfirmTarget(order)}
                     />
                   ))
                 )}
@@ -318,6 +418,25 @@ const OrdersPanel = ({
           canResume={!!onResumePayment && detailOrder.payment.status === PaymentStatus.created}
           onClose={() => setDetailOrder(undefined)}
           onResume={resume}
+        />
+      )}
+      {confirmTarget && (
+        <ConfirmOrderDialog
+          open
+          order={confirmTarget}
+          noticeHTML={data?.promotion_confirm_notice_html}
+          onClose={() => setConfirmTarget(undefined)}
+          onDone={() => {
+            setConfirmTarget(undefined);
+            // Reflect confirmed state and settled rewards immediately.
+            if (detailOrder?.payment.id === confirmTarget.payment.id) {
+              setDetailOrder({
+                ...detailOrder,
+                promotion_confirm_status: "confirmed",
+              });
+            }
+            load();
+          }}
         />
       )}
       {refundTarget && data && (
@@ -348,16 +467,20 @@ const OrderRow = ({
   order,
   currencyMark,
   currencyUnit,
+  noRefundNotice,
   onOpen,
   onRefund,
   onRefunded,
+  onConfirm,
 }: {
   order: RefundOrderView;
   currencyMark: string;
   currencyUnit: number;
+  noRefundNotice: string;
   onOpen: () => void;
   onRefund: () => void;
   onRefunded: () => void;
+  onConfirm: () => void;
 }) => {
   const { t } = useTranslation();
   const dispatch = useAppDispatch();
@@ -386,10 +509,10 @@ const OrderRow = ({
 
   return (
     <TableRow
-      sx={{ height: 52, cursor: "pointer", "&:hover": { bgcolor: "action.hover" } }}
+      sx={{ cursor: "pointer", "&:hover": { bgcolor: "action.hover" } }}
       onClick={onOpen}
     >
-      <TableCell sx={{ px: 1, height: 52 }}>
+      <TableCell sx={{ px: 1, py: 0.75 }}>
         <Tooltip title={payment.name} enterDelay={400}>
           <NoWrapTypography variant="body2" fontWeight={600} sx={{ fontSize: "inherit", lineHeight: "inherit" }}>
             {payment.name}
@@ -409,7 +532,26 @@ const OrderRow = ({
         </NoWrapTypography>
       </TableCell>
       <TableCell sx={{ px: 1 }}>
-        <Chip size="small" color={status.color} label={t(status.labelKey)} />
+        <Stack direction="row" alignItems="center" spacing={0.5} useFlexGap sx={{ minWidth: 0, flexWrap: "wrap" }}>
+          <Chip size="small" color={status.color} label={t(status.labelKey)} />
+          {order.promotion_confirm_status === "pending" ? (
+            <Tooltip
+              title={
+                order.promotion_confirm_expires
+                  ? t("application:promotion.confirmPendingHint", {
+                      date: new Date(order.promotion_confirm_expires).toLocaleDateString(),
+                    })
+                  : t("application:promotion.confirmPending")
+              }
+              enterDelay={400}
+            >
+              <Chip size="small" variant="outlined" color="warning" label={t("application:promotion.confirmPending")} />
+            </Tooltip>
+          ) : null}
+          {order.promotion_confirm_status === "confirmed" ? (
+            <Chip size="small" variant="outlined" color="success" label={t("application:promotion.confirmed")} />
+          ) : null}
+        </Stack>
       </TableCell>
       <TableCell sx={{ px: 1 }}>
         <Tooltip title={providerDisplay} enterDelay={400}>
@@ -426,18 +568,28 @@ const OrderRow = ({
         </Tooltip>
       </TableCell>
       <TableCell sx={{ px: 1 }} onClick={(event) => event.stopPropagation()}>
-        <Stack direction="row" spacing={0.5} alignItems="center" sx={{ flexWrap: "nowrap" }}>
+        <Stack direction="row" spacing={0.5} alignItems="center" useFlexGap sx={{ flexWrap: "wrap", rowGap: 0.5 }}>
           {order.refund_status === "pending" && order.refund_id ? (
             <LoadingButton size="small" variant="outlined" loading={canceling} onClick={cancel}>
               {t("application:refund.cancelRequest")}
             </LoadingButton>
           ) : null}
-          {!order.refund_status && order.calc_eligible ? (
+          {order.promotion_confirm_status === "pending" && !order.refund_status ? (
+            <Button size="small" variant="outlined" color="primary" onClick={onConfirm}>
+              {t("application:promotion.confirmAction")}
+            </Button>
+          ) : null}
+          {order.promotion_confirm_status === "confirmed" && !order.refund_status ? (
+            <Tooltip title={noRefundNotice} enterDelay={400}>
+              <Chip size="small" variant="outlined" color="success" label={t("application:promotion.confirmedNoRefund")} />
+            </Tooltip>
+          ) : null}
+          {!order.refund_status && order.calc_eligible && order.promotion_confirm_status !== "confirmed" ? (
             <Button size="small" variant="contained" onClick={onRefund}>
               {t("application:refund.requestRefund")}
             </Button>
           ) : null}
-          {!order.refund_status && !order.calc_eligible && ineligibleReason ? (
+          {!order.refund_status && !order.calc_eligible && order.promotion_confirm_status !== "confirmed" && ineligibleReason ? (
             <Tooltip title={ineligibleReason} enterDelay={400}>
               <NoWrapTypography
                 variant="caption"
@@ -529,6 +681,21 @@ const OrderDetailDialog = ({
               <DetailItem label={t("application:refund.productName")} value={payment.name} />
               <DetailItem label={t("application:refund.orderNo")} value={payment.trade_no} />
               <DetailItem label={t("application:refund.orderStatus")} value={t(status.labelKey)} />
+              {order.promotion_confirm_status === "pending" && (
+                <DetailItem
+                  label={t("application:promotion.confirmPending")}
+                  value={
+                    order.promotion_confirm_expires
+                      ? t("application:promotion.confirmPendingHint", {
+                          date: new Date(order.promotion_confirm_expires).toLocaleDateString(),
+                        })
+                      : "-"
+                  }
+                />
+              )}
+              {order.promotion_confirm_status === "confirmed" && (
+                <DetailItem label={t("application:promotion.confirmed")} value={t("application:promotion.confirmedNoRefund")} />
+              )}
               <DetailItem label={t("application:refund.orderAmount")} value={formatPrice(mark, payment.amount, unit)} />
               <DetailItem label={t("application:refund.paidWith")} value={providerDisplay} />
               <DetailItem label={t("application:refund.providerRef")} value={payment.provider_reference_id} />

@@ -309,6 +309,84 @@ type (
 		ListActiveRefundIDsByUser(ctx context.Context, userID int) (map[int]string, error)
 		// GetUserGroupExpiry returns the user's current group id and expiry.
 		GetUserGroupExpiry(ctx context.Context, userID int) (int, *time.Time, error)
+
+		// CreatePromotionProfile registers a referral program membership.
+		CreatePromotionProfile(ctx context.Context, args *PromotionProfileCreateArgs) (*PromotionProfile, error)
+		// GetPromotionProfileByUser looks up the membership of one user.
+		GetPromotionProfileByUser(ctx context.Context, userID int) (*PromotionProfile, error)
+		// GetPromotionProfileByCode looks up a membership by referral code,
+		// case-insensitively.
+		GetPromotionProfileByCode(ctx context.Context, code string) (*PromotionProfile, error)
+		// GetPromotionProfileByID looks up one membership by id.
+		GetPromotionProfileByID(ctx context.Context, id int) (*PromotionProfile, error)
+		// GetActivePromotionProfile returns the profile only when active.
+		GetActivePromotionProfile(ctx context.Context, userID int) (*PromotionProfile, error)
+		// ListPromotionProfiles lists memberships for the admin console.
+		ListPromotionProfiles(ctx context.Context, args *PromotionProfileListArgs) (*PromotionProfileListResult, error)
+		// UpdatePromotionProfile applies status/review edits.
+		UpdatePromotionProfile(ctx context.Context, id int, fields *PromotionProfileUpdateFields) error
+
+		// CreatePromotionVisit records one attributed visit.
+		CreatePromotionVisit(ctx context.Context, v *PromotionVisit) (*PromotionVisit, error)
+		// HasPromotionVisitHash reports a recent visit of the same visitor.
+		HasPromotionVisitHash(ctx context.Context, promoterID int, hash string, since time.Time) (bool, error)
+		// CountPromotionVisits returns page views and unique visitors.
+		CountPromotionVisits(ctx context.Context, promoterID int) (int, int, error)
+
+		// CreatePromotionRegistration binds an invitee to a promoter.
+		CreatePromotionRegistration(ctx context.Context, r *PromotionRegistration) (*PromotionRegistration, error)
+		// GetPromotionRegistrationByUser looks up the attribution of a user.
+		GetPromotionRegistrationByUser(ctx context.Context, userID int) (*PromotionRegistration, error)
+		// ListPromotionRegistrations lists registrations.
+		ListPromotionRegistrations(ctx context.Context, args *PromotionRegistrationListArgs) (*PromotionRegistrationListResult, error)
+		// CountPromotionRegistrations counts invitees of a promoter.
+		CountPromotionRegistrations(ctx context.Context, promoterID int) (int, error)
+		// HasPromotionRegistrationIP reports whether a user registered from the given IP hash.
+		HasPromotionRegistrationIP(ctx context.Context, userID int, ipHash string) (bool, error)
+		// CountConfirmedInvitees counts distinct invitees with a confirmed order.
+		CountConfirmedInvitees(ctx context.Context, promoterID int) (int, error)
+
+		// CreatePromotionReward inserts one bonus ledger entry; the
+		// idempotency key rejects duplicates.
+		CreatePromotionReward(ctx context.Context, r *PromotionReward) (*PromotionReward, error)
+		// GetPromotionRewardByID looks up one reward.
+		GetPromotionRewardByID(ctx context.Context, id int) (*PromotionReward, error)
+		// ListPromotionRewards lists rewards with filters.
+		ListPromotionRewards(ctx context.Context, args *PromotionRewardListArgs) (*PromotionRewardListResult, error)
+		// ListPromotionRewardsByOrders groups rewards by source order.
+		ListPromotionRewardsByOrders(ctx context.Context, orderIDs []int) (map[int][]*PromotionReward, error)
+		// TransitionPromotionReward atomically moves a reward between states.
+		TransitionPromotionReward(ctx context.Context, id int, from []string, to string, extra *PromotionRewardTransition) (bool, error)
+		// SumPromotionRewards aggregates one promoter's ledger by state.
+		SumPromotionRewards(ctx context.Context, promoterID int) (*PromotionRewardSummary, error)
+		// SumMonthlyPromotionRewards aggregates rewards per promoter in a
+		// month window for the leaderboard, ranked by cash + days*dayValue.
+		SumMonthlyPromotionRewards(ctx context.Context, monthStart, monthEnd time.Time, dayValueMinor int64, limit int) ([]*PromotionRankEntry, error)
+
+		// CreatePromotionOrderConfirm tracks the confirmation of a referred order.
+		CreatePromotionOrderConfirm(ctx context.Context, cf *PromotionOrderConfirm) (*PromotionOrderConfirm, error)
+		// GetPromotionOrderConfirmByOrder looks up one confirm row by order.
+		GetPromotionOrderConfirmByOrder(ctx context.Context, orderID int) (*PromotionOrderConfirm, error)
+		// ListPromotionOrderConfirmsByOrders groups confirm rows by order id.
+		ListPromotionOrderConfirmsByOrders(ctx context.Context, orderIDs []int) (map[int]*PromotionOrderConfirm, error)
+		// ListDueOrderConfirms lists unconfirmed orders past their window.
+		ListDueOrderConfirms(ctx context.Context, now time.Time, limit int) ([]*PromotionOrderConfirm, error)
+		// ListUnsettledConfirmedOrderIDs finds confirmed orders that still have
+		// frozen/pending rewards awaiting settlement (retry after failure).
+		ListUnsettledConfirmedOrderIDs(ctx context.Context, limit int) ([]int, error)
+		// ConfirmPromotionOrderConfirm atomically confirms an order.
+		ConfirmPromotionOrderConfirm(ctx context.Context, id int, source string, now time.Time) (bool, error)
+
+		// CreatePromotionWithdrawal inserts a payout request.
+		CreatePromotionWithdrawal(ctx context.Context, w *PromotionWithdrawal) (*PromotionWithdrawal, error)
+		// GetActivePromotionWithdrawal returns the pending withdrawal, if any.
+		GetActivePromotionWithdrawal(ctx context.Context, promoterID int) (*PromotionWithdrawal, error)
+		// GetPromotionWithdrawalByID looks up one payout request by id.
+		GetPromotionWithdrawalByID(ctx context.Context, id int) (*PromotionWithdrawal, error)
+		// ListPromotionWithdrawals lists payout requests.
+		ListPromotionWithdrawals(ctx context.Context, args *PromotionWithdrawalListArgs) (*PromotionWithdrawalListResult, error)
+		// TransitionPromotionWithdrawal atomically reviews a payout request.
+		TransitionPromotionWithdrawal(ctx context.Context, id int, from []string, to string, adminID int, note string) (bool, error)
 	}
 )
 

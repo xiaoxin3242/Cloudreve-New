@@ -54,8 +54,15 @@ type (
 		FileAuditViolationEmailTemplate(ctx context.Context) []EmailTemplate
 		FileAuditAppealApprovedEmailTemplate(ctx context.Context) []EmailTemplate
 		FileAuditAppealRejectedEmailTemplate(ctx context.Context) []EmailTemplate
+		// Referral program notification mail templates (application review,
+		// reward settled, withdrawal review).
+		PromotionApplyResultEmailTemplate(ctx context.Context) []EmailTemplate
+		PromotionRewardEmailTemplate(ctx context.Context) []EmailTemplate
+		PromotionWithdrawalResultEmailTemplate(ctx context.Context) []EmailTemplate
 		// FileAudit returns the file audit/moderation settings.
 		FileAudit(ctx context.Context) *FileAuditSetting
+		// Promotion returns the referral program settings.
+		Promotion(ctx context.Context) *PromotionSetting
 		// CaptchaType returns the type of captcha used.
 		CaptchaType(ctx context.Context) CaptchaType
 		// ReCaptcha returns the Google reCaptcha settings.
@@ -1109,6 +1116,21 @@ func (s *settingProvider) FileAuditAppealRejectedEmailTemplate(ctx context.Conte
 	return s.emailTemplates(ctx, "mail_audit_appeal_rejected_template")
 }
 
+// PromotionApplyResultEmailTemplate returns the application-review templates.
+func (s *settingProvider) PromotionApplyResultEmailTemplate(ctx context.Context) []EmailTemplate {
+	return s.emailTemplates(ctx, "mail_promotion_apply_result_template")
+}
+
+// PromotionRewardEmailTemplate returns the reward-settled templates.
+func (s *settingProvider) PromotionRewardEmailTemplate(ctx context.Context) []EmailTemplate {
+	return s.emailTemplates(ctx, "mail_promotion_reward_template")
+}
+
+// PromotionWithdrawalResultEmailTemplate returns the withdrawal-review templates.
+func (s *settingProvider) PromotionWithdrawalResultEmailTemplate(ctx context.Context) []EmailTemplate {
+	return s.emailTemplates(ctx, "mail_promotion_withdrawal_result_template")
+}
+
 // emailTemplates loads a JSON-encoded mail template list by setting name.
 func (s *settingProvider) emailTemplates(ctx context.Context, key string) []EmailTemplate {
 	src := s.getString(ctx, key, "[]")
@@ -1171,6 +1193,172 @@ func (s *settingProvider) FileAudit(ctx context.Context) *FileAuditSetting {
 		ImageFolder:         s.getStringCompat(ctx, "file_audit_appeal_image_folder", "file_audit_appeal_image_folder", "/违规申诉举证"),
 		ImageMaxSize:        s.getInt64Compat(ctx, "file_audit_appeal_image_max_size", "file_audit_appeal_image_max_size", 2097152),
 		ImageMaxPerAppeal:   s.getIntCompat(ctx, "file_audit_appeal_image_max_per_appeal", "file_audit_appeal_image_max_per_appeal", 3),
+	}
+}
+
+// PromotionSetting configures the referral program: two independently
+// switchable reward modes (cash commission per order, duration bonus days),
+// the referred-order confirmation window, and the monthly leaderboard.
+type PromotionSetting struct {
+	// Enabled toggles the whole feature (landing page, attribution, rewards).
+	Enabled bool `json:"promotion_enabled"`
+	// NavEnabled controls the sidebar menu entry separately, so an operator
+	// can keep the program running while hiding the entrance.
+	NavEnabled bool `json:"promotion_nav_enabled"`
+	// CashEnabled toggles mode A: cash commission per referred order.
+	CashEnabled bool `json:"promotion_cash_enabled"`
+	// DaysEnabled toggles mode B: bonus days per referred order.
+	DaysEnabled bool `json:"promotion_days_enabled"`
+	// RequireRealname forces real-name verification before applying.
+	RequireRealname bool `json:"promotion_require_realname"`
+	// ApplyReview routes program applications to manual admin review.
+	// Withdrawals always require manual review regardless of this flag.
+	ApplyReview bool `json:"promotion_apply_review"`
+	// IntroHTML is the custom intro rendered on the landing page.
+	IntroHTML string `json:"promotion_intro_html,omitempty"`
+	// ConfirmDays is the reward freeze window: the referred order
+	// auto-confirms (and rewards settle) once it elapses.
+	ConfirmDays int `json:"promotion_confirm_days"`
+	// MaskInvitee masks invitee nicknames in the promoter's detail table.
+	MaskInvitee bool `json:"promotion_mask_invitee"`
+
+	// Cash mode
+	CashPercent      int      `json:"promotion_cash_percent"`
+	WithdrawMinMinor int64    `json:"promotion_withdraw_min_minor"`
+	WithdrawMethods  []string `json:"promotion_withdraw_methods"`
+
+	// Days mode
+	DaysPercent        int    `json:"promotion_days_percent"`
+	DaysCap            int    `json:"promotion_days_cap"`
+	DaysPermanentMode  string `json:"promotion_days_permanent_mode"`
+	DaysPermanentGroup int    `json:"promotion_days_permanent_group"`
+
+	// Custom HTML notices; built-in defaults apply when empty.
+	ConfirmNoticeHTML  string `json:"promotion_confirm_notice_html,omitempty"`
+	NoRefundNoticeHTML string `json:"promotion_no_refund_notice_html,omitempty"`
+
+	// Monthly leaderboard
+	RankEnabled  bool  `json:"promotion_rank_enabled"`
+	RankTopN     int   `json:"promotion_rank_top_n"`
+	RankDayValue int64 `json:"promotion_rank_day_value"`
+	RankMask     bool  `json:"promotion_rank_mask"`
+
+	// RegisterCookieDays is the attribution cookie lifetime in days.
+	RegisterCookieDays int `json:"promotion_register_cookie_days"`
+
+	// PromoTexts is the admin-managed shareable copy library. Placeholders
+	// {{invite_link}}, {{invite_code}} and {{site_name}} are replaced with
+	// the promoter's own values when a user copies one entry.
+	PromoTexts []PromotionPromoText `json:"promotion_promo_texts"`
+}
+
+// PromotionPromoText is one shareable promotional copy entry.
+type PromotionPromoText struct {
+	ID      string `json:"id"`
+	Title   string `json:"title"`
+	Content string `json:"content"`
+	Enabled bool   `json:"enabled"`
+	Sort    int    `json:"sort"`
+}
+
+// DaysPermanentSkip skips the days reward when the promoter's group has no
+// expiry (permanent group).
+const DaysPermanentSkip = "skip"
+
+// DaysPermanentGroup grants the fallback group for the promoter when their
+// group has no expiry (permanent group).
+const DaysPermanentGroup = "group"
+
+// Promotion returns the referral program settings. Never nil.
+func (s *settingProvider) Promotion(ctx context.Context) *PromotionSetting {
+	methodsRaw := s.getString(ctx, "promotion_withdraw_methods", "支付宝,微信")
+	methods := []string{}
+	for _, m := range strings.Split(methodsRaw, ",") {
+		if trimmed := strings.TrimSpace(m); trimmed != "" {
+			methods = append(methods, trimmed)
+		}
+	}
+
+	permanentMode := s.getString(ctx, "promotion_days_permanent_mode", DaysPermanentSkip)
+	if permanentMode != DaysPermanentGroup {
+		permanentMode = DaysPermanentSkip
+	}
+
+	promoTextsRaw := s.getString(ctx, "promotion_promo_texts", "[]")
+	var promoTexts []PromotionPromoText
+	if err := json.Unmarshal([]byte(promoTextsRaw), &promoTexts); err != nil || promoTexts == nil {
+		promoTexts = []PromotionPromoText{}
+	}
+
+	// Clamp operator-controlled numbers to safe ranges. Without this an admin
+	// typo (or a stale hand-edited KV row) could configure >100% cashback,
+	// negative payout thresholds, or a zero-day confirmation window.
+	clampPercent := func(v int) int {
+		if v < 0 {
+			return 0
+		}
+		if v > 100 {
+			return 100
+		}
+		return v
+	}
+	confirmDays := s.getIntCompat(ctx, "promotion_confirm_days", "promotion_confirm_days", 7)
+	if confirmDays < 1 {
+		confirmDays = 1
+	}
+	withdrawMin := s.getInt64Compat(ctx, "promotion_withdraw_min_minor", "promotion_withdraw_min_minor", 0)
+	if withdrawMin < 0 {
+		withdrawMin = 0
+	}
+	daysCap := s.getIntCompat(ctx, "promotion_days_cap", "promotion_days_cap", 365)
+	if daysCap < 0 {
+		daysCap = 0
+	}
+	daysPermanentGroup := s.getIntCompat(ctx, "promotion_days_permanent_group", "promotion_days_permanent_group", 0)
+	if daysPermanentGroup < 0 {
+		daysPermanentGroup = 0
+	}
+	rankTopN := s.getIntCompat(ctx, "promotion_rank_top_n", "promotion_rank_top_n", 20)
+	if rankTopN < 1 {
+		rankTopN = 1
+	}
+	rankDayValue := s.getInt64Compat(ctx, "promotion_rank_day_value", "promotion_rank_day_value", 10)
+	if rankDayValue < 0 {
+		rankDayValue = 0
+	}
+	cookieDays := s.getIntCompat(ctx, "promotion_register_cookie_days", "promotion_register_cookie_days", 30)
+	if cookieDays < 1 {
+		cookieDays = 1
+	}
+	if cookieDays > 365 {
+		cookieDays = 365
+	}
+
+	return &PromotionSetting{
+		Enabled:            s.getBooleanCompat(ctx, "promotion_enabled", "promotion_enabled", false),
+		NavEnabled:         s.getBooleanCompat(ctx, "promotion_nav_enabled", "promotion_nav_enabled", false),
+		CashEnabled:        s.getBooleanCompat(ctx, "promotion_cash_enabled", "promotion_cash_enabled", false),
+		DaysEnabled:        s.getBooleanCompat(ctx, "promotion_days_enabled", "promotion_days_enabled", false),
+		RequireRealname:    s.getBooleanCompat(ctx, "promotion_require_realname", "promotion_require_realname", false),
+		ApplyReview:        s.getBooleanCompat(ctx, "promotion_apply_review", "promotion_apply_review", false),
+		IntroHTML:          s.getStringCompat(ctx, "promotion_intro_html", "promotion_intro_html", ""),
+		ConfirmDays:        confirmDays,
+		MaskInvitee:        s.getBooleanCompat(ctx, "promotion_mask_invitee", "promotion_mask_invitee", true),
+		CashPercent:        clampPercent(s.getIntCompat(ctx, "promotion_cash_percent", "promotion_cash_percent", 0)),
+		WithdrawMinMinor:   withdrawMin,
+		WithdrawMethods:    methods,
+		DaysPercent:        clampPercent(s.getIntCompat(ctx, "promotion_days_percent", "promotion_days_percent", 0)),
+		DaysCap:            daysCap,
+		DaysPermanentMode:  permanentMode,
+		DaysPermanentGroup: daysPermanentGroup,
+		ConfirmNoticeHTML:  s.getStringCompat(ctx, "promotion_confirm_notice_html", "promotion_confirm_notice_html", ""),
+		NoRefundNoticeHTML: s.getStringCompat(ctx, "promotion_no_refund_notice_html", "promotion_no_refund_notice_html", ""),
+		RankEnabled:        s.getBooleanCompat(ctx, "promotion_rank_enabled", "promotion_rank_enabled", false),
+		RankTopN:           rankTopN,
+		RankDayValue:       rankDayValue,
+		RankMask:           s.getBooleanCompat(ctx, "promotion_rank_mask", "promotion_rank_mask", false),
+		RegisterCookieDays: cookieDays,
+		PromoTexts:         promoTexts,
 	}
 }
 

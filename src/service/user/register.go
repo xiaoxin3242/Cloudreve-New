@@ -19,6 +19,7 @@ import (
 	"github.com/cloudreve/Cloudreve/v4/pkg/setting"
 	"github.com/cloudreve/Cloudreve/v4/pkg/util"
 	"github.com/cloudreve/Cloudreve/v4/service/audit"
+	"github.com/cloudreve/Cloudreve/v4/service/promotion"
 	"github.com/gin-gonic/gin"
 )
 
@@ -30,6 +31,9 @@ type UserRegisterService struct {
 	UserName string `form:"email" json:"email" binding:"required,email"`
 	Password string `form:"password" json:"password" binding:"required,min=6,max=128"`
 	Language string `form:"language" json:"language"`
+	// ReferralCode is an OPTIONAL invitation code; invalid codes never fail
+	// the registration.
+	ReferralCode string `form:"referral_code" json:"referral_code"`
 }
 
 // Register 新用户注册
@@ -88,6 +92,10 @@ func (service *UserRegisterService) Register(c *gin.Context) serializer.Response
 	audit.Record(c, audit.EventUserSignup, &audit.LogEntry{
 		Name: expectedUser.Email,
 	}, audit.WithUser(expectedUser.ID))
+
+	// Referral attribution: bind the new user to the promoter of the
+	// invitation code. Best-effort; never fails the registration.
+	promotion.AttributeRegistration(c, expectedUser.ID, service.ReferralCode)
 
 	if isEmailRequired {
 		if err := sendActivationEmail(c, dep, expectedUser); err != nil {

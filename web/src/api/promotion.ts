@@ -1,0 +1,366 @@
+import { defaultOpts, send, ThunkResponse } from "./request.ts";
+
+// ---------------------------------------------------------------------------
+// Types
+// ---------------------------------------------------------------------------
+
+export interface PromotionProfile {
+  status: "none" | "pending" | "active" | "rejected" | "disabled";
+  referral_code?: string;
+  invite_link?: string;
+  applied_at?: string;
+  reviewed_at?: string;
+  disabled_reason?: string;
+  realname_passed: boolean;
+  require_realname: boolean;
+}
+
+export interface PromotionPromoText {
+  id: string;
+  title: string;
+  content: string;
+}
+
+export interface PromotionStats {
+  pv: number;
+  uv: number;
+  registrations: number;
+  paid: number;
+  available_minor: number;
+  frozen_minor: number;
+  locked_minor: number;
+  paid_minor: number;
+  days_granted: number;
+  days_pending: number;
+}
+
+export interface PromotionOverviewResponse {
+  enabled: boolean;
+  cash_enabled: boolean;
+  days_enabled: boolean;
+  apply_review: boolean;
+  intro_html?: string;
+  confirm_days: number;
+  rank_enabled: boolean;
+  rank_mask: boolean;
+  withdraw_min_minor: number;
+  withdraw_methods: string[];
+  confirm_notice_html?: string;
+  no_refund_notice_html?: string;
+  profile: PromotionProfile;
+  promo_texts: PromotionPromoText[];
+  stats?: PromotionStats;
+}
+
+export interface PromotionReward {
+  id: number;
+  created_at: string;
+  type: "cash" | "days";
+  order_id?: number;
+  product_name?: string;
+  cash_percent?: number;
+  cash_amount_minor?: number;
+  days?: number;
+  status: string;
+  settled_at?: string;
+  note?: string;
+  // Referred-order confirmation info (admin view only): how the order was
+  // confirmed (manual/auto), when, and when the confirm window would have
+  // expired. Populated only when the reward is attached to a referred order.
+  confirm_source?: "manual" | "auto";
+  confirmed_at?: string;
+  confirm_expires?: string;
+  invitee: { id: string; name: string; masked?: boolean };
+}
+
+export interface PromotionRewardsResponse {
+  rewards: PromotionReward[];
+  page: number;
+  page_size: number;
+  total: number;
+}
+
+export interface PromotionWithdrawal {
+  id: number;
+  created_at: string;
+  amount_minor: number;
+  method: string;
+  account: string;
+  status: string;
+  admin_note?: string;
+  handled_at?: string;
+  qrcode_id?: number;
+}
+
+export interface PromotionWithdrawalsResponse {
+  withdrawals: PromotionWithdrawal[];
+  page: number;
+  page_size: number;
+  total: number;
+}
+
+export interface PromotionRankEntry {
+  rank: number;
+  promoter_id: string;
+  name: string;
+  cash_minor: number;
+  days: number;
+  score_minor: number;
+  invitees: number;
+}
+
+export interface PromotionRankResponse {
+  month: string;
+  day_value_minor: number;
+  entries: PromotionRankEntry[];
+}
+
+// ---------------------------------------------------------------------------
+// User-side APIs
+// ---------------------------------------------------------------------------
+
+export function promotionOverview(): ThunkResponse<PromotionOverviewResponse> {
+  return async (dispatch, _getState) => {
+    return await dispatch(send(`/promotion/overview`, { method: "GET" }, { ...defaultOpts }));
+  };
+}
+
+export function promotionApply(): ThunkResponse<{ status?: string }> {
+  return async (dispatch, _getState) => {
+    return await dispatch(send(`/promotion/apply`, { method: "POST" }, { ...defaultOpts }));
+  };
+}
+
+export function promotionReportVisit(
+  code: string,
+  referer: string,
+  landing: string,
+): ThunkResponse<Record<string, never>> {
+  return async (dispatch, _getState) => {
+    // Anonymous endpoint; failures are irrelevant by design.
+    return await dispatch(
+      send(`/promotion/visit`, { method: "POST", data: { code, referer, landing } }, {
+        ...defaultOpts,
+        noCredential: true,
+        bypassSnackbar: () => true,
+      }),
+    );
+  };
+}
+
+export function promotionListRewards(page: number, pageSize: number): ThunkResponse<PromotionRewardsResponse> {
+  return async (dispatch, _getState) => {
+    // Backend pagination is 0-based; the UI is 1-based.
+    return await dispatch(
+      send(`/promotion/rewards?page=${Math.max(0, page - 1)}&page_size=${pageSize}`, { method: "GET" }, { ...defaultOpts }),
+    );
+  };
+}
+
+export function promotionConfirmOrder(paymentID: number): ThunkResponse<{ confirmed: boolean }> {
+  return async (dispatch, _getState) => {
+    // The caller renders its own error message in the confirm dialog; the
+    // default snackbar would duplicate it.
+    return await dispatch(
+      send(`/promotion/confirm`, { method: "POST", data: { payment_id: paymentID } }, {
+        ...defaultOpts,
+        bypassSnackbar: () => true,
+      }),
+    );
+  };
+}
+
+export function promotionCreateWithdrawal(body: {
+  amount_minor: number;
+  method: string;
+  account: string;
+  qrcode_id: number;
+}): ThunkResponse<{ submitted: boolean }> {
+  return async (dispatch, _getState) => {
+    // The withdrawal dialog renders its own inline error alert; the default
+    // snackbar would duplicate it.
+    return await dispatch(
+      send(`/promotion/withdrawal`, { method: "POST", data: body }, {
+        ...defaultOpts,
+        bypassSnackbar: () => true,
+      }),
+    );
+  };
+}
+
+export function promotionListMyWithdrawals(page: number, pageSize: number): ThunkResponse<PromotionWithdrawalsResponse> {
+  return async (dispatch, _getState) => {
+    // Backend pagination is 0-based; the UI is 1-based.
+    return await dispatch(
+      send(`/promotion/withdrawals?page=${Math.max(0, page - 1)}&page_size=${pageSize}`, { method: "GET" }, { ...defaultOpts }),
+    );
+  };
+}
+
+export function promotionRank(month?: string): ThunkResponse<PromotionRankResponse> {
+  return async (dispatch, _getState) => {
+    const suffix = month ? `?month=${encodeURIComponent(month)}` : "";
+    return await dispatch(send(`/promotion/rank${suffix}`, { method: "GET" }, { ...defaultOpts }));
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Admin-side APIs
+// ---------------------------------------------------------------------------
+
+export interface AdminPromotionProfile {
+  id: number;
+  created_at: string;
+  status: string;
+  referral_code: string;
+  realname: boolean;
+  applied_at?: string;
+  reviewed_at?: string;
+  disabled_reason?: string;
+  pv?: number;
+  uv?: number;
+  registrations?: number;
+  paid?: number;
+  summary?: {
+    available_minor: number;
+    locked_minor: number;
+    paid_minor: number;
+    reversed_minor: number;
+    days_granted: number;
+  };
+  user: { id: string; email?: string; name: string };
+}
+
+export interface AdminListProfilesResponse {
+  profiles: AdminPromotionProfile[];
+  page: number;
+  page_size: number;
+  total: number;
+}
+
+export interface AdminPromotionReward {
+  id: number;
+  created_at: string;
+  type: "cash" | "days";
+  order_id?: number;
+  product_name?: string;
+  cash_percent?: number;
+  cash_amount_minor?: number;
+  days?: number;
+  status: string;
+  settled_at?: string;
+  reversed_at?: string;
+  reversed_reason?: string;
+  note?: string;
+  // Referred-order confirmation info: how the order was confirmed
+  // (manual/auto), when, and when the confirm window would have expired.
+  confirm_source?: "manual" | "auto";
+  confirmed_at?: string;
+  confirm_expires?: string;
+  promoter: { id: string; email?: string; name: string };
+  invitee: { id: string; email?: string; name: string };
+}
+
+export interface AdminListRewardsResponse {
+  rewards: AdminPromotionReward[];
+  page: number;
+  page_size: number;
+  total: number;
+}
+
+export interface AdminPromotionWithdrawal {
+  id: number;
+  created_at: string;
+  amount_minor: number;
+  method: string;
+  account: string;
+  status: string;
+  admin_note?: string;
+  handled_at?: string;
+  qrcode_id?: number;
+  qrcode?: { id: number; path: string; mime?: string };
+  // banned is set when the promoter's account has been suspended; the payout
+  // dialog shows a warning so the reviewer knows before approving.
+  promoter: { id: string; email?: string; name: string; banned?: boolean };
+}
+
+export interface AdminListWithdrawalsResponse {
+  withdrawals: AdminPromotionWithdrawal[];
+  page: number;
+  page_size: number;
+  total: number;
+}
+
+export function adminListPromotionProfiles(
+  page: number,
+  pageSize: number,
+  status: string,
+): ThunkResponse<AdminListProfilesResponse> {
+  return async (dispatch, _getState) => {
+    const params = new URLSearchParams({ page: `${Math.max(0, page - 1)}`, page_size: `${pageSize}` });
+    if (status) params.set("status", status);
+    return await dispatch(
+      send(`/admin/promotion/profiles?${params.toString()}`, { method: "GET" }, { ...defaultOpts }),
+    );
+  };
+}
+
+export function adminReviewPromotionProfile(id: number, approve: boolean, reason: string): ThunkResponse<unknown> {
+  return async (dispatch, _getState) => {
+    return await dispatch(
+      send(`/admin/promotion/profiles/review`, { method: "POST", data: { id, approve, reason } }, { ...defaultOpts }),
+    );
+  };
+}
+
+export function adminTogglePromotionProfile(id: number, disable: boolean, reason: string): ThunkResponse<unknown> {
+  return async (dispatch, _getState) => {
+    return await dispatch(
+      send(`/admin/promotion/profiles/toggle`, { method: "POST", data: { id, disable, reason } }, { ...defaultOpts }),
+    );
+  };
+}
+
+export function adminListPromotionRewards(
+  page: number,
+  pageSize: number,
+  status: string,
+): ThunkResponse<AdminListRewardsResponse> {
+  return async (dispatch, _getState) => {
+    const params = new URLSearchParams({ page: `${Math.max(0, page - 1)}`, page_size: `${pageSize}` });
+    if (status) params.set("status", status);
+    return await dispatch(
+      send(`/admin/promotion/rewards?${params.toString()}`, { method: "GET" }, { ...defaultOpts }),
+    );
+  };
+}
+
+export function adminReversePromotionReward(id: number, reason: string): ThunkResponse<unknown> {
+  return async (dispatch, _getState) => {
+    return await dispatch(
+      send(`/admin/promotion/rewards/reverse`, { method: "POST", data: { id, reason } }, { ...defaultOpts }),
+    );
+  };
+}
+
+export function adminListPromotionWithdrawals(
+  page: number,
+  pageSize: number,
+  status: string,
+): ThunkResponse<AdminListWithdrawalsResponse> {
+  return async (dispatch, _getState) => {
+    const params = new URLSearchParams({ page: `${Math.max(0, page - 1)}`, page_size: `${pageSize}` });
+    if (status) params.set("status", status);
+    return await dispatch(
+      send(`/admin/promotion/withdrawals?${params.toString()}`, { method: "GET" }, { ...defaultOpts }),
+    );
+  };
+}
+
+export function adminResolvePromotionWithdrawal(id: number, approve: boolean, note: string): ThunkResponse<unknown> {
+  return async (dispatch, _getState) => {
+    return await dispatch(
+      send(`/admin/promotion/withdrawals/resolve`, { method: "POST", data: { id, approve, note } }, { ...defaultOpts }),
+    );
+  };
+}

@@ -64,6 +64,12 @@ export interface SiteConfig {
   realname_enabled?: boolean;
   realname_entry_visible?: boolean;
   shortlink_enabled?: boolean;
+  /** Sidebar "referral program" entry, mirrors promotion_enabled on the backend. */
+  promotion_nav_enabled?: boolean;
+  /** Referral program master switch, independent of the sidebar entry. */
+  promotion_enabled?: boolean;
+  /** Referral attribution cookie lifetime in days. */
+  promotion_cookie_days?: number;
   /** Sidebar "clear browser cache" entry, enabled by the admin. */
   cache_cleanup_enabled?: boolean;
   point_enabled?: boolean;
@@ -135,6 +141,8 @@ export interface StorageProduct {
   specs?: ProductSpec[];
   /** Optional HTML notice shown in the purchase dialog. */
   purchase_notice?: string;
+  /** Referral cash commission percent override; omit/0 = use the global default. */
+  promotion_cash_percent?: number;
 }
 
 export interface GroupProduct {
@@ -155,6 +163,8 @@ export interface GroupProduct {
   specs?: ProductSpec[];
   /** Optional HTML notice shown in the purchase dialog. */
   purchase_notice?: string;
+  /** Referral cash commission percent override; omit/0 = use the global default. */
+  promotion_cash_percent?: number;
 }
 
 /**

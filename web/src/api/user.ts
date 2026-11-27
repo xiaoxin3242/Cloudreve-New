@@ -258,6 +258,8 @@ export interface SignUpService extends CaptchaRequest {
   email: string;
   password: string;
   language: string;
+  /** Optional referral code from the promotion program; ignored when invalid. */
+  referral_code?: string;
 }
 
 export interface SendResetEmailService extends CaptchaRequest {
