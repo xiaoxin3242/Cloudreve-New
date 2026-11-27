@@ -1123,8 +1123,14 @@ func (s *settingProvider) emailTemplates(ctx context.Context, key string) []Emai
 type FileAuditSetting struct {
 	// Enabled toggles the whole feature. When false no file is blocked.
 	Enabled bool `json:"file_audit_enabled"`
-	// ViolationReasons is the admin-maintained reason library for quick pick.
+	// ViolationReasons is the admin-maintained reason library for quick pick
+	// when marking files as violating (admin-side only).
 	ViolationReasons []string `json:"file_audit_violation_reasons"`
+	// AppealReasons is a SEPARATE admin-maintained library for the user-side
+	// appeal dialog quick picks. Deliberately independent from
+	// ViolationReasons: marking reasons ("porn", "spam") and appeal reasons
+	// ("this is my original work") serve different speakers.
+	AppealReasons []string `json:"file_audit_appeal_reasons"`
 	// ViolationNoticeHTML is the custom HTML shown when a blocked file is
 	// downloaded / previewed / linked. {{ .Reason }} holds the reason.
 	ViolationNoticeHTML string `json:"file_audit_violation_notice_html,omitempty"`
@@ -1148,9 +1154,15 @@ func (s *settingProvider) FileAudit(ctx context.Context) *FileAuditSetting {
 	if err := json.Unmarshal([]byte(reasonsRaw), &reasons); err != nil || reasons == nil {
 		reasons = []string{}
 	}
+	appealReasonsRaw := s.getString(ctx, "file_audit_appeal_reasons", "[]")
+	var appealReasons []string
+	if err := json.Unmarshal([]byte(appealReasonsRaw), &appealReasons); err != nil || appealReasons == nil {
+		appealReasons = []string{}
+	}
 	return &FileAuditSetting{
 		Enabled:             s.getBooleanCompat(ctx, "file_audit_enabled", "file_audit_enabled", false),
 		ViolationReasons:    reasons,
+		AppealReasons:       appealReasons,
 		ViolationNoticeHTML: s.getStringCompat(ctx, "file_audit_violation_notice_html", "file_audit_violation_notice_html", ""),
 		AppealIntroHTML:     s.getStringCompat(ctx, "file_audit_appeal_intro_html", "file_audit_appeal_intro_html", ""),
 		AppealResultHTML:    s.getStringCompat(ctx, "file_audit_appeal_result_html", "file_audit_appeal_result_html", ""),

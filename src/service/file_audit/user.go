@@ -62,7 +62,8 @@ type StatusResult struct {
 
 // NoticeService returns the audit configuration the user side needs without
 // knowing any file id: the blocked-file notice HTML, the appeal dialog intro
-// and the evidence image limits.
+// and the appeal reason library (user-side, separate from the admin
+// violation reason library).
 type NoticeService struct{}
 
 // Notice handles GET /file/audit/notice.
@@ -73,7 +74,7 @@ func (s *NoticeService) Notice(c *gin.Context) serializer.Response {
 		"enabled":        cfg.Enabled,
 		"notice_html":    cfg.ViolationNoticeHTML,
 		"intro_html":     cfg.AppealIntroHTML,
-		"reasons":        cfg.ViolationReasons,
+		"reasons":        cfg.AppealReasons,
 		"image_max":      cfg.ImageMaxPerAppeal,
 		"image_max_size": cfg.ImageMaxSize,
 	}}
@@ -122,12 +123,12 @@ func (s *UserStatusService) Status(c *gin.Context) serializer.Response {
 	}
 	// The appeal dialog payload travels with the status response so the user
 	// side needs no extra roundtrip: the admin-written intro HTML and the
-	// violation reason library for the quick-pick list.
+	// appeal reason library (user-side, NOT the admin violation library).
 	return serializer.Response{Data: map[string]any{
 		"items":          res,
 		"enabled":        cfg.Enabled,
 		"intro_html":     cfg.AppealIntroHTML,
-		"reasons":        cfg.ViolationReasons,
+		"reasons":        cfg.AppealReasons,
 		"image_max":      cfg.ImageMaxPerAppeal,
 		"image_max_size": cfg.ImageMaxSize,
 	}}

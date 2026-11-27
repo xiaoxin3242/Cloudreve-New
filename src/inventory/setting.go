@@ -700,6 +700,7 @@ var DefaultSettings = map[string]string{
 	"vas_refund_qrcode_max_per_user":             `3`,
 	"file_audit_enabled":                         `0`,
 	"file_audit_violation_reasons":               `["违反法律法规","侵犯版权","色情低俗","垃圾广告","恶意软件"]`,
+	"file_audit_appeal_reasons":                  `["内容为本人原创或已获授权","文件未违反站点规定，属于误判","此文件为个人备份或学习资料"]`,
 	"file_audit_violation_notice_html":           ``,
 	"file_audit_appeal_intro_html":               ``,
 	"file_audit_appeal_result_html":              ``,

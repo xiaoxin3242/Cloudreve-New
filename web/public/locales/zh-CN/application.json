@@ -1744,7 +1744,7 @@
     "appealSubmitFailed": "提交失败：该文件可能已有申诉在审核中，或不符合申诉条件",
     "appealAlreadyUnderReview": "该文件已有申诉正在审核中，请等待管理员处理结果",
     "appealSubmitted": "申诉已提交，请等待管理员审核",
-    "appealQuickReasons": "从理由库快速选择",
+    "appealQuickReasons": "从申诉理由库快速选择",
     "appealStatus": {
       "pending": "审核中",
       "approved": "已通过",

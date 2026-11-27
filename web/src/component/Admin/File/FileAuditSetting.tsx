@@ -79,6 +79,7 @@ const PERM_KEYS: { key: keyof FileAuditPermissions; labelKey: string }[] = [
 const AUDIT_SETTING_KEYS = [
   "file_audit_enabled",
   "file_audit_violation_reasons",
+  "file_audit_appeal_reasons",
   "file_audit_violation_notice_html",
   "file_audit_appeal_intro_html",
   "file_audit_appeal_result_html",
@@ -246,6 +247,7 @@ const FileAuditSetting = () => {
   const [settingsDirty, setSettingsDirty] = useState(false);
   const [settingsSaving, setSettingsSaving] = useState(false);
   const [newReason, setNewReason] = useState("");
+  const [newAppealReason, setNewAppealReason] = useState("");
 
   const setSetting = (key: string, value: string) => {
     setSettings((prev) => ({ ...prev, [key]: value }));
@@ -517,11 +519,27 @@ const FileAuditSetting = () => {
     }
   }, [settings]);
 
+  const appealReasonsList = useMemo(() => {
+    try {
+      const parsed = JSON.parse(settings["file_audit_appeal_reasons"] || "[]");
+      return Array.isArray(parsed) ? (parsed as string[]) : [];
+    } catch {
+      return [];
+    }
+  }, [settings]);
+
   const addReason = () => {
     const v = newReason.trim();
     if (!v || reasonsList.includes(v)) return;
     setSetting("file_audit_violation_reasons", JSON.stringify([...reasonsList, v]));
     setNewReason("");
+  };
+
+  const addAppealReason = () => {
+    const v = newAppealReason.trim();
+    if (!v || appealReasonsList.includes(v)) return;
+    setSetting("file_audit_appeal_reasons", JSON.stringify([...appealReasonsList, v]));
+    setNewAppealReason("");
   };
 
   // ==================================================================
@@ -900,6 +918,9 @@ const FileAuditSetting = () => {
             </SettingSection>
 
             <SettingSection title={t("fileAudit.settingsReasons")}>
+              <Typography variant="caption" color="text.secondary" sx={{ display: "block" }}>
+                {t("fileAudit.settingsReasonsHelp")}
+              </Typography>
               <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap sx={{ mb: 1 }}>
                 {reasonsList.map((r) => (
                   <Chip
@@ -930,6 +951,45 @@ const FileAuditSetting = () => {
                   sx={{ flex: "1 1 220px", minWidth: 0 }}
                 />
                 <SecondaryButton variant="contained" startIcon={<Add />} onClick={addReason}>
+                  {t("fileAudit.add")}
+                </SecondaryButton>
+              </Stack>
+            </SettingSection>
+
+            <SettingSection title={t("fileAudit.settingsAppealReasons")}>
+              <Typography variant="caption" color="text.secondary" sx={{ display: "block" }}>
+                {t("fileAudit.settingsAppealReasonsHelp")}
+              </Typography>
+              <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap sx={{ mb: 1 }}>
+                {appealReasonsList.map((r) => (
+                  <Chip
+                    key={r}
+                    label={r}
+                    onDelete={() =>
+                      setSetting("file_audit_appeal_reasons", JSON.stringify(appealReasonsList.filter((x) => x !== r)))
+                    }
+                  />
+                ))}
+                {appealReasonsList.length === 0 && (
+                  <Typography variant="caption" color="text.secondary">
+                    {t("fileAudit.settingsAppealReasonsEmpty")}
+                  </Typography>
+                )}
+              </Stack>
+              <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
+                <DenseFilledTextField
+                  value={newAppealReason}
+                  onChange={(e) => setNewAppealReason(e.target.value)}
+                  placeholder={t("fileAudit.settingsNewAppealReason")}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      addAppealReason();
+                    }
+                  }}
+                  sx={{ flex: "1 1 220px", minWidth: 0 }}
+                />
+                <SecondaryButton variant="contained" startIcon={<Add />} onClick={addAppealReason}>
                   {t("fileAudit.add")}
                 </SecondaryButton>
               </Stack>

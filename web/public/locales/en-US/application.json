@@ -1742,7 +1742,7 @@
     "appealSubmitFailed": "Submission failed: an appeal may already be under review, or the file is not eligible",
     "appealAlreadyUnderReview": "An appeal for this file is already under review, please wait for the result",
     "appealSubmitted": "Appeal submitted, please wait for the administrator to review it",
-    "appealQuickReasons": "Quick pick from the reason library",
+    "appealQuickReasons": "Quick pick from the appeal reason library",
     "appealStatus": {
       "pending": "Under review",
       "approved": "Approved",
