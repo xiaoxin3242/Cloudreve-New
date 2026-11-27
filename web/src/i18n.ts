@@ -45,7 +45,11 @@ i18n
                 defaultVersion: __I18N_BUILD_VERSION__,
               },
               {
-                loadPath: "/locales/{{lng}}/{{ns}}.json",
+                // The build version query busts the browser HTTP cache: after
+                // a release the locale files get a new URL instead of being
+                // served from a stale cache entry, so fresh translation keys
+                // can never show as raw IDs.
+                loadPath: `/locales/{{lng}}/{{ns}}.json?v=${encodeURIComponent(__I18N_BUILD_VERSION__)}`,
               },
             ],
           },

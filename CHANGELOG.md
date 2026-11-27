@@ -1,5 +1,13 @@
 # 更新日志
 
+## 4.21.55
+
+### 修复
+
+-   **推介计划入口不显示**：站点配置接口的 `basic` 分组（侧边栏数据来源）漏发推介三个开关字段（`promotion_nav_enabled` / `promotion_enabled` / `promotion_cookie_days`），导致管理端开启后用户端左侧菜单仍不出现；已补齐下发。
+-   **清理缓存按钮增强**：现清理全部本地缓存——Service Worker、CacheStorage、sessionStorage、localStorage（仅保留登录信息），各步骤独立容错；修复原实现单步失败导致翻译缓存漏清的问题。
+-   **翻译文件 HTTP 缓存**：语言包加载路径追加构建版本参数，新版本翻译不再被浏览器 HTTP 缓存挡住显示旧文案或裸键名。
+
 ## 4.21.54
 
 ### 新增

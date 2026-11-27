@@ -9,7 +9,7 @@ import { getRealnameStatus } from "../../../api/realname.ts";
 import { GroupPermission } from "../../../api/user.ts";
 import { confirmOperation } from "../../../redux/thunks/dialog.ts";
 import { useAppDispatch, useAppSelector } from "../../../redux/hooks.ts";
-import SessionManager from "../../../session";
+import SessionManager, { SESSION_KEY } from "../../../session";
 import { GroupBS } from "../../../session/utils.ts";
 import BoxMultiple from "../../Icons/BoxMultiple.tsx";
 import Broom from "../../Icons/Broom.tsx";
@@ -346,9 +346,12 @@ const PageNavigation = () => {
   }, [dispatch, enqueueSnackbar, isLogin, realnameEnabled]);
   const customNavItems = useAppSelector((state) => state.siteConfig.basic.config.custom_nav_items);
 
-  // Unregister the service worker and wipe CacheStorage, then reload: the app
-  // re-registers a fresh worker on boot, so the client is guaranteed to run
-  // the newest frontend. Auth tokens live in localStorage and survive.
+  // Unregister the service worker, wipe every cache layer (CacheStorage,
+  // sessionStorage, localStorage) and reload. The login session is the only
+  // survivor: everything else — PWA precache, translation files, cached site
+  // config, upload resume contexts, UI state — is dropped so the app boots
+  // from a clean slate. Each step is isolated: a failure in one layer must
+  // not skip the others.
   const clearBrowserCache = () => {
     dispatch(confirmOperation(t("navbar.clearCacheConfirm")))
       .then(async () => {
@@ -357,21 +360,32 @@ const PageNavigation = () => {
             const registrations = await navigator.serviceWorker.getRegistrations();
             await Promise.all(registrations.map((registration) => registration.unregister()));
           }
+        } catch {
+          // Best effort: the SW re-registers on the next boot anyway.
+        }
+        try {
           if ("caches" in window) {
             const keys = await caches.keys();
             await Promise.all(keys.map((key) => caches.delete(key)));
           }
-          // The i18next localStorage cache carries the translated files: drop
-          // it too, otherwise new translation keys keep showing as raw IDs.
-          try {
-            Object.keys(localStorage)
-              .filter((key) => key.startsWith("i18next_res_"))
-              .forEach((key) => localStorage.removeItem(key));
-          } catch {
-            // ignore storage failures
-          }
         } catch {
-          // Best effort: still reload, the network refreshes what it can.
+          // Best effort: HTTP cache still refreshes what it can.
+        }
+        // Transient UI state (realname notice flags, promotion visit
+        // dedup, ...) carries no credentials: drop it entirely.
+        try {
+          sessionStorage.clear();
+        } catch {
+          // ignore storage failures
+        }
+        try {
+          Object.keys(localStorage).forEach((key) => {
+            if (key !== SESSION_KEY) {
+              localStorage.removeItem(key);
+            }
+          });
+        } catch {
+          // ignore storage failures
         }
         window.location.reload();
       })

@@ -83,7 +83,9 @@ export interface SessionState {
   anonymousUser?: User;
 }
 
-const SESSION_KEY = "cloudreve_session";
+// Exported so cache-cleanup flows can whitelist the login session while
+// wiping every other local cache entry.
+export const SESSION_KEY = "cloudreve_session";
 
 export class Manager {
   private state: SessionState;

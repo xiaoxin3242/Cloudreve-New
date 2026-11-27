@@ -301,8 +301,14 @@ func (s *GetSettingService) GetSiteConfig(c *gin.Context) (*SiteConfig, error) {
 		RealnameEntryVisible: realnameEntryVisible(c),
 		ShortlinkEnabled:     shortlinkEnabled(c),
 		CacheCleanupEnabled:  cacheCleanupEnabled(c),
-		CustomNavItems:       customNavItems,
-		CustomHTML:           customHTML,
+		// The sidebar ("basic" section, reached via the switch's default
+		// fallthrough) is the consumer of these flags: without them the
+		// referral entry can never render regardless of the admin switches.
+		PromotionNavEnabled: settings.Promotion(c).Enabled && settings.Promotion(c).NavEnabled,
+		PromotionEnabled:    settings.Promotion(c).Enabled,
+		PromotionCookieDays: settings.Promotion(c).RegisterCookieDays,
+		CustomNavItems:      customNavItems,
+		CustomHTML:          customHTML,
 	}, nil
 }
 
