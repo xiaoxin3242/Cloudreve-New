@@ -5,6 +5,9 @@ export interface FileAuditState {
   // CodeFileViolated (40090).
   violationOpen: boolean;
   violationReason: string;
+  // Hashid of the blocked file when the error carries a structured detail;
+  // enables the direct appeal entry inside the notice dialog.
+  violationFileID?: string;
   // Appeal dialog: opened from the context menu or the notice dialog.
   appealOpen: boolean;
   appealFileID?: string;
@@ -21,6 +24,7 @@ export interface FileAuditState {
 const initialState: FileAuditState = {
   violationOpen: false,
   violationReason: "",
+  violationFileID: undefined,
   appealOpen: false,
   appealIntroHTML: "",
   appealReasons: [],
@@ -33,12 +37,14 @@ export const fileAuditSlice = createSlice({
   name: "fileAudit",
   initialState,
   reducers: {
-    showViolationDialog: (state, action: PayloadAction<{ reason?: string }>) => {
+    showViolationDialog: (state, action: PayloadAction<{ reason?: string; fileID?: string }>) => {
       state.violationOpen = true;
       state.violationReason = action.payload.reason ?? "";
+      state.violationFileID = action.payload.fileID;
     },
     closeViolationDialog: (state) => {
       state.violationOpen = false;
+      state.violationFileID = undefined;
     },
     openAppealDialog: (
       state,

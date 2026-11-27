@@ -180,6 +180,20 @@ export const Code = {
 
 const FileViolatedCode = Code.FileViolated;
 
+// Opens the violation notice dialog for a CodeFileViolated error. Prefers the
+// structured detail (hashid file id + reason) carried in the response data;
+// falls back to parsing the reason from the raw message. The file id enables
+// the direct appeal entry inside the notice dialog.
+function showFileViolationDialog(dispatch: any, e: AppError) {
+  const detail = (e.response?.data ?? {}) as { file_id?: string; reason?: string };
+  const raw = e.rawMessage ?? "";
+  const marker = "flagged as violating";
+  const idx = raw.toLowerCase().indexOf(marker);
+  const reason =
+    detail.reason ?? (idx >= 0 ? raw.slice(idx + marker.length).replace(/^\s*:\s*/, "") : "");
+  dispatch(showViolationDialog({ reason, fileID: detail.file_id }));
+}
+
 export const CrHeaderPrefix = "X-Cr-";
 export const CrHeaders = {
   context_hint: CrHeaderPrefix + "Context-Hint",
@@ -298,13 +312,11 @@ export function send<T = any>(
 
         // The file audit gate: a violating file blocked at download / preview /
         // direct link opens the violation notice dialog instead of a snackbar.
-        // The reason travels in the raw message ("...: <reason>").
+        // The reason travels in the raw message ("...: <reason>") and, since
+        // 4.21.52, a structured detail (hashid file id + reason) in the
+        // response data enables the direct appeal entry.
         if (e instanceof AppError && e.code == FileViolatedCode) {
-          const raw = e.rawMessage ?? "";
-          const marker = "flagged as violating";
-          const idx = raw.toLowerCase().indexOf(marker);
-          const reason = idx >= 0 ? raw.slice(idx + marker.length).replace(/^\s*:\s*/, "") : "";
-          dispatch(showViolationDialog({ reason }));
+          showFileViolationDialog(dispatch, e);
           throw e;
         }
 
@@ -324,6 +336,14 @@ export function send<T = any>(
             const inner = e.aggregatedError?.[Object.keys(e.aggregatedError)[0]];
             e = inner?.code ? new AppError(inner) : e;
           }
+        }
+
+        // A one-file batch (e.g. getting the direct link of a single file)
+        // wraps the violating error in the aggregate shape; after unwrapping,
+        // the violation dialog still takes precedence over a raw snackbar.
+        if (e instanceof AppError && e.code == FileViolatedCode) {
+          showFileViolationDialog(dispatch, e);
+          throw e;
         }
 
         if (e instanceof Error) {

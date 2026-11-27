@@ -1728,6 +1728,9 @@
     "violationMessage": "该文件因违反站点规定，已被管理员标记为违规，相关访问已被限制。",
     "violationReasonLabel": "违规原因",
     "violationAppealHint": "如需申诉，请在文件列表中右键该文件，选择「违规申诉」并提交说明与举证材料。",
+    "violationAppealHintDirect": "如需申诉，请点击「违规申诉」，提交说明与举证材料，审核结果将通过邮件通知。",
+    "appealAction": "违规申诉",
+    "appealNotViolated": "该文件状态正常，无需申诉",
     "understood": "我知道了",
     "close": "关闭",
     "appealTitle": "违规申诉",
@@ -1754,6 +1757,11 @@
     "myAppealsEmpty": "暂无申诉记录",
     "myAppealsView": "查看申诉进度",
     "myAppealReason": "申诉理由",
-    "myAppealNote": "管理员备注"
+    "myAppealNote": "管理员备注",
+    "evidenceImages": "举证图片",
+    "appealDetailTitle": "申诉详情",
+    "appealSubmittedAt": "提交时间",
+    "appealHandledAt": "处理时间",
+    "appealDetailViewHint": "点击查看详情"
   }
 }

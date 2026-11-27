@@ -465,6 +465,54 @@ func imagesOfAppeal(c *gin.Context, dep dependency.Dep, a *inventory.FileAuditAp
 
 // notification helpers -------------------------------------------------------
 
+// maxFilePathDepth caps the ancestor walk of filePathOf so a corrupted or
+// cyclic parent chain cannot loop forever.
+const maxFilePathDepth = 32
+
+// filePathOf resolves the absolute path of a file inside its owner's drive
+// (e.g. "/Docs/Reports/report.pdf") by walking up the parent chain, where the
+// parent id is stored in the file_children column. The owner's root folder
+// (file_children == 0, empty name) contributes no segment. Returns an empty
+// string when the chain cannot be resolved; callers then simply omit the
+// location row instead of showing a wrong path.
+func filePathOf(c *gin.Context, dep dependency.Dep, file *ent.File) string {
+	if file == nil || file.Name == "" {
+		return ""
+	}
+	segments := []string{file.Name}
+	current := file
+	for i := 0; i < maxFilePathDepth; i++ {
+		parentID := current.FileChildren
+		if parentID == 0 {
+			break
+		}
+		parent, err := dep.FileClient().GetByID(c, parentID)
+		if err != nil || parent == nil {
+			return ""
+		}
+		if parent.FileChildren == 0 && parent.Name == "" {
+			break // reached the owner's root folder
+		}
+		segments = append(segments, parent.Name)
+		current = parent
+	}
+
+	// Assemble root -> file order.
+	res := make([]string, 0, len(segments))
+	for i := len(segments) - 1; i >= 0; i-- {
+		res = append(res, segments[i])
+	}
+	return "/" + strings.Join(res, "/")
+}
+
+// locationSuffix renders the plain-text fallback location line.
+func locationSuffix(path string) string {
+	if path == "" {
+		return ""
+	}
+	return "\n\nLocation: " + path
+}
+
 // notifyViolationMails emails the owner of a newly flagged file. ownerByFile
 // maps file ids to owner ids; fileNames provides the display name for the
 // built-in template. Duplicates collapse naturally by owner lookup.
@@ -491,13 +539,19 @@ func notifyViolationMail(c *gin.Context, dep dependency.Dep, ownerID, fileID int
 	if fileName == "" {
 		fileName = fmt.Sprintf("#%d", fileID)
 	}
+	// Resolve where the file lives so the mail shows the full drive path;
+	// a resolution failure just omits the row.
+	filePath := ""
+	if f, fileErr := dep.FileClient().GetByID(c, fileID); fileErr == nil {
+		filePath = filePathOf(c, dep, f)
+	}
 
-	title, body, renderErr := email.NewFileAuditViolationEmail(c, dep.SettingProvider(), owner, fileName, reason)
+	title, body, renderErr := email.NewFileAuditViolationEmail(c, dep.SettingProvider(), owner, fileName, filePath, reason)
 	if renderErr != nil {
 		dep.Logger().Warning("Failed to render file audit violation mail, falling back to plain text: %s", renderErr)
 		title = "Your file has been flagged as violating"
-		body = fmt.Sprintf("Your file has been flagged as violating by the site administrator.%s",
-			reasonSuffix(reason))
+		body = fmt.Sprintf("Your file has been flagged as violating by the site administrator.%s%s",
+			locationSuffix(filePath), reasonSuffix(reason))
 	}
 	if err := dep.EmailClient(c).Send(c, owner.Email, title, body); err != nil {
 		dep.Logger().Warning("Failed to send file audit mail to user %d: %s", ownerID, err)
@@ -510,15 +564,19 @@ func notifyAppealResultMail(c *gin.Context, dep dependency.Dep, ownerID, fileID 
 		return
 	}
 	fileName := fmt.Sprintf("#%d", fileID)
-	if f, fileErr := dep.FileClient().GetByID(c, fileID); fileErr == nil && f != nil && f.Name != "" {
-		fileName = f.Name
+	filePath := ""
+	if f, fileErr := dep.FileClient().GetByID(c, fileID); fileErr == nil && f != nil {
+		if f.Name != "" {
+			fileName = f.Name
+		}
+		filePath = filePathOf(c, dep, f)
 	}
 
 	var title, body string
 	if approved {
-		title, body, err = email.NewFileAuditAppealApprovedEmail(c, dep.SettingProvider(), owner, fileName, note)
+		title, body, err = email.NewFileAuditAppealApprovedEmail(c, dep.SettingProvider(), owner, fileName, filePath, note)
 	} else {
-		title, body, err = email.NewFileAuditAppealRejectedEmail(c, dep.SettingProvider(), owner, fileName, note)
+		title, body, err = email.NewFileAuditAppealRejectedEmail(c, dep.SettingProvider(), owner, fileName, filePath, note)
 	}
 	if err != nil {
 		// Template missing or misconfigured: fall back to the plain text mail.
@@ -528,8 +586,8 @@ func notifyAppealResultMail(c *gin.Context, dep dependency.Dep, ownerID, fileID 
 			outcome = "approved. The file has been restored"
 		}
 		title = "Your appeal has been processed"
-		body = fmt.Sprintf("Your appeal for file #%d has been %s.%s", fileID, outcome,
-			reasonSuffix(note))
+		body = fmt.Sprintf("Your appeal for file #%d has been %s.%s%s", fileID, outcome,
+			locationSuffix(filePath), reasonSuffix(note))
 	}
 	if err := dep.EmailClient(c).Send(c, owner.Email, title, body); err != nil {
 		dep.Logger().Warning("Failed to send file audit mail to user %d: %s", ownerID, err)

@@ -446,6 +446,10 @@ type FileAuditContext struct {
 	*CommonContext
 	User     *ent.User
 	FileName string
+	// FilePath is the absolute path of the file inside the owner's drive
+	// (e.g. "/Docs/Reports/report.pdf"), so the recipient can locate it.
+	// Empty when the path cannot be resolved.
+	FilePath string
 	Reason   string
 	Note     string
 }
@@ -455,6 +459,7 @@ func (c FileAuditContext) templateData() map[string]any {
 		"CommonContext": c.CommonContext.templateData(),
 		"User":          c.User,
 		"FileName":      c.FileName,
+		"FilePath":      c.FilePath,
 		"Reason":        c.Reason,
 		"Note":          c.Note,
 	}
@@ -462,7 +467,7 @@ func (c FileAuditContext) templateData() map[string]any {
 
 // NewFileAuditViolationEmail renders the violation notice for a flagged file.
 func NewFileAuditViolationEmail(ctx context.Context, settings setting.Provider, user *ent.User,
-	fileName, reason string) (string, string, error) {
+	fileName, filePath, reason string) (string, string, error) {
 	templates := settings.FileAuditViolationEmailTemplate(ctx)
 	if len(templates) == 0 {
 		return "", "", fmt.Errorf("file audit violation email template not configured")
@@ -472,6 +477,7 @@ func NewFileAuditViolationEmail(ctx context.Context, settings setting.Provider, 
 		CommonContext: commonContext(ctx, settings),
 		User:          user,
 		FileName:      fileName,
+		FilePath:      filePath,
 		Reason:        reason,
 	}
 	return renderEmailTemplates("audit_violation", selected, auditCtx.templateData())
@@ -479,7 +485,7 @@ func NewFileAuditViolationEmail(ctx context.Context, settings setting.Provider, 
 
 // NewFileAuditAppealApprovedEmail renders the appeal-approved notification.
 func NewFileAuditAppealApprovedEmail(ctx context.Context, settings setting.Provider, user *ent.User,
-	fileName, note string) (string, string, error) {
+	fileName, filePath, note string) (string, string, error) {
 	templates := settings.FileAuditAppealApprovedEmailTemplate(ctx)
 	if len(templates) == 0 {
 		return "", "", fmt.Errorf("file audit appeal approved email template not configured")
@@ -489,6 +495,7 @@ func NewFileAuditAppealApprovedEmail(ctx context.Context, settings setting.Provi
 		CommonContext: commonContext(ctx, settings),
 		User:          user,
 		FileName:      fileName,
+		FilePath:      filePath,
 		Note:          note,
 	}
 	return renderEmailTemplates("audit_appeal_approved", selected, auditCtx.templateData())
@@ -496,7 +503,7 @@ func NewFileAuditAppealApprovedEmail(ctx context.Context, settings setting.Provi
 
 // NewFileAuditAppealRejectedEmail renders the appeal-rejected notification.
 func NewFileAuditAppealRejectedEmail(ctx context.Context, settings setting.Provider, user *ent.User,
-	fileName, note string) (string, string, error) {
+	fileName, filePath, note string) (string, string, error) {
 	templates := settings.FileAuditAppealRejectedEmailTemplate(ctx)
 	if len(templates) == 0 {
 		return "", "", fmt.Errorf("file audit appeal rejected email template not configured")
@@ -506,6 +513,7 @@ func NewFileAuditAppealRejectedEmail(ctx context.Context, settings setting.Provi
 		CommonContext: commonContext(ctx, settings),
 		User:          user,
 		FileName:      fileName,
+		FilePath:      filePath,
 		Note:          note,
 	}
 	return renderEmailTemplates("audit_appeal_rejected", selected, auditCtx.templateData())

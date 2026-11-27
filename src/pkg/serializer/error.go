@@ -66,6 +66,19 @@ func (err AppError) Unwrap() error {
 	return err.RawError
 }
 
+// ViolationDetail travels with a CodeFileViolated error response as Data, so
+// the frontend can offer a direct appeal entry for the exact blocked file
+// (mirrors lock.ConflictError for lock conflicts). FileID is the hashid
+// encoded file id, matching the appeal API.
+type ViolationDetail struct {
+	FileID string `json:"file_id,omitempty"`
+	Reason string `json:"reason,omitempty"`
+}
+
+func (r ViolationDetail) Error() string {
+	return fmt.Sprintf("file %s flagged as violating: %s", r.FileID, r.Reason)
+}
+
 // 三位数错误编码为复用http原本含义
 // 五位数错误编码为应用自定义错误
 // 五开头的五位数错误编码为服务器端错误，比如数据库操作失败
@@ -378,6 +391,11 @@ func ErrWithDetails(c context.Context, errCode int, msg string, err error) Respo
 			var errs *AggregateError
 			if errors.As(err, &errs) {
 				res.AggregatedError = errs.Expand(c)
+			}
+		case CodeFileViolated:
+			var violation ViolationDetail
+			if errors.As(err, &violation) {
+				res.Data = violation
 			}
 		}
 	}

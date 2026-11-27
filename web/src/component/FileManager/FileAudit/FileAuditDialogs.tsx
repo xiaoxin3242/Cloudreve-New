@@ -12,7 +12,7 @@ import {
   Stack,
   Typography,
 } from "@mui/material";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { enqueueSnackbar } from "notistack";
 import {
@@ -38,6 +38,7 @@ import {
 } from "../../../redux/fileAuditSlice";
 import { DenseFilledTextField, SecondaryButton } from "../../Common/StyledComponents";
 import DraggableDialog from "../../Dialogs/DraggableDialog";
+import AppealImageLightbox from "./AppealImageLightbox.tsx";
 import Dismiss from "../../Icons/Dismiss.tsx";
 import UploadFilled from "../../Icons/UploadFilled";
 import { sanitizeHtml } from "../../../util/sanitizeHtml.ts";
@@ -87,6 +88,9 @@ const ViolationDialog = () => {
   const dispatch = useAppDispatch();
   const open = useAppSelector((state) => state.fileAudit.violationOpen);
   const reason = useAppSelector((state) => state.fileAudit.violationReason);
+  // Present when the blocked error carried a structured detail; enables the
+  // direct appeal entry so users don't have to find the context menu.
+  const fileID = useAppSelector((state) => state.fileAudit.violationFileID);
   const [noticeHTML, setNoticeHTML] = useState("");
 
   useEffect(() => {
@@ -162,8 +166,21 @@ const ViolationDialog = () => {
           )}
           <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
             <Typography variant="caption" color="text.secondary">
-              {t("fileAudit.violationAppealHint")}
+              {fileID ? t("fileAudit.violationAppealHintDirect") : t("fileAudit.violationAppealHint")}
             </Typography>
+            {fileID && (
+              <SecondaryButton
+                variant="text"
+                size="small"
+                sx={{ textTransform: "none" }}
+                onClick={() => {
+                  dispatch(closeViolationDialog());
+                  dispatch(openAppealForFile(fileID));
+                }}
+              >
+                {t("fileAudit.appealAction")}
+              </SecondaryButton>
+            )}
             <SecondaryButton
               variant="text"
               size="small"
@@ -457,6 +474,8 @@ const MyAppealsDialog = () => {
   const open = useAppSelector((state) => state.fileAudit.myAppealsOpen);
   const [loading, setLoading] = useState(false);
   const [appeals, setAppeals] = useState<MyAppealRow[]>([]);
+  // The appeal whose detail is currently shown in the nested dialog.
+  const [detail, setDetail] = useState<MyAppealRow | undefined>(undefined);
 
   useEffect(() => {
     if (open) {
@@ -466,6 +485,11 @@ const MyAppealsDialog = () => {
         .catch(() => setAppeals([]))
         .finally(() => setLoading(false));
     }
+  }, [open]);
+
+  useEffect(() => {
+    // Closed parent closes the nested detail dialog too.
+    if (!open) setDetail(undefined);
   }, [open]);
 
   return (
@@ -500,7 +524,12 @@ const MyAppealsDialog = () => {
             {appeals.map((appeal, index) => (
               <Box key={appeal.id}>
                 {index > 0 && <Divider />}
-                <ListItem disableGutters alignItems="flex-start" sx={{ py: 1.5 }}>
+                <ListItem
+                  disableGutters
+                  alignItems="flex-start"
+                  sx={{ py: 1.5, cursor: "pointer", borderRadius: 1, "&:hover": { bgcolor: "action.hover" } }}
+                  onClick={() => setDetail(appeal)}
+                >
                   <ListItemText
                     primary={
                       <Stack
@@ -545,6 +574,8 @@ const MyAppealsDialog = () => {
                         <Typography component="span" variant="caption" color="text.secondary" sx={{ display: "block", mt: 0.5 }}>
                           {appeal.created_at ? new Date(appeal.created_at).toLocaleString() : ""}
                           {(appeal.images?.length ?? 0) > 0 ? ` · ${t("fileAudit.evidenceImages")} × ${appeal.images?.length}` : ""}
+                          {" · "}
+                          {t("fileAudit.appealDetailViewHint")}
                         </Typography>
                       </Box>
                     }
@@ -555,6 +586,168 @@ const MyAppealsDialog = () => {
           </List>
         )}
       </DialogContent>
+      <MyAppealDetailDialog appeal={detail} onClose={() => setDetail(undefined)} />
+    </DraggableDialog>
+  );
+};
+
+/**
+ * Detail dialog for one appeal of the current user: full status, reason,
+ * admin note and the evidence photo grid. Photos resolve their signed
+ * preview URLs on open; clicking one opens the shared lightbox.
+ */
+const MyAppealDetailDialog = ({
+  appeal,
+  onClose,
+}: {
+  appeal: MyAppealRow | undefined;
+  onClose: () => void;
+}) => {
+  const { t } = useTranslation("application");
+  const dispatch = useAppDispatch();
+  const [imageUrls, setImageUrls] = useState<Record<number, string>>({});
+  const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
+
+  const images = useMemo(() => appeal?.images ?? [], [appeal]);
+  const lightboxImages = useMemo(
+    () =>
+      images
+        .filter((img) => imageUrls[img.id])
+        .map((img) => ({ id: img.id, src: imageUrls[img.id] })),
+    [images, imageUrls],
+  );
+
+  useEffect(() => {
+    if (appeal) {
+      setImageUrls({});
+      setLightboxIndex(null);
+      (appeal.images ?? []).forEach((img) => {
+        dispatch(fileAuditImagePreview(img.id))
+          .then((res) => {
+            if (res?.url) setImageUrls((prev) => ({ ...prev, [img.id]: res.url }));
+          })
+          .catch(() => undefined);
+      });
+    }
+  }, [appeal?.id]);
+
+  return (
+    <DraggableDialog
+      dialogProps={{
+        open: !!appeal,
+        onClose,
+        maxWidth: "sm",
+        fullWidth: true,
+      }}
+      title={t("fileAudit.appealDetailTitle")}
+      showActions
+      secondaryAction={
+        <SecondaryButton variant="text" color="secondary" onClick={onClose}>
+          {t("fileAudit.close")}
+        </SecondaryButton>
+      }
+      onAccept={onClose}
+      okText={t("fileAudit.understood")}
+    >
+      <DialogContent sx={{ px: 3, pb: 2, pt: 1 }}>
+        {appeal && (
+          <Stack spacing={1.5}>
+            <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
+              <Chip
+                size="small"
+                label={t(`fileAudit.appealStatus.${appeal.status}`)}
+                color={appealChipColor(appeal.status)}
+                variant={appeal.status === "pending" ? "filled" : "outlined"}
+              />
+              <Typography variant="body2" sx={{ wordBreak: "break-all", flex: "1 1 120px", minWidth: 0 }}>
+                {appeal.file_name || `#${appeal.file_id}`}
+              </Typography>
+            </Stack>
+            <Typography variant="caption" color="text.secondary">
+              {t("fileAudit.appealSubmittedAt")}:{" "}
+              {appeal.created_at ? new Date(appeal.created_at).toLocaleString() : "-"}
+              {appeal.handled_at
+                ? ` · ${t("fileAudit.appealHandledAt")}: ${new Date(appeal.handled_at).toLocaleString()}`
+                : ""}
+            </Typography>
+            <Box>
+              <Typography variant="body2" sx={{ mb: 0.5 }}>
+                <strong>{t("fileAudit.myAppealReason")}:</strong>
+              </Typography>
+              <Typography
+                variant="body2"
+                sx={{ whiteSpace: "pre-wrap", wordBreak: "break-word", overflowWrap: "anywhere" }}
+              >
+                {appeal.reason}
+              </Typography>
+            </Box>
+            {appeal.admin_note && (
+              <Box>
+                <Typography variant="body2" sx={{ mb: 0.5 }}>
+                  <strong>{t("fileAudit.myAppealNote")}:</strong>
+                </Typography>
+                <Typography
+                  variant="body2"
+                  sx={{ whiteSpace: "pre-wrap", wordBreak: "break-word", overflowWrap: "anywhere" }}
+                >
+                  {appeal.admin_note}
+                </Typography>
+              </Box>
+            )}
+            {images.length > 0 && (
+              <Box>
+                <Typography variant="body2" sx={{ mb: 1 }}>
+                  <strong>{t("fileAudit.evidenceImages")}:</strong>
+                </Typography>
+                <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
+                  {images.map((img) =>
+                    imageUrls[img.id] ? (
+                      <Box
+                        key={img.id}
+                        component="img"
+                        src={imageUrls[img.id]}
+                        alt={`#${img.id}`}
+                        sx={{
+                          width: 96,
+                          height: 96,
+                          objectFit: "cover",
+                          borderRadius: 1,
+                          border: (theme) => `1px solid ${theme.palette.divider}`,
+                          cursor: "zoom-in",
+                        }}
+                        onClick={() =>
+                          setLightboxIndex(lightboxImages.findIndex((li) => li.id === img.id))
+                        }
+                      />
+                    ) : (
+                      <Box
+                        key={img.id}
+                        sx={{
+                          width: 96,
+                          height: 96,
+                          borderRadius: 1,
+                          bgcolor: "action.hover",
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "center",
+                        }}
+                      >
+                        <CircularProgress size={20} />
+                      </Box>
+                    ),
+                  )}
+                </Stack>
+              </Box>
+            )}
+          </Stack>
+        )}
+      </DialogContent>
+      <AppealImageLightbox
+        images={lightboxImages}
+        index={lightboxIndex}
+        onNavigate={setLightboxIndex}
+        onClose={() => setLightboxIndex(null)}
+      />
     </DraggableDialog>
   );
 };
@@ -579,6 +772,9 @@ export const openAppealForFile =
       const status = await Promise.resolve(dispatch(fileAuditStatus([fileID])));
       const item = status?.items?.[0];
       if (!item?.violated) {
+        // The file is clean (or the record was lifted): tell the user instead
+        // of failing silently, which felt like the entry did nothing.
+        enqueueSnackbar(i18n.t("application:fileAudit.appealNotViolated"), { variant: "info" });
         return undefined;
       }
       // An appeal is already under review: tell the user right away instead

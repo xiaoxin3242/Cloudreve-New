@@ -1726,6 +1726,9 @@
     "violationMessage": "This file has been flagged as violating by the administrator and related access has been restricted.",
     "violationReasonLabel": "Violation reason",
     "violationAppealHint": "To appeal, right-click the file in the file list and choose \"Appeal violation\" to submit your explanation and evidence.",
+    "violationAppealHintDirect": "To appeal, click \"Appeal\" and submit your explanation and evidence; the review result will be sent via email.",
+    "appealAction": "Appeal",
+    "appealNotViolated": "This file is not flagged as violating; no appeal is needed",
     "understood": "Got it",
     "close": "Close",
     "appealTitle": "Appeal violation",
@@ -1752,6 +1755,11 @@
     "myAppealsEmpty": "No appeals yet",
     "myAppealsView": "View appeal progress",
     "myAppealReason": "Appeal reason",
-    "myAppealNote": "Administrator note"
+    "myAppealNote": "Administrator note",
+    "evidenceImages": "Evidence images",
+    "appealDetailTitle": "Appeal details",
+    "appealSubmittedAt": "Submitted at",
+    "appealHandledAt": "Handled at",
+    "appealDetailViewHint": "View details"
   }
 }

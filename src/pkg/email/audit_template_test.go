@@ -16,6 +16,7 @@ func TestFileAuditDefaultTemplatesRender(t *testing.T) {
 	data := map[string]any{
 		"User":     map[string]any{"Nick": "tester"},
 		"FileName": "quarterly-report.pdf",
+		"FilePath": "/Docs/Reports",
 		"Reason":   "test violation reason",
 		"Note":     "test admin note",
 		"CommonContext": map[string]any{
@@ -86,6 +87,10 @@ func TestFileAuditDefaultTemplatesRender(t *testing.T) {
 			if !strings.Contains(rendered, "quarterly-report.pdf") {
 				t.Errorf("%s/%s body missing the file name", tc.key, tpl.Language)
 			}
+			// The file location row must render the resolved drive path.
+			if !strings.Contains(rendered, "/Docs/Reports") {
+				t.Errorf("%s/%s body missing the file location", tc.key, tpl.Language)
+			}
 			if !strings.Contains(rendered, tc.variable) {
 				t.Errorf("%s/%s body missing sample data %q", tc.key, tpl.Language, tc.variable)
 			}
@@ -95,6 +100,26 @@ func TestFileAuditDefaultTemplatesRender(t *testing.T) {
 			if !strings.Contains(rendered, tc.status) && tpl.Language == "zh-CN" {
 				t.Errorf("%s/zh-CN body missing the baked status word %q", tc.key, tc.status)
 			}
+			// The location caption is only translated for the three maintained
+			// languages; the rest fall back to the English wording.
+			if tpl.Language == "zh-CN" && !strings.Contains(rendered, "存放位置") {
+				t.Errorf("%s/zh-CN body missing the location caption", tc.key)
+			}
+			if tpl.Language == "en-US" && !strings.Contains(rendered, "Location") {
+				t.Errorf("%s/en-US body missing the location caption", tc.key)
+			}
+		}
+	}
+
+	// The refund shells share the same mail shell with the new [[ .PathRow ]]
+	// slot; the refund templates must have dropped it entirely.
+	for _, key := range []string{"mail_refund_approved_template", "mail_refund_rejected_template"} {
+		raw, ok := inventory.DefaultSettings[key]
+		if !ok || raw == "" {
+			t.Fatalf("%s default is empty", key)
+		}
+		if strings.Contains(raw, "[[ .PathRow ]]") {
+			t.Errorf("%s still contains the unrendered path row slot", key)
 		}
 	}
 }

@@ -8,6 +8,7 @@ import (
 
 	"github.com/cloudreve/Cloudreve/v4/application/dependency"
 	"github.com/cloudreve/Cloudreve/v4/inventory"
+	"github.com/cloudreve/Cloudreve/v4/pkg/hashid"
 	"github.com/cloudreve/Cloudreve/v4/pkg/serializer"
 )
 
@@ -25,13 +26,24 @@ const (
 
 // ViolationError is returned when a file is blocked. The frontend matches
 // serializer.CodeFileViolated and renders the custom notice; the reason is
-// appended so a blocked user immediately knows why.
-func ViolationError(record *inventory.FileAuditRecord) serializer.AppError {
+// appended so a blocked user immediately knows why. A structured detail
+// (hashid file id + reason) travels as the response Data so the frontend can
+// offer a direct appeal entry for the blocked file.
+func ViolationError(ctx context.Context, record *inventory.FileAuditRecord) serializer.AppError {
 	msg := "File has been flagged as violating"
-	if record != nil && record.Reason != "" {
-		msg += ": " + record.Reason
+	detail := serializer.ViolationDetail{}
+	if record != nil {
+		detail.Reason = record.Reason
+		if dep := dependency.FromContext(ctx); dep != nil {
+			if encoded, err := dep.HashIDEncoder().Encode([]int{record.FileID, hashid.FileID}); err == nil {
+				detail.FileID = encoded
+			}
+		}
+		if record.Reason != "" {
+			msg += ": " + record.Reason
+		}
 	}
-	return serializer.NewError(serializer.CodeFileViolated, msg, nil)
+	return serializer.NewError(serializer.CodeFileViolated, msg, detail)
 }
 
 // ViolationOf returns the current violation record of one file, or nil when
@@ -87,7 +99,7 @@ func EnsureAllowed(ctx context.Context, fileID int, action string) error {
 		return nil
 	}
 	if !rec.ParsedPermissions().Allowed(action) {
-		return ViolationError(rec)
+		return ViolationError(ctx, rec)
 	}
 	return nil
 }
@@ -127,7 +139,7 @@ func EnsureAllAllowed(ctx context.Context, fileIDs []int, action string) error {
 			continue
 		}
 		if !rec.ParsedPermissions().Allowed(action) {
-			return ViolationError(rec)
+			return ViolationError(ctx, rec)
 		}
 	}
 	return nil

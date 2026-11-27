@@ -51,6 +51,7 @@ import ArrowSync from "../../Icons/ArrowSync";
 import Filter from "../../Icons/Filter";
 import Folder from "../../Icons/Folder";
 import DraggableDialog from "../../Dialogs/DraggableDialog";
+import AppealImageLightbox, { AppealLightboxImage } from "../../FileManager/FileAudit/AppealImageLightbox.tsx";
 import FileFilterPopover from "./FileFilterPopover";
 import PageContainer from "../../Pages/PageContainer";
 import PageHeader from "../../Pages/PageHeader";
@@ -238,6 +239,10 @@ const FileAuditSetting = () => {
   const [resolveNote, setResolveNote] = useState("");
   const [resolveLoading, setResolveLoading] = useState(false);
   const [imageUrls, setImageUrls] = useState<Record<number, string>>({});
+  // Evidence photo lightbox: images of the appeal being viewed plus the
+  // currently enlarged photo index (null = closed).
+  const [lightboxImages, setLightboxImages] = useState<AppealLightboxImage[]>([]);
+  const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
 
   // ------------------------------------------------------------------
   // Settings tab state
@@ -793,7 +798,12 @@ const FileAuditSetting = () => {
                 <TableBody>
                   {!appealsLoading &&
                     appeals.map((appeal) => (
-                      <TableRow key={appeal.id}>
+                      <TableRow
+                        key={appeal.id}
+                        hover
+                        onClick={() => setResolving(appeal)}
+                        sx={{ cursor: "pointer" }}
+                      >
                         <NoWrapTableCell>{appeal.id}</NoWrapTableCell>
                         <NoWrapTableCell>
                           <ClampedText text={appeal.file_name || `#${appeal.file_id}`} maxWidth={180} />
@@ -824,8 +834,15 @@ const FileAuditSetting = () => {
                         <NoWrapTableCell align="right">
                           {appeal.status === "pending" && (
                             // Stacked vertically: the action column is narrow
-                            // and must not overflow on small screens.
-                            <Stack direction="column" spacing={1} alignItems="flex-end">
+                            // and must not overflow on small screens. The click
+                            // must not bubble to the row handler, which would
+                            // reopen the dialog without the preset decision.
+                            <Stack
+                              direction="column"
+                              spacing={1}
+                              alignItems="flex-end"
+                              onClick={(e) => e.stopPropagation()}
+                            >
                               <SecondaryButton
                                 variant="contained"
                                 color="success"
@@ -1219,6 +1236,15 @@ const FileAuditSetting = () => {
         {resolving && (
           <DialogContent sx={{ px: 3, pb: 2, pt: 1 }}>
           <Stack spacing={2}>
+            {/* Status badge so handled appeals read at a glance. */}
+            <Stack direction="row" spacing={1} alignItems="center">
+              <Chip
+                size="small"
+                label={t(`fileAudit.appealStatus.${resolving.status}`)}
+                color={statusChipColor(resolving.status)}
+                variant={resolving.status === "pending" ? "filled" : "outlined"}
+              />
+            </Stack>
             <Typography variant="body2" sx={{ wordBreak: "break-all" }}>
               <strong>{t("file.name")}:</strong> {resolving.file_name || `#${resolving.file_id}`}
             </Typography>
@@ -1257,9 +1283,15 @@ const FileAuditSetting = () => {
                           objectFit: "cover",
                           borderRadius: 1,
                           border: (theme) => `1px solid ${theme.palette.divider}`,
-                          cursor: "pointer",
+                          cursor: "zoom-in",
                         }}
-                        onClick={() => window.open(imageUrls[img.id], "_blank")}
+                        onClick={() => {
+                          const current = (resolving.images ?? [])
+                            .filter((im) => imageUrls[im.id])
+                            .map((im) => ({ id: im.id, src: imageUrls[im.id] }));
+                          setLightboxImages(current);
+                          setLightboxIndex(current.findIndex((li) => li.id === img.id));
+                        }}
                       />
                     ) : (
                       <Box key={img.id} sx={{ width: 96, height: 96, borderRadius: 1, bgcolor: "action.hover" }} />
@@ -1289,14 +1321,30 @@ const FileAuditSetting = () => {
                 />
               </>
             ) : (
-              <Typography variant="body2">
-                <strong>{t("fileAudit.resolveNote")}:</strong> {resolving.admin_note || "-"}
-              </Typography>
+              <>
+                <Typography variant="body2">
+                  <strong>{t("fileAudit.resolveNote")}:</strong> {resolving.admin_note || "-"}
+                </Typography>
+                {resolving.handled_at && (
+                  <Typography variant="body2">
+                    <strong>{t("fileAudit.appealHandledAt")}:</strong>{" "}
+                    {new Date(resolving.handled_at).toLocaleString()}
+                  </Typography>
+                )}
+              </>
             )}
           </Stack>
           </DialogContent>
         )}
       </DraggableDialog>
+
+      {/* Shared evidence photo lightbox, opened from the appeal detail dialog. */}
+      <AppealImageLightbox
+        images={lightboxImages}
+        index={lightboxIndex}
+        onNavigate={setLightboxIndex}
+        onClose={() => setLightboxIndex(null)}
+      />
     </PageContainer>
   );
 };
