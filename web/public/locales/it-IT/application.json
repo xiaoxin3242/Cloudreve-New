@@ -1349,6 +1349,20 @@
     "claimConverted": "Riconvertito",
     "claim_active": "Riscattato",
     "claim_revoked": "Revocato",
-    "close": "Chiudi"
+    "close": "Chiudi",
+    "clickToCopy": "Clicca per copiare",
+    "inviteLinkHint": "Link di invito — gli amici che si registrano tramite questo link vengono automaticamente attribuiti a te. Clicca per copiare.",
+    "inviteCodeHint": "Codice di invito — i tuoi amici possono inserire questo codice durante la registrazione per collegare il loro account. Clicca per copiare.",
+    "promoTextClickHint": "Clicca sul testo per copiarlo, poi modificalo liberamente prima di condividerlo",
+    "previewGroupDefaultGroup": "Piani",
+    "previewGroupDefaultStorage": "Pacchetti di spazio",
+    "chooseAsDays": "Passa alla ricompensa in giorni",
+    "chooseAsCash": "Passa alla ricompensa in contanti",
+    "chooseTitle": "Scegli il tipo di ricompensa",
+    "chooseCashHint": "Rinuncia alla ricompensa in giorni (pool di valore) di questo ordine e richiede la ricompensa in contanti; i contanti possono essere prelevati nella pagina dei prelievi.",
+    "chooseDaysHint": "Rinuncia alla ricompensa in contanti di questo ordine e richiede la ricompensa equivalente in giorni (pool di valore).",
+    "chooseIrreversible": "Questa scelta è definitiva e non può essere annullata.",
+    "chooseConfirm": "Conferma",
+    "chooseDone": "Scelta inviata"
   }
 }

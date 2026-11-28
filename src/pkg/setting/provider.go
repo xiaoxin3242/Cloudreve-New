@@ -1246,6 +1246,12 @@ type PromotionSetting struct {
 	// "discard" abandons them. See ClaimGroupConvert / ClaimGroupDiscard.
 	ClaimGroupMode string `json:"promotion_claim_group_mode"`
 
+	// ClaimChoice lets promoters pick between the cash reward and the
+	// equivalent value-pool reward when both modes are enabled: choosing one
+	// side forfeits the other for that order. Without it (default) both
+	// rewards settle independently and can both be claimed.
+	ClaimChoice bool `json:"promotion_claim_choice"`
+
 	// Custom HTML notices; built-in defaults apply when empty.
 	ConfirmNoticeHTML  string `json:"promotion_confirm_notice_html,omitempty"`
 	NoRefundNoticeHTML string `json:"promotion_no_refund_notice_html,omitempty"`
@@ -1263,6 +1269,13 @@ type PromotionSetting struct {
 	// {{invite_link}}, {{invite_code}} and {{site_name}} are replaced with
 	// the promoter's own values when a user copies one entry.
 	PromoTexts []PromotionPromoText `json:"promotion_promo_texts"`
+
+	// PreviewGroups organizes the user-side reward overview ("奖励一览")
+	// into named, individually togglable product groups, kept separate per
+	// product kind (plans vs storage packs). Empty = the overview falls back
+	// to two automatic groups. Products not assigned to any enabled group
+	// stay hidden from the overview; blacklisted products are always hidden.
+	PreviewGroups []PromotionPreviewGroup `json:"promotion_preview_groups"`
 }
 
 // PromotionBlacklistEntry excludes one product (or selected duration specs)
@@ -1285,6 +1298,24 @@ type PromotionPromoText struct {
 	Content string `json:"content"`
 	Enabled bool   `json:"enabled"`
 	Sort    int    `json:"sort"`
+}
+
+// PromotionPreviewGroup is one admin-managed display group for the user-side
+// reward overview: a named, individually enabled/disabled ("上架/下架") set
+// of products of one kind. Groups never mix kinds, so plans and storage packs
+// always render separately.
+type PromotionPreviewGroup struct {
+	// Name shown as the group title; empty names fall back to the built-in
+	// per-type title on the frontend.
+	Name string `json:"name"`
+	// Type restricts the group to one product kind: "group" (plans) or
+	// "storage" (storage packs). Other values are ignored.
+	Type string `json:"type"`
+	// Enabled toggles the group on the user side.
+	Enabled bool `json:"enabled"`
+	// ProductIDs lists the SKU ids from vas_group_products /
+	// vas_storage_products assigned to this group.
+	ProductIDs []string `json:"product_ids"`
 }
 
 // DaysPermanentSkip skips the days reward when the promoter's group has no
@@ -1327,6 +1358,28 @@ func (s *settingProvider) Promotion(ctx context.Context) *PromotionSetting {
 	var blacklist []PromotionBlacklistEntry
 	if err := json.Unmarshal([]byte(blacklistRaw), &blacklist); err != nil || blacklist == nil {
 		blacklist = []PromotionBlacklistEntry{}
+	}
+
+	previewGroupsRaw := s.getString(ctx, "promotion_preview_groups", "[]")
+	var previewGroups []PromotionPreviewGroup
+	if err := json.Unmarshal([]byte(previewGroupsRaw), &previewGroups); err != nil || previewGroups == nil {
+		previewGroups = []PromotionPreviewGroup{}
+	}
+	// Drop malformed groups: an unknown product kind could never render, and
+	// empty/whitespace product ids would silently widen the group to nothing.
+	validGroups := make([]PromotionPreviewGroup, 0, len(previewGroups))
+	for _, g := range previewGroups {
+		if g.Type != "group" && g.Type != "storage" {
+			continue
+		}
+		ids := make([]string, 0, len(g.ProductIDs))
+		for _, id := range g.ProductIDs {
+			if id = strings.TrimSpace(id); id != "" {
+				ids = append(ids, id)
+			}
+		}
+		g.ProductIDs = ids
+		validGroups = append(validGroups, g)
 	}
 
 	// Clamp operator-controlled numbers to safe ranges. Without this an admin
@@ -1397,6 +1450,7 @@ func (s *settingProvider) Promotion(ctx context.Context) *PromotionSetting {
 		DaysPermanentMode:  permanentMode,
 		DaysPermanentGroup: daysPermanentGroup,
 		ClaimGroupMode:     claimGroupMode,
+		ClaimChoice:        s.getBooleanCompat(ctx, "promotion_claim_choice", "promotion_claim_choice", false),
 		ConfirmNoticeHTML:  s.getStringCompat(ctx, "promotion_confirm_notice_html", "promotion_confirm_notice_html", ""),
 		NoRefundNoticeHTML: s.getStringCompat(ctx, "promotion_no_refund_notice_html", "promotion_no_refund_notice_html", ""),
 		RankEnabled:        s.getBooleanCompat(ctx, "promotion_rank_enabled", "promotion_rank_enabled", false),
@@ -1405,6 +1459,7 @@ func (s *settingProvider) Promotion(ctx context.Context) *PromotionSetting {
 		RankMask:           s.getBooleanCompat(ctx, "promotion_rank_mask", "promotion_rank_mask", false),
 		RegisterCookieDays: cookieDays,
 		PromoTexts:         promoTexts,
+		PreviewGroups:      validGroups,
 	}
 }
 

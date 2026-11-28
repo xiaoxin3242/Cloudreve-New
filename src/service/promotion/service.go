@@ -129,10 +129,13 @@ type (
 		NoRefundNoticeHTML string   `json:"no_refund_notice_html,omitempty"`
 		// ClaimGroupMode tells the frontend what happens to the current group
 		// when a different group is claimed: convert / discard.
-		ClaimGroupMode string          `json:"claim_group_mode,omitempty"`
-		Profile        *ProfileView    `json:"profile"`
-		PromoTexts     []PromoTextView `json:"promo_texts"`
-		Stats          *StatsView      `json:"stats,omitempty"`
+		ClaimGroupMode string `json:"claim_group_mode,omitempty"`
+		// ClaimChoice: when both reward modes are on, the promoter must pick one
+		// kind per order (cash or the equivalent value pool).
+		ClaimChoice bool            `json:"claim_choice,omitempty"`
+		Profile     *ProfileView    `json:"profile"`
+		PromoTexts  []PromoTextView `json:"promo_texts"`
+		Stats       *StatsView      `json:"stats,omitempty"`
 	}
 
 	StatsView struct {
@@ -267,6 +270,7 @@ func (s *OverviewService) Overview(c *gin.Context) serializer.Response {
 		ConfirmNoticeHTML:  cfg.ConfirmNoticeHTML,
 		NoRefundNoticeHTML: cfg.NoRefundNoticeHTML,
 		ClaimGroupMode:     cfg.ClaimGroupMode,
+		ClaimChoice:        cfg.ClaimChoice,
 		PromoTexts:         []PromoTextView{},
 	}
 
@@ -424,6 +428,7 @@ type (
 	ListMyWithdrawalsParamCtx      struct{}
 	RankParamCtx                   struct{}
 	ClaimParamCtx                  struct{}
+	ChooseRewardParamCtx           struct{}
 	ListMyClaimsParamCtx           struct{}
 	AdminListProfilesParamCtx      struct{}
 	AdminReviewProfileParamCtx     struct{}

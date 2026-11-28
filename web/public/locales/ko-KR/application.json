@@ -1355,6 +1355,20 @@
     "claimConverted": "환산 반환",
     "claim_active": "수령됨",
     "claim_revoked": "취소됨",
-    "close": "닫기"
+    "close": "닫기",
+    "clickToCopy": "클릭하여 복사",
+    "inviteLinkHint": "초대 링크: 이 링크로 가입한 친구는 자동으로 내 초대에 연결됩니다. 클릭하면 복사됩니다",
+    "inviteCodeHint": "초대 코드: 가입 시 이 코드를 입력하면 연결됩니다. 클릭하면 복사됩니다",
+    "promoTextClickHint": "문구를 클릭하면 복사됩니다. 복사 후 수정하여 공유할 수 있습니다",
+    "previewGroupDefaultGroup": "플랜",
+    "previewGroupDefaultStorage": "스토리지 팩",
+    "chooseAsDays": "일수 보상으로 변경",
+    "chooseAsCash": "현금 보상으로 변경",
+    "chooseTitle": "보상 유형 선택",
+    "chooseCashHint": "이 주문의 일수(가치 풀) 보상을 포기하고 현금 보상을 받습니다. 현금은 출금 페이지에서 신청할 수 있습니다.",
+    "chooseDaysHint": "이 주문의 현금 보상을 포기하고 동일 가치의 일수(가치 풀) 보상을 받습니다.",
+    "chooseIrreversible": "선택은 확인 후 취소할 수 없습니다. 신중하게 선택하세요.",
+    "chooseConfirm": "확인",
+    "chooseDone": "선택이 제출되었습니다"
   }
 }

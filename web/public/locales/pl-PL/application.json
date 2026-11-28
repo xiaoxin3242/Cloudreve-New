@@ -1165,6 +1165,20 @@
     "claimConverted": "Przeliczone zwrot",
     "claim_active": "Odebrane",
     "claim_revoked": "Cofnięte",
-    "close": "Zamknij"
+    "close": "Zamknij",
+    "clickToCopy": "Kliknij, aby skopiować",
+    "inviteLinkHint": "Link zaproszenia — znajdzi, którzy zarejestrują się przez ten link, zostaną automatycznie przypisani do Ciebie. Kliknij, aby skopiować.",
+    "inviteCodeHint": "Kod zaproszenia — znajomi mogą wpisać ten kod podczas rejestracji, aby połączyć konto. Kliknij, aby skopiować.",
+    "promoTextClickHint": "Kliknij tekst, aby go skopiować, a następnie swobodnie edytuj przed udostępnieniem",
+    "previewGroupDefaultGroup": "Plany",
+    "previewGroupDefaultStorage": "Pakiety pamięci",
+    "chooseAsDays": "Zmień na nagrodę w dniach",
+    "chooseAsCash": "Zmień na nagrodę pieniężną",
+    "chooseTitle": "Wybierz rodzaj nagrody",
+    "chooseCashHint": "Zrezygnuje z nagrody w dniach (pula wartości) za to zamówienie na rzecz nagrody pieniężnej; pieniądze można wypłacić na stronie wypłat.",
+    "chooseDaysHint": "Zrezygnuje z nagrody pieniężnej za to zamówienie na rzecz równowartościowej nagrody w dniach (pula wartości).",
+    "chooseIrreversible": "Ten wybór jest ostateczny i nie można go cofnąć.",
+    "chooseConfirm": "Potwierdź",
+    "chooseDone": "Wybór wysłany"
   }
 }

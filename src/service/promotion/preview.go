@@ -131,11 +131,27 @@ func (s *RewardPreviewService) List(c *gin.Context) serializer.Response {
 	collect(storageProducts, "storage")
 	collect(groupProducts, "group")
 
-	return serializer.Response{Data: map[string]any{
+	// Display groups for the overview, in admin-defined order; only enabled
+	// groups of a known kind are exposed. The key is only sent when the admin
+	// actually configured groups: an absent key lets the frontend fall back to
+	// two automatic groups, while a present empty array (all groups disabled)
+	// deliberately hides the overview.
+	data := map[string]any{
 		"cash_enabled": cfg.CashEnabled,
 		"days_enabled": cfg.DaysEnabled,
 		"entries":      entries,
-	}}
+	}
+	if len(cfg.PreviewGroups) > 0 {
+		previewGroups := make([]setting.PromotionPreviewGroup, 0, len(cfg.PreviewGroups))
+		for _, g := range cfg.PreviewGroups {
+			if g.Enabled && (g.Type == "group" || g.Type == "storage") {
+				previewGroups = append(previewGroups, g)
+			}
+		}
+		data["groups"] = previewGroups
+	}
+
+	return serializer.Response{Data: data}
 }
 
 // buildPreviewEntry resolves the commission chain (spec -> product -> global)

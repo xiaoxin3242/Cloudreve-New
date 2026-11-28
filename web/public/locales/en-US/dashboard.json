@@ -2783,6 +2783,20 @@
     "detailValueRemaining": "Remaining claimable value",
     "rewardValueRemaining": "Remaining value {{value}}",
     "modeCash": "Cash",
-    "modeDays": "Days"
+    "modeDays": "Days",
+    "previewGroupsSection": "Reward overview groups",
+    "previewGroupsHint": "Freely compose display groups for the user-side reward overview: name each group, enable/disable it, and pick its products (plans and storage packs are grouped separately). Products not assigned to any enabled group stay hidden from the overview; blacklisted products are always hidden.",
+    "previewGroupsEmpty": "No groups configured yet — the overview falls back to two automatic sections (plans / storage packs).",
+    "previewGroupsName": "Group name",
+    "previewGroupsType": "Product type",
+    "previewGroupsEnabled": "Enabled",
+    "previewGroupsAddProduct": "Add product",
+    "previewGroupsNoProducts": "No products in this group yet; configure products in the shop settings first",
+    "previewGroupsAdd": "Add group",
+    "setClaimChoice": "Either-or reward claim",
+    "setClaimChoiceHint": "When both cash and days rewards are enabled, users pick one kind per order: claiming cash forfeits the value pool, claiming the pool forfeits cash. When off, both rewards can be claimed.",
+    "previewGroupsMoveUp": "Move up",
+    "previewGroupsMoveDown": "Move down",
+    "previewGroupsDelete": "Delete group"
   }
 }

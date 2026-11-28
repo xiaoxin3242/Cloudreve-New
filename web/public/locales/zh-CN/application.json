@@ -1889,6 +1889,20 @@
     "claimConverted": "折算退回",
     "claim_active": "已领取",
     "claim_revoked": "已撤销",
-    "close": "关闭"
+    "close": "关闭",
+    "clickToCopy": "点击复制",
+    "inviteLinkHint": "邀请链接：好友通过此链接注册将自动绑定你的邀请关系，点击即可复制",
+    "inviteCodeHint": "邀请码：好友注册时填写此码即可完成绑定，点击即可复制",
+    "promoTextClickHint": "点击文案内容即可复制，复制后可自行修改再分享",
+    "previewGroupDefaultGroup": "套餐",
+    "previewGroupDefaultStorage": "扩容包",
+    "chooseAsDays": "改领天数奖励",
+    "chooseAsCash": "改领现金奖励",
+    "chooseTitle": "选择奖励类型",
+    "chooseCashHint": "将放弃该订单的天数（价值池）奖励，改为领取现金奖励；现金可在提现页申请提现。",
+    "chooseDaysHint": "将放弃该订单的现金奖励，改为领取同等价值的天数（价值池）奖励。",
+    "chooseIrreversible": "选择一经确认不可撤销，请谨慎操作。",
+    "chooseConfirm": "确认选择",
+    "chooseDone": "已提交选择"
   }
 }

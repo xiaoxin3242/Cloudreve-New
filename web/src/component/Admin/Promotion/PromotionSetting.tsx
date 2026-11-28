@@ -1,4 +1,5 @@
 import { LoadingButton } from "@mui/lab";
+import { ArrowDownward, ArrowUpward } from "@mui/icons-material";
 import {
   Alert,
   Box,
@@ -52,6 +53,8 @@ import {
 import { refundAdminQRCodePreview } from "../../../api/refund";
 import { isTrueVal } from "../../../session/utils";
 import { useAppDispatch, useAppSelector } from "../../../redux/hooks";
+import { ConfigLoadState } from "../../../redux/siteConfigSlice";
+import { loadSiteConfig } from "../../../redux/thunks/site";
 import {
   DenseFilledTextField,
   NoWrapTypography,
@@ -81,6 +84,7 @@ const PROMO_SETTING_KEYS = [
   "promotion_mask_invitee",
   "promotion_ban_silent",
   "promotion_blacklist",
+  "promotion_preview_groups",
   "promotion_cash_percent",
   "promotion_withdraw_min_minor",
   "promotion_withdraw_methods",
@@ -89,6 +93,7 @@ const PROMO_SETTING_KEYS = [
   "promotion_days_permanent_mode",
   "promotion_days_permanent_group",
   "promotion_claim_group_mode",
+  "promotion_claim_choice",
   "promotion_confirm_notice_html",
   "promotion_no_refund_notice_html",
   "promotion_rank_enabled",
@@ -156,10 +161,42 @@ const parseBlacklist = (raw?: string): BlacklistEntry[] => {
  * reward preview or the claimable pool. Rules render as wrapping cards so the
  * editor stays usable on narrow screens without stretching a table.
  */
-const BlacklistEditor = ({ value, onChange }: { value?: string; onChange: (v: string) => void }) => {
-  const { t } = useTranslation("dashboard");
+/**
+ * Product options for the promotion editors, built from the "vas" site config
+ * section. That section is only fetched by shop/payment pages, so load it on
+ * mount — otherwise every saved product id looks "(deleted)" and validity
+ * checks silently fail against an empty list.
+ */
+const useVasProducts = () => {
+  const dispatch = useAppDispatch();
   const groupProducts = useAppSelector((state) => state.siteConfig.vas?.config?.group_skus) ?? [];
   const storageProducts = useAppSelector((state) => state.siteConfig.vas?.config?.storage_products) ?? [];
+  const vasLoaded =
+    (useAppSelector((state) => state.siteConfig.vas?.loaded) ?? ConfigLoadState.NotLoaded) !== ConfigLoadState.NotLoaded;
+
+  useEffect(() => {
+    if (!vasLoaded) {
+      dispatch(loadSiteConfig("vas"));
+    }
+  }, [dispatch, vasLoaded]);
+
+  const productOptions = useMemo(() => {
+    const opts: { type: string; id: string; name: string }[] = [];
+    for (const p of groupProducts as { id: string; name?: string }[]) {
+      if (p?.id) opts.push({ type: "group", id: p.id, name: p.name || p.id });
+    }
+    for (const p of storageProducts as { id: string; name?: string }[]) {
+      if (p?.id) opts.push({ type: "storage", id: p.id, name: p.name || p.id });
+    }
+    return opts;
+  }, [groupProducts, storageProducts]);
+
+  return { productOptions, vasLoaded };
+};
+
+const BlacklistEditor = ({ value, onChange }: { value?: string; onChange: (v: string) => void }) => {
+  const { t } = useTranslation("dashboard");
+  const { productOptions, vasLoaded } = useVasProducts();
   const [entries, setEntries] = useState<BlacklistEntry[]>(() => parseBlacklist(value));
   // Raw spec input drafts: keeps half-typed separators ("3,") visible while
   // the parsed day list only holds complete numbers. Cleared on blur.
@@ -176,17 +213,6 @@ const BlacklistEditor = ({ value, onChange }: { value?: string; onChange: (v: st
     onChange(JSON.stringify(next.filter((e) => e.product_id !== "")));
   };
 
-  const productOptions = useMemo(() => {
-    const opts: { type: string; id: string; name: string }[] = [];
-    for (const p of groupProducts as { id: string; name?: string }[]) {
-      if (p?.id) opts.push({ type: "group", id: p.id, name: p.name || p.id });
-    }
-    for (const p of storageProducts as { id: string; name?: string }[]) {
-      if (p?.id) opts.push({ type: "storage", id: p.id, name: p.name || p.id });
-    }
-    return opts;
-  }, [groupProducts, storageProducts]);
-
   return (
     <Stack spacing={1.5}>
       <Typography variant="caption" color="text.secondary">
@@ -198,10 +224,14 @@ const BlacklistEditor = ({ value, onChange }: { value?: string; onChange: (v: st
         </Typography>
       )}
       {entries.map((entry, idx) => {
-        const known = productOptions.some((p) => p.id === entry.product_id);
+        // Only report "(deleted)" once the vas config has actually loaded;
+        // before that the empty product list would mislabel every entry.
+        const known = vasLoaded && productOptions.some((p) => p.id === entry.product_id);
         const options = [
           ...productOptions.filter((p) => !entry.type || p.type === entry.type || p.id === entry.product_id),
-          ...(known ? [] : [{ type: entry.type ?? "", id: entry.product_id, name: `${entry.product_id} (${t("promotion.blacklistDeleted")})` }]),
+          ...(known || !vasLoaded
+            ? []
+            : [{ type: entry.type ?? "", id: entry.product_id, name: `${entry.product_id} (${t("promotion.blacklistDeleted")})` }]),
         ];
         return (
           <Box
@@ -224,7 +254,9 @@ const BlacklistEditor = ({ value, onChange }: { value?: string; onChange: (v: st
               value={entry.type ?? ""}
               onChange={(e) => {
                 const type = e.target.value;
-                const stillValid = productOptions.some((p) => p.id === entry.product_id && (!type || p.type === type));
+                // Before the vas config loads the product list is empty; keep
+                // the stored product_id instead of silently clearing it.
+                const stillValid = !vasLoaded || productOptions.some((p) => p.id === entry.product_id && (!type || p.type === type));
                 update(
                   entries.map((en, i) => (i === idx ? { ...en, type, product_id: stillValid ? en.product_id : "" } : en)),
                 );
@@ -294,6 +326,229 @@ const BlacklistEditor = ({ value, onChange }: { value?: string; onChange: (v: st
           onClick={() => update([...entries, { product_id: "", spec_days: [] }])}
         >
           {t("promotion.blacklistAdd")}
+        </SecondaryButton>
+      </Box>
+    </Stack>
+  );
+};
+
+interface PreviewGroup {
+  name: string;
+  type: "group" | "storage";
+  enabled: boolean;
+  product_ids: string[];
+}
+
+const parsePreviewGroups = (raw?: string): PreviewGroup[] => {
+  if (!raw) return [];
+  try {
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.map((g) => ({
+      name: String(g?.name ?? ""),
+      type: g?.type === "storage" ? "storage" : "group",
+      enabled: g?.enabled !== false,
+      product_ids: Array.isArray(g?.product_ids)
+        ? g.product_ids.map((id: unknown) => String(id)).filter((id: string) => id !== "")
+        : [],
+    }));
+  } catch {
+    return [];
+  }
+};
+
+/**
+ * Admin-managed display groups for the user-side reward overview. Each group
+ * has a custom name, an on/off toggle ("上架/下架") and a freely composed
+ * product list of one kind, so plans and storage packs always render in
+ * separate sections. Products left out of every enabled group stay hidden
+ * from the overview; blacklisted products are always hidden.
+ */
+const PreviewGroupsEditor = ({ value, onChange }: { value?: string; onChange: (v: string) => void }) => {
+  const { t } = useTranslation("dashboard");
+  const { productOptions } = useVasProducts();
+  const [groups, setGroups] = useState<PreviewGroup[]>(() => parsePreviewGroups(value));
+  // Index of the card currently dragged; null when no drag is in flight.
+  const [dragIndex, setDragIndex] = useState<number | null>(null);
+
+  useEffect(() => {
+    setGroups(parsePreviewGroups(value));
+  }, [value]);
+
+  const update = (next: PreviewGroup[]) => {
+    setGroups(next);
+    onChange(JSON.stringify(next));
+  };
+
+  const move = (from: number, to: number) => {
+    if (from === to || to < 0 || to >= groups.length) return;
+    const next = [...groups];
+    const [moved] = next.splice(from, 1);
+    next.splice(to, 0, moved);
+    update(next);
+  };
+
+  const nameFor = (id: string) => productOptions.find((p) => p.id === id)?.name ?? id;
+
+  return (
+    <Stack spacing={1.5}>
+      <Typography variant="caption" color="text.secondary">
+        {t("promotion.previewGroupsHint")}
+      </Typography>
+      {groups.length === 0 && (
+        <Typography variant="body2" color="text.secondary">
+          {t("promotion.previewGroupsEmpty")}
+        </Typography>
+      )}
+      {groups.map((g, idx) => {
+        const candidates = productOptions.filter((p) => p.type === g.type && !g.product_ids.includes(p.id));
+        return (
+          <Box
+            key={idx}
+            draggable
+            onDragStart={(e) => {
+              setDragIndex(idx);
+              e.dataTransfer.effectAllowed = "move";
+              try {
+                e.dataTransfer.setData("text/plain", String(idx));
+              } catch {
+                // Older engines only; dragIndex state covers the drop.
+              }
+            }}
+            onDragOver={(e) => e.preventDefault()}
+            onDrop={(e) => {
+              e.preventDefault();
+              const from = dragIndex;
+              setDragIndex(null);
+              if (from === null || from === idx) return;
+              move(from, idx);
+            }}
+            onDragEnd={() => setDragIndex(null)}
+            sx={{
+              p: 1.25,
+              border: (theme) => `1px solid ${theme.palette.divider}`,
+              borderRadius: 1,
+              display: "flex",
+              flexDirection: "column",
+              gap: 1,
+              minWidth: 0,
+              opacity: dragIndex === idx ? 0.5 : g.enabled ? 1 : 0.6,
+              "& .MuiInputBase-root, & .MuiButtonBase-root": { cursor: "auto" },
+              cursor: "grab",
+            }}
+          >
+            <Box sx={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 1, minWidth: 0 }}>
+              <DenseFilledTextField
+                size="small"
+                label={t("promotion.previewGroupsName")}
+                value={g.name}
+                onChange={(e) => update(groups.map((gr, i) => (i === idx ? { ...gr, name: e.target.value } : gr)))}
+                sx={{ minWidth: 160, flex: "1 1 180px" }}
+              />
+              <DenseFilledTextField
+                select
+                size="small"
+                label={t("promotion.previewGroupsType")}
+                value={g.type}
+                onChange={(e) =>
+                  update(
+                    groups.map((gr, i) =>
+                      i === idx
+                        ? { ...gr, type: e.target.value as "group" | "storage", product_ids: [] }
+                        : gr,
+                    ),
+                  )
+                }
+                sx={{ width: 150, flexShrink: 0 }}
+              >
+                <MenuItem value="group">{t("promotion.blacklistTypeGroup")}</MenuItem>
+                <MenuItem value="storage">{t("promotion.blacklistTypeStorage")}</MenuItem>
+              </DenseFilledTextField>
+              <FormControlLabel
+                sx={{ flexShrink: 0 }}
+                control={
+                  <Switch
+                    size="small"
+                    checked={g.enabled}
+                    onChange={(e) => update(groups.map((gr, i) => (i === idx ? { ...gr, enabled: e.target.checked } : gr)))}
+                  />
+                }
+                label={<Typography variant="body2">{t("promotion.previewGroupsEnabled")}</Typography>}
+              />
+              <Box sx={{ flexGrow: 1 }} />
+              <Tooltip title={t("promotion.previewGroupsMoveUp")}>
+                <span>
+                  <IconButton size="small" disabled={idx === 0} onClick={() => move(idx, idx - 1)}>
+                    <ArrowUpward fontSize="small" />
+                  </IconButton>
+                </span>
+              </Tooltip>
+              <Tooltip title={t("promotion.previewGroupsMoveDown")}>
+                <span>
+                  <IconButton size="small" disabled={idx === groups.length - 1} onClick={() => move(idx, idx + 1)}>
+                    <ArrowDownward fontSize="small" />
+                  </IconButton>
+                </span>
+              </Tooltip>
+              <Tooltip title={t("promotion.previewGroupsDelete")}>
+                <IconButton size="small" onClick={() => update(groups.filter((_, i) => i !== idx))}>
+                  <Delete fontSize="small" />
+                </IconButton>
+              </Tooltip>
+            </Box>
+            <Box sx={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 0.75, minWidth: 0 }}>
+              {g.product_ids.map((id) => (
+                <Chip
+                  key={id}
+                  size="small"
+                  label={nameFor(id)}
+                  onDelete={() =>
+                    update(groups.map((gr, i) => (i === idx ? { ...gr, product_ids: gr.product_ids.filter((pid) => pid !== id) } : gr)))
+                  }
+                  sx={{ maxWidth: "100%" }}
+                />
+              ))}
+              {candidates.length > 0 ? (
+                <DenseFilledTextField
+                  select
+                  size="small"
+                  label={t("promotion.previewGroupsAddProduct")}
+                  value=""
+                  sx={{ minWidth: 150, flex: "0 1 180px" }}
+                  onChange={(e) => {
+                    const id = e.target.value;
+                    if (id && !g.product_ids.includes(id)) {
+                      update(groups.map((gr, i) => (i === idx ? { ...gr, product_ids: [...gr.product_ids, id] } : gr)));
+                    }
+                  }}
+                >
+                  <MenuItem value="" disabled>
+                    {t("promotion.previewGroupsAddProduct")}
+                  </MenuItem>
+                  {candidates.map((p) => (
+                    <MenuItem key={p.id} value={p.id}>
+                      {p.name}
+                    </MenuItem>
+                  ))}
+                </DenseFilledTextField>
+              ) : (
+                g.product_ids.length === 0 && (
+                  <Typography variant="caption" color="text.secondary">
+                    {t("promotion.previewGroupsNoProducts")}
+                  </Typography>
+                )
+              )}
+            </Box>
+          </Box>
+        );
+      })}
+      <Box>
+        <SecondaryButton
+          size="small"
+          startIcon={<Add />}
+          onClick={() => update([...groups, { name: "", type: "group", enabled: true, product_ids: [] }])}
+        >
+          {t("promotion.previewGroupsAdd")}
         </SecondaryButton>
       </Box>
     </Stack>
@@ -572,6 +827,7 @@ const SettingsTab = () => {
             <MenuItem value="discard">{t("promotion.claimGroupDiscard")}</MenuItem>
           </DenseFilledTextField>
         </Grid2>
+        {boolSwitch("promotion_claim_choice", t("promotion.setClaimChoice"), t("promotion.setClaimChoiceHint"))}
       </Grid2>
       <Divider />
       <Typography variant="subtitle2">{t("promotion.sectionConfirm")}</Typography>
@@ -629,6 +885,11 @@ const SettingsTab = () => {
       <Divider />
       <Typography variant="subtitle2">{t("promotion.blacklistSection")}</Typography>
       <BlacklistEditor value={settings["promotion_blacklist"] ?? "[]"} onChange={(v) => setValue("promotion_blacklist", v)} />
+      <Typography variant="subtitle2">{t("promotion.previewGroupsSection")}</Typography>
+      <PreviewGroupsEditor
+        value={settings["promotion_preview_groups"] ?? "[]"}
+        onChange={(v) => setValue("promotion_preview_groups", v)}
+      />
       <Stack direction="row" justifyContent="flex-end" alignItems="center" spacing={1}>
         {dirty && (
           <Typography variant="caption" color="warning.main">

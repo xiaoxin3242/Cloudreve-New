@@ -1994,6 +1994,20 @@
     "detailValueRemaining": "Pozostała wartość do odebrania",
     "rewardValueRemaining": "Pozostała wartość {{value}}",
     "modeCash": "Gotówka",
-    "modeDays": "Dni"
+    "modeDays": "Dni",
+    "previewGroupsSection": "Grupy przeglądu nagród",
+    "previewGroupsHint": "Swobodnie twórz grupy wyświetlania przeglądu nagród po stronie użytkownika: nadaj nazwę grupie, włącz/wyłącz ją i dowolnie wybierz produkty (plany i pakiety pamięci są grupowane osobno). Produkty nieprzypisane do żadnej włączonej grupy pozostają ukryte w przeglądzie; produkty na czarnej liście są zawsze ukryte.",
+    "previewGroupsEmpty": "Brak skonfigurowanych grup — przegląd automatycznie dzieli się na dwie sekcje (plany / pakiety pamięci).",
+    "previewGroupsName": "Nazwa grupy",
+    "previewGroupsType": "Typ produktu",
+    "previewGroupsEnabled": "Włączona",
+    "previewGroupsAddProduct": "Dodaj produkt",
+    "previewGroupsNoProducts": "Ta grupa nie ma jeszcze produktów; najpierw skonfiguruj produkty w ustawieniach sklepu",
+    "previewGroupsAdd": "Dodaj grupę",
+    "setClaimChoice": "Nagroda do wyboru",
+    "setClaimChoiceHint": "Gdy włączone są nagrody pieniężne i dzienne, użytkownicy wybierają jeden rodzaj na zamówienie: odebranie pieniędzy anuluje pulę wartości, odebranie puli anuluje pieniądze. Wyłączone — można odebrać obie nagrody.",
+    "previewGroupsMoveUp": "W górę",
+    "previewGroupsMoveDown": "W dół",
+    "previewGroupsDelete": "Usuń grupę"
   }
 }

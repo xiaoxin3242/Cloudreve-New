@@ -50,6 +50,8 @@ import {
   promotionRank,
   promotionRewardPreview,
   PromotionRewardPreviewEntry,
+  PromotionRewardPreviewGroup,
+  promotionChooseRewardType,
   PromotionWithdrawal,
 } from "../../../api/promotion";
 import { refundListQRCodes, refundQRCodePreview, refundUploadQRCode, RefundQRCode } from "../../../api/refund";
@@ -157,6 +159,17 @@ const Promotion = () => {
 
   // Reward rules preview (product/spec -> reward), visible pre-apply too.
   const [preview, setPreview] = useState<PromotionRewardPreviewEntry[]>();
+  // Which reward modes the overview table should expose; mirrors the preview
+  // response so the table never advertises a disabled reward type.
+  const [previewCash, setPreviewCash] = useState(false);
+  const [previewDays, setPreviewDays] = useState(false);
+  // Admin-managed display groups (empty = automatic plans/storage grouping).
+  const [previewGroups, setPreviewGroups] = useState<PromotionRewardPreviewGroup[]>();
+  // Claim-choice mode: pending cash-vs-value-pool decision for one order.
+  const [choiceTarget, setChoiceTarget] = useState<
+    { orderId: number; choice: "cash" | "days"; productName?: string } | undefined
+  >();
+  const [choiceSubmitting, setChoiceSubmitting] = useState(false);
 
   // Dashboard tab (invite / promo texts / rewards / rank)
   const [tab, setTab] = useState("invite");
@@ -257,7 +270,12 @@ const Promotion = () => {
 
   useEffect(() => {
     dispatch(promotionRewardPreview())
-      .then((res) => setPreview(res?.entries ?? []))
+      .then((res) => {
+        setPreview(res?.entries ?? []);
+        setPreviewCash(res?.cash_enabled === true);
+        setPreviewDays(res?.days_enabled === true);
+        setPreviewGroups(res?.groups);
+      })
       .catch(() => setPreview([]));
   }, [dispatch]);
 
@@ -427,6 +445,22 @@ const Promotion = () => {
       .finally(() => setClaimSubmitting(false));
   };
 
+  // Claim-choice mode: forfeit one reward kind for the order and settle the
+  // other. The backend validates the pair and rejects stale/consumed rewards.
+  const doChoice = () => {
+    if (!choiceTarget) return;
+    setChoiceSubmitting(true);
+    dispatch(promotionChooseRewardType({ order_id: choiceTarget.orderId, choice: choiceTarget.choice }))
+      .then(() => {
+        enqueueSnackbar(t("promotion.chooseDone"), { variant: "success" });
+        setChoiceTarget(undefined);
+        loadRewards(rewardPage);
+        loadOverview();
+      })
+      .catch(() => undefined)
+      .finally(() => setChoiceSubmitting(false));
+  };
+
   // Claimable pool for the selected reward: every product/spec whose price
   // fits into the reward's remaining value. Unaffordable entries stay visible
   // but disabled, with the shortfall shown so users know how much is missing.
@@ -563,10 +597,107 @@ const Promotion = () => {
     disabled: t("promotion.statusDisabled"),
   };
 
-  // Reward rules preview: every purchasable product/spec and its reward.
-  // Renders nothing while loading or when nothing participates.
+  // Reward rules preview: every purchasable product/spec and its reward,
+  // rendered in admin-managed groups (plans and storage packs always stay in
+  // separate sections). The cash/days/value columns only appear when that
+  // reward mode is actually enabled. Renders nothing while loading or when
+  // nothing participates.
+  const renderPreviewTable = (rows: PromotionRewardPreviewEntry[]) => (
+    <TableContainer component={StyledTableContainerPaper} variant="outlined">
+      <Table size="small" sx={{ minWidth: 560 }}>
+        <TableHead>
+          <TableRow>
+            <NoWrapTableCell>{t("promotion.rewardPreviewProduct")}</NoWrapTableCell>
+            <NoWrapTableCell>{t("promotion.rewardPreviewSpec")}</NoWrapTableCell>
+            <NoWrapTableCell align="right">{t("promotion.rewardPreviewPrice")}</NoWrapTableCell>
+            {previewCash && <NoWrapTableCell align="right">{t("promotion.rewardPreviewCash")}</NoWrapTableCell>}
+            {previewDays && <NoWrapTableCell align="right">{t("promotion.rewardPreviewDays")}</NoWrapTableCell>}
+            {previewDays && <NoWrapTableCell align="right">{t("promotion.rewardPreviewValue")}</NoWrapTableCell>}
+          </TableRow>
+        </TableHead>
+        <TableBody>
+          {rows.map((e, idx) => (
+            <TableRow key={`${e.product_type}-${e.product_id}-${e.spec_days}-${idx}`}>
+              <NoWrapTableCell
+                sx={{ maxWidth: 180, overflow: "hidden", textOverflow: "ellipsis" }}
+                title={e.product_name}
+              >
+                {e.product_name}
+              </NoWrapTableCell>
+              <NoWrapTableCell
+                sx={{ maxWidth: 120, overflow: "hidden", textOverflow: "ellipsis" }}
+                title={e.spec_label || undefined}
+              >
+                {e.spec_label || (e.spec_days > 0 ? t("promotion.daysUnit", { count: e.spec_days }) : t("promotion.specBase"))}
+              </NoWrapTableCell>
+              <NoWrapTableCell align="right">{fmtMinor(e.price_minor)}</NoWrapTableCell>
+              {previewCash && (
+                <NoWrapTableCell align="right">
+                  {e.cash_reward_minor > 0 ? (
+                    <>
+                      {fmtMinor(e.cash_reward_minor)}
+                      <Typography variant="caption" color="text.secondary" sx={{ ml: 0.5 }}>
+                        {`(${e.cash_percent}%)`}
+                      </Typography>
+                    </>
+                  ) : (
+                    "-"
+                  )}
+                </NoWrapTableCell>
+              )}
+              {previewDays && (
+                <NoWrapTableCell align="right">
+                  {e.days_reward > 0 ? (
+                    <>
+                      {t("promotion.daysUnit", { count: e.days_reward })}
+                      <Typography variant="caption" color="text.secondary" sx={{ ml: 0.5 }}>
+                        {`(${e.days_percent}%)`}
+                      </Typography>
+                    </>
+                  ) : (
+                    "-"
+                  )}
+                </NoWrapTableCell>
+              )}
+              {previewDays && (
+                <NoWrapTableCell align="right">
+                  {e.reward_value_minor > 0 ? fmtMinor(e.reward_value_minor) : "-"}
+                </NoWrapTableCell>
+              )}
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
+    </TableContainer>
+  );
+
   const renderRewardPreview = () => {
     if (!preview || preview.length === 0) return null;
+    // Admin-configured groups render in admin order. Undefined = never
+    // configured, fall back to two automatic sections; an empty array means
+    // the admin disabled every group on purpose, so nothing renders.
+    const groups =
+      previewGroups && previewGroups.length > 0
+        ? previewGroups
+        : previewGroups === undefined
+          ? [
+              { name: "", type: "group" as const, product_ids: [] as string[] },
+              { name: "", type: "storage" as const, product_ids: [] as string[] },
+            ]
+          : [];
+    const sections = groups
+      .map((g) => ({
+        title:
+          g.name ||
+          (g.type === "group"
+            ? t("promotion.previewGroupDefaultGroup")
+            : t("promotion.previewGroupDefaultStorage")),
+        rows: preview.filter(
+          (e) => e.product_type === g.type && (g.product_ids.length === 0 || g.product_ids.includes(e.product_id)),
+        ),
+      }))
+      .filter((s) => s.rows.length > 0);
+    if (sections.length === 0) return null;
     return (
       <Card variant="outlined">
         <CardContent>
@@ -576,66 +707,16 @@ const Promotion = () => {
           <Typography variant="caption" color="text.secondary" sx={{ display: "block", mb: 1 }}>
             {t("promotion.rewardPreviewHint")}
           </Typography>
-          <TableContainer component={StyledTableContainerPaper} variant="outlined">
-            <Table size="small" sx={{ minWidth: 640 }}>
-              <TableHead>
-                <TableRow>
-                  <NoWrapTableCell>{t("promotion.rewardPreviewProduct")}</NoWrapTableCell>
-                  <NoWrapTableCell>{t("promotion.rewardPreviewSpec")}</NoWrapTableCell>
-                  <NoWrapTableCell align="right">{t("promotion.rewardPreviewPrice")}</NoWrapTableCell>
-                  <NoWrapTableCell align="right">{t("promotion.rewardPreviewCash")}</NoWrapTableCell>
-                  <NoWrapTableCell align="right">{t("promotion.rewardPreviewDays")}</NoWrapTableCell>
-                  <NoWrapTableCell align="right">{t("promotion.rewardPreviewValue")}</NoWrapTableCell>
-                </TableRow>
-              </TableHead>
-              <TableBody>
-                {preview.map((e, idx) => (
-                  <TableRow key={`${e.product_type}-${e.product_id}-${e.spec_days}-${idx}`}>
-                    <NoWrapTableCell
-                      sx={{ maxWidth: 180, overflow: "hidden", textOverflow: "ellipsis" }}
-                      title={e.product_name}
-                    >
-                      {e.product_name}
-                    </NoWrapTableCell>
-                    <NoWrapTableCell
-                      sx={{ maxWidth: 120, overflow: "hidden", textOverflow: "ellipsis" }}
-                      title={e.spec_label || undefined}
-                    >
-                      {e.spec_label || (e.spec_days > 0 ? t("promotion.daysUnit", { count: e.spec_days }) : t("promotion.specBase"))}
-                    </NoWrapTableCell>
-                    <NoWrapTableCell align="right">{fmtMinor(e.price_minor)}</NoWrapTableCell>
-                    <NoWrapTableCell align="right">
-                      {e.cash_reward_minor > 0 ? (
-                        <>
-                          {fmtMinor(e.cash_reward_minor)}
-                          <Typography variant="caption" color="text.secondary" sx={{ ml: 0.5 }}>
-                            {`(${e.cash_percent}%)`}
-                          </Typography>
-                        </>
-                      ) : (
-                        "-"
-                      )}
-                    </NoWrapTableCell>
-                    <NoWrapTableCell align="right">
-                      {e.days_reward > 0 ? (
-                        <>
-                          {t("promotion.daysUnit", { count: e.days_reward })}
-                          <Typography variant="caption" color="text.secondary" sx={{ ml: 0.5 }}>
-                            {`(${e.days_percent}%)`}
-                          </Typography>
-                        </>
-                      ) : (
-                        "-"
-                      )}
-                    </NoWrapTableCell>
-                    <NoWrapTableCell align="right">
-                      {e.reward_value_minor > 0 ? fmtMinor(e.reward_value_minor) : "-"}
-                    </NoWrapTableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </TableContainer>
+          <Stack spacing={2}>
+            {sections.map((s, i) => (
+              <Box key={`${s.title}-${i}`}>
+                <Typography variant="subtitle2" sx={{ mb: 0.75 }}>
+                  {s.title}
+                </Typography>
+                {renderPreviewTable(s.rows)}
+              </Box>
+            ))}
+          </Stack>
         </CardContent>
       </Card>
     );
@@ -679,7 +760,6 @@ const Promotion = () => {
           </Stack>
         </CardContent>
       </Card>
-      {renderRewardPreview()}
       {profile?.require_realname && !profile?.realname_passed && (
         <Alert
           severity="warning"
@@ -750,8 +830,14 @@ const Promotion = () => {
                   <NoWrapTableCell>#</NoWrapTableCell>
                   <NoWrapTableCell>{t("promotion.rankPromoter")}</NoWrapTableCell>
                   <NoWrapTableCell align="right">{t("promotion.rankInvitees")}</NoWrapTableCell>
-                  <NoWrapTableCell align="right">{t("promotion.rankCash")}</NoWrapTableCell>
-                  <NoWrapTableCell align="right">{t("promotion.rankDays")}</NoWrapTableCell>
+                  {/* Reward-kind columns follow the admin switches, mirroring
+                      the overview table: a disabled kind shows no column. */}
+                  {data?.cash_enabled && (
+                    <NoWrapTableCell align="right">{t("promotion.rankCash")}</NoWrapTableCell>
+                  )}
+                  {data?.days_enabled && (
+                    <NoWrapTableCell align="right">{t("promotion.rankDays")}</NoWrapTableCell>
+                  )}
                   <NoWrapTableCell align="right">{t("promotion.rankScore")}</NoWrapTableCell>
                 </TableRow>
               </TableHead>
@@ -766,8 +852,12 @@ const Promotion = () => {
                       {e.name}
                     </NoWrapTableCell>
                     <NoWrapTableCell align="right">{e.invitees}</NoWrapTableCell>
-                    <NoWrapTableCell align="right">{fmtMinor(e.cash_minor)}</NoWrapTableCell>
-                    <NoWrapTableCell align="right">{t("promotion.daysUnit", { count: e.days })}</NoWrapTableCell>
+                    {data?.cash_enabled && (
+                      <NoWrapTableCell align="right">{fmtMinor(e.cash_minor ?? 0)}</NoWrapTableCell>
+                    )}
+                    {data?.days_enabled && (
+                      <NoWrapTableCell align="right">{t("promotion.daysUnit", { count: e.days ?? 0 })}</NoWrapTableCell>
+                    )}
                     <NoWrapTableCell align="right">{fmtMinor(e.score_minor)}</NoWrapTableCell>
                   </TableRow>
                 ))}
@@ -794,66 +884,87 @@ const Promotion = () => {
           <Grid2 size={{ xs: 6, sm: 4, md: 2 }}>
             <StatCard label={t("promotion.statPaid")} value={`${stats?.paid ?? 0}`} />
           </Grid2>
-          <Grid2 size={{ xs: 6, sm: 6, md: 3 }}>
-            <StatCard
-              label={t("promotion.statAvailable")}
-              value={fmtMinor(stats?.available_minor ?? 0)}
-              hint={
-                (stats?.frozen_minor ?? 0) > 0
-                  ? `${t("promotion.statFrozen")}: ${fmtMinor(stats?.frozen_minor ?? 0)}`
-                  : undefined
-              }
-            />
-          </Grid2>
-          <Grid2 size={{ xs: 12, sm: 6, md: 3 }}>
-            <StatCard
-              label={t("promotion.statDaysGranted")}
-              value={t("promotion.daysUnit", { count: stats?.days_granted ?? 0 })}
-              hint={
-                (stats?.days_pending ?? 0) > 0
-                  ? `${t("promotion.statDaysPending")}: ${t("promotion.daysUnit", { count: stats?.days_pending ?? 0 })}`
-                  : undefined
-              }
-            />
-          </Grid2>
+          {/* Cash-balance card only makes sense when cash rewards are on. */}
+          {data?.cash_enabled && (
+            <Grid2 size={{ xs: 6, sm: 6, md: 3 }}>
+              <StatCard
+                label={t("promotion.statAvailable")}
+                value={fmtMinor(stats?.available_minor ?? 0)}
+                hint={
+                  (stats?.frozen_minor ?? 0) > 0
+                    ? `${t("promotion.statFrozen")}: ${fmtMinor(stats?.frozen_minor ?? 0)}`
+                    : undefined
+                }
+              />
+            </Grid2>
+          )}
+          {/* Days-granted card only makes sense when days rewards are on. */}
+          {data?.days_enabled && (
+            <Grid2 size={{ xs: 12, sm: 6, md: 3 }}>
+              <StatCard
+                label={t("promotion.statDaysGranted")}
+                value={t("promotion.daysUnit", { count: stats?.days_granted ?? 0 })}
+                hint={
+                  (stats?.days_pending ?? 0) > 0
+                    ? `${t("promotion.statDaysPending")}: ${t("promotion.daysUnit", { count: stats?.days_pending ?? 0 })}`
+                    : undefined
+                }
+              />
+            </Grid2>
+          )}
         </Grid2>
 
         {/* Invite card */}
         <Card variant="outlined">
           <CardContent>
             <Stack spacing={1.5} direction={{ xs: "column", sm: "row" }} alignItems={{ sm: "center" }}>
-              <Stack spacing={1} sx={{ flexGrow: 1, minWidth: 0 }}>
-                <Stack direction="row" spacing={0.5} alignItems="center" sx={{ minWidth: 0 }}>
-                  <OutlinedInput
-                    readOnly
-                    size="small"
-                    value={profile?.invite_link ?? ""}
-                    sx={{
-                      flexGrow: 1,
-                      minWidth: 0,
-                      fontSize: "0.8125rem",
-                      bgcolor: "action.hover",
-                      borderRadius: 1,
-                      "& .MuiOutlinedInput-input": { py: 0.75, px: 1.25, userSelect: "all" },
-                    }}
-                  />
-                  <Tooltip title={t("promotion.copy")}>
-                    <IconButton size="small" onClick={() => copyText(profile?.invite_link ?? "")}>
-                      <DocumentCopyFilled />
-                    </IconButton>
+              <Stack spacing={1.25} sx={{ flexGrow: 1, minWidth: 0 }}>
+                <Stack spacing={0.5} sx={{ minWidth: 0 }}>
+                  <Typography variant="caption" color="text.secondary">
+                    {t("promotion.inviteLinkHint")}
+                  </Typography>
+                  <Tooltip title={t("promotion.clickToCopy")} arrow>
+                    <OutlinedInput
+                      readOnly
+                      size="small"
+                      value={profile?.invite_link ?? ""}
+                      onClick={() => copyText(profile?.invite_link ?? "")}
+                      sx={{
+                        flexGrow: 1,
+                        minWidth: 0,
+                        fontSize: "0.8125rem",
+                        bgcolor: "action.hover",
+                        borderRadius: 1,
+                        cursor: "pointer",
+                        "& .MuiOutlinedInput-input": { py: 0.75, px: 1.25, userSelect: "all" },
+                        "&:hover .MuiOutlinedInput-notchedOutline": {
+                          borderColor: "primary.main",
+                        },
+                      }}
+                    />
                   </Tooltip>
                 </Stack>
-                <Stack direction="row" spacing={0.5} alignItems="center" sx={{ minWidth: 0, flexWrap: "wrap" }}>
-                  <Chip
-                    size="small"
-                    label={profile?.referral_code}
-                    sx={{ fontWeight: 600, letterSpacing: 2, userSelect: "all", maxWidth: "100%" }}
-                  />
-                  <Tooltip title={t("promotion.copy")}>
-                    <IconButton size="small" onClick={() => copyText(profile?.referral_code ?? "")}>
-                      <DocumentCopyFilled />
-                    </IconButton>
-                  </Tooltip>
+                <Stack spacing={0.5} sx={{ minWidth: 0 }}>
+                  <Typography variant="caption" color="text.secondary">
+                    {t("promotion.inviteCodeHint")}
+                  </Typography>
+                  <Stack direction="row" spacing={0.5} alignItems="center" sx={{ minWidth: 0, flexWrap: "wrap" }}>
+                    <Tooltip title={t("promotion.clickToCopy")} arrow>
+                      <Chip
+                        size="small"
+                        color="primary"
+                        variant="outlined"
+                        label={profile?.referral_code}
+                        onClick={() => copyText(profile?.referral_code ?? "")}
+                        sx={{ fontWeight: 600, letterSpacing: 2, userSelect: "all", maxWidth: "100%", cursor: "pointer" }}
+                      />
+                    </Tooltip>
+                    <Tooltip title={t("promotion.copy")}>
+                      <IconButton size="small" onClick={() => copyText(profile?.referral_code ?? "")}>
+                        <DocumentCopyFilled />
+                      </IconButton>
+                    </Tooltip>
+                  </Stack>
                 </Stack>
               </Stack>
               <Box
@@ -871,7 +982,6 @@ const Promotion = () => {
             </Stack>
           </CardContent>
         </Card>
-        {renderRewardPreview()}
       </Stack>
     );
   };
@@ -882,6 +992,9 @@ const Promotion = () => {
       <Card variant="outlined">
         <CardContent>
           <Stack spacing={1.5}>
+            <Typography variant="caption" color="text.secondary">
+              {t("promotion.promoTextClickHint")}
+            </Typography>
             {data!.promo_texts.map((text) => (
               <Box
                 key={text.id}
@@ -902,19 +1015,26 @@ const Promotion = () => {
                     </IconButton>
                   </Tooltip>
                 </Stack>
-                <Typography
-                  variant="body2"
-                  color="text.secondary"
-                  sx={{
-                    whiteSpace: "pre-wrap",
-                    overflowWrap: "anywhere",
-                    wordBreak: "break-word",
-                    maxHeight: 160,
-                    overflow: "auto",
-                  }}
-                >
-                  {text.content}
-                </Typography>
+                <Tooltip title={t("promotion.clickToCopy")} arrow>
+                  <Typography
+                    variant="body2"
+                    color="text.secondary"
+                    onClick={() => copyText(text.content)}
+                    sx={{
+                      whiteSpace: "pre-wrap",
+                      overflowWrap: "anywhere",
+                      wordBreak: "break-word",
+                      maxHeight: 160,
+                      overflow: "auto",
+                      cursor: "pointer",
+                      borderRadius: 1,
+                      transition: "background-color 0.15s",
+                      "&:hover": { bgcolor: "action.hover" },
+                    }}
+                  >
+                    {text.content}
+                  </Typography>
+                </Tooltip>
               </Box>
             ))}
           </Stack>
@@ -923,7 +1043,10 @@ const Promotion = () => {
     );
   };
 
-  const renderRewardsTab = () => (
+  const renderRewardsTab = () => {
+    // Claim-choice mode applies only when both reward kinds are enabled.
+    const choiceOn = data?.claim_choice === true && data?.cash_enabled === true && data?.days_enabled === true;
+    return (
     <Stack spacing={2}>
       {data?.days_enabled && (
         <Grid2 container spacing={1.5}>
@@ -1115,6 +1238,36 @@ const Promotion = () => {
                               {t("promotion.claimBtn")}
                             </Button>
                           )}
+                          {/* Claim-choice mode: switch this order to the other
+                              reward kind. Buttons only render when the same
+                              order actually holds a valid counterpart (cash
+                              held frozen by the settle gate, pool untouched),
+                              mirroring the backend preconditions. */}
+                          {choiceOn &&
+                            !!r.order_id &&
+                            r.type === "cash" &&
+                            r.status === "frozen" &&
+                            rewards.some(
+                              (x) =>
+                                x.order_id === r.order_id &&
+                                x.type === "days" &&
+                                (x.status === "pending" ||
+                                  (x.status === "available" && (x.value_remaining ?? 0) === (x.value_minor ?? 0) && (x.value_minor ?? 0) > 0)),
+                            ) && (
+                              <Button size="small" onClick={() => setChoiceTarget({ orderId: r.order_id!, choice: "days", productName: r.product_name })}>
+                                {t("promotion.chooseAsDays")}
+                              </Button>
+                            )}
+                          {choiceOn &&
+                            !!r.order_id &&
+                            r.type === "days" &&
+                            (r.status === "pending" ||
+                              (r.status === "available" && (r.value_remaining ?? 0) === (r.value_minor ?? 0) && (r.value_minor ?? 0) > 0)) &&
+                            rewards.some((x) => x.order_id === r.order_id && x.type === "cash" && x.status === "frozen") && (
+                              <Button size="small" onClick={() => setChoiceTarget({ orderId: r.order_id!, choice: "cash", productName: r.product_name })}>
+                                {t("promotion.chooseAsCash")}
+                              </Button>
+                            )}
                         </NoWrapTableCell>
                       </TableRow>
                     ))}
@@ -1227,7 +1380,8 @@ const Promotion = () => {
         </Card>
       )}
     </Stack>
-  );
+    );
+  };
 
   const renderDashboard = () => {
     const tabDefs = [
@@ -1265,10 +1419,41 @@ const Promotion = () => {
       <Container maxWidth="md">
         <PageHeader title={t("promotion.title")} onRefresh={loadOverview} loading={loading} />
         {active ? renderDashboard() : renderIntro()}
+        {/* Reward overview is pinned to the very bottom of the page so it is
+            reachable from every view without scrolling through the dashboard. */}
+        {renderRewardPreview()}
       </Container>
 
       {/* Value-pool claim dialog */}
       {claimTarget && renderClaimDialog()}
+
+      {/* Claim-choice confirmation: one reward kind per order */}
+      {choiceTarget && (
+        <Dialog open onClose={() => setChoiceTarget(undefined)} fullWidth maxWidth="xs">
+          <DialogTitle>{t("promotion.chooseTitle")}</DialogTitle>
+          <DialogContent>
+            <Stack spacing={1}>
+              {choiceTarget.productName && (
+                <Typography variant="body2" color="text.secondary">
+                  {choiceTarget.productName}
+                </Typography>
+              )}
+              <Typography variant="body2">
+                {choiceTarget.choice === "days" ? t("promotion.chooseDaysHint") : t("promotion.chooseCashHint")}
+              </Typography>
+              <Typography variant="body2" fontWeight={600}>
+                {t("promotion.chooseIrreversible")}
+              </Typography>
+            </Stack>
+          </DialogContent>
+          <DialogActions>
+            <Button onClick={() => setChoiceTarget(undefined)}>{t("promotion.close")}</Button>
+            <LoadingButton variant="contained" color="warning" loading={choiceSubmitting} onClick={doChoice}>
+              {t("promotion.chooseConfirm")}
+            </LoadingButton>
+          </DialogActions>
+        </Dialog>
+      )}
 
       {/* Withdrawal dialog */}
       <Dialog open={withdrawOpen} onClose={() => setWithdrawOpen(false)} maxWidth="sm" fullWidth>

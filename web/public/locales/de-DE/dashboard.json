@@ -1990,6 +1990,20 @@
     "detailValueRemaining": "Verbleibender einlösbarer Wert",
     "rewardValueRemaining": "Restwert {{value}}",
     "modeCash": "Bargeld",
-    "modeDays": "Tage"
+    "modeDays": "Tage",
+    "previewGroupsSection": "Gruppen der Prämienübersicht",
+    "previewGroupsHint": "Stellen Sie Anzeigengruppen für die Prämienübersicht auf der Nutzerseite frei zusammen: Gruppen benennen, ein-/ausschalten und Produkte frei wählen (Tarife und Speicher-Pakete werden getrennt gruppiert). Produkte, die keiner aktivierten Gruppe zugeordnet sind, bleiben in der Übersicht verborgen; gesperrte Produkte sind immer ausgeblendet.",
+    "previewGroupsEmpty": "Noch keine Gruppen konfiguriert — die Übersicht verwendet automatisch zwei Abschnitte (Tarife / Speicher-Pakete).",
+    "previewGroupsName": "Gruppenname",
+    "previewGroupsType": "Produkttyp",
+    "previewGroupsEnabled": "Aktiv",
+    "previewGroupsAddProduct": "Produkt hinzufügen",
+    "previewGroupsNoProducts": "Diese Gruppe enthält noch keine Produkte; konfigurieren Sie zunächst Produkte in den Shop-Einstellungen",
+    "previewGroupsAdd": "Gruppe hinzufügen",
+    "setClaimChoice": "Prämie im Entweder-oder-Verfahren",
+    "setClaimChoiceHint": "Wenn sowohl Bargeld- als auch Tagesprämien aktiviert sind, wählen Nutzer pro Bestellung eine Art: Bargeld wählen verwirft den Wertpool, den Wertpool wählen verwirft das Bargeld. Bei Deaktivierung können beide Prämien beansprucht werden.",
+    "previewGroupsMoveUp": "Nach oben",
+    "previewGroupsMoveDown": "Nach unten",
+    "previewGroupsDelete": "Gruppe löschen"
   }
 }

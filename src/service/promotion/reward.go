@@ -335,7 +335,7 @@ func settleOrder(c context.Context, dep dependency.Dep, confirm *inventory.Promo
 		return err
 	}
 
-	if err := settleOrderRewards(c, dep, confirm, rewardsByOrder[confirm.OrderID]); err != nil {
+	if err := settleOrderRewards(c, dep, dep.SettingProvider().Promotion(c), confirm, rewardsByOrder[confirm.OrderID]); err != nil {
 		return err
 	}
 	return nil
@@ -344,10 +344,31 @@ func settleOrder(c context.Context, dep dependency.Dep, confirm *inventory.Promo
 // settleOrderRewards settles frozen cash and pending days rewards for an
 // order. It is idempotent: already-settled rewards are skipped, so the cron
 // can safely retry confirmed orders whose first settlement attempt failed.
-func settleOrderRewards(c context.Context, dep dependency.Dep, confirm *inventory.PromotionOrderConfirm, rewards []*inventory.PromotionReward) error {
+func settleOrderRewards(c context.Context, dep dependency.Dep, cfg *setting.PromotionSetting, confirm *inventory.PromotionOrderConfirm, rewards []*inventory.PromotionReward) error {
 	// Ban-silent retry path: skip transitions entirely while banned.
 	if settlementPaused(c, dep, confirm.PromoterID) {
 		return nil
+	}
+	// Claim-choice mode: when the order produced both a cash and a days
+	// reward, neither is settled until the promoter explicitly picks one via
+	// ChooseRewardType. Single-kind orders settle as usual.
+	if cfg.ClaimChoice && cfg.CashEnabled && cfg.DaysEnabled {
+		hasFrozenCash, hasPendingDays := false, false
+		for _, reward := range rewards {
+			switch reward.Type {
+			case inventory.PromotionRewardTypeCash:
+				if reward.Status == inventory.PromotionRewardStatusFrozen {
+					hasFrozenCash = true
+				}
+			case inventory.PromotionRewardTypeDays:
+				if reward.Status == inventory.PromotionRewardStatusPending {
+					hasPendingDays = true
+				}
+			}
+		}
+		if hasFrozenCash && hasPendingDays {
+			return nil
+		}
 	}
 	settledAny := false
 	for _, reward := range rewards {
@@ -535,7 +556,7 @@ func AutoConfirmDueOrders(c context.Context) {
 		if confirm == nil {
 			continue
 		}
-		if err := settleOrderRewards(c, dep, confirm, stuckRewards[orderID]); err != nil {
+		if err := settleOrderRewards(c, dep, cfg, confirm, stuckRewards[orderID]); err != nil {
 			dep.Logger().Warning("Failed to retry promotion rewards for order %d: %s", orderID, err)
 		}
 	}

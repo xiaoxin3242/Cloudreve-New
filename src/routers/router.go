@@ -1285,6 +1285,11 @@ func initMasterRouter(dep dependency.Dep) *gin.Engine {
 				controllers.FromJSON[promotionsvc.ClaimRewardService](promotionsvc.ClaimParamCtx{}),
 				controllers.PromotionClaim,
 			)
+			promotionGroup.POST("reward/choose",
+				middleware.LoginRequired(),
+				controllers.FromJSON[promotionsvc.ChooseRewardTypeService](promotionsvc.ChooseRewardParamCtx{}),
+				controllers.PromotionChooseRewardType,
+			)
 			promotionGroup.GET("claims",
 				middleware.LoginRequired(),
 				controllers.FromQuery[promotionsvc.ListMyClaimsService](promotionsvc.ListMyClaimsParamCtx{}),

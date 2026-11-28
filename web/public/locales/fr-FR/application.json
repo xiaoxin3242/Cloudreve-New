@@ -1355,6 +1355,20 @@
     "claimConverted": "Reconverti",
     "claim_active": "Réclamé",
     "claim_revoked": "Annulé",
-    "close": "Fermer"
+    "close": "Fermer",
+    "clickToCopy": "Cliquez pour copier",
+    "inviteLinkHint": "Lien d'invitation — les amis qui s'inscrivent via ce lien vous sont automatiquement attribués. Cliquez pour copier.",
+    "inviteCodeHint": "Code d'invitation — vos amis peuvent saisir ce code lors de l'inscription pour être rattachés à votre compte. Cliquez pour copier.",
+    "promoTextClickHint": "Cliquez sur le texte pour le copier, puis modifiez-le librement avant de le partager",
+    "previewGroupDefaultGroup": "Forfaits",
+    "previewGroupDefaultStorage": "Packs de stockage",
+    "chooseAsDays": "Passer à la récompense en jours",
+    "chooseAsCash": "Passer à la récompense en espèces",
+    "chooseTitle": "Choisir le type de récompense",
+    "chooseCashHint": "Abandonne la récompense en jours (réserve de valeur) de cette commande et réclame la récompense en espèces ; celles-ci peuvent être retirées sur la page de retrait.",
+    "chooseDaysHint": "Abandonne la récompense en espèces de cette commande et réclame la récompense équivalente en jours (réserve de valeur).",
+    "chooseIrreversible": "Ce choix est définitif et ne peut pas être annulé.",
+    "chooseConfirm": "Confirmer",
+    "chooseDone": "Choix soumis"
   }
 }

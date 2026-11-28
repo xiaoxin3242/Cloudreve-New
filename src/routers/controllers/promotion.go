@@ -87,6 +87,14 @@ func PromotionClaim(c *gin.Context) {
 	c.JSON(http.StatusOK, res)
 }
 
+// PromotionChooseRewardType records the promoter's cash-vs-value-pool choice
+// for one order (claim-choice mode).
+func PromotionChooseRewardType(c *gin.Context) {
+	service := ParametersFromContext[*promotion.ChooseRewardTypeService](c, promotion.ChooseRewardParamCtx{})
+	res := service.Choose(c)
+	c.JSON(http.StatusOK, res)
+}
+
 // PromotionListMyClaims lists the promoter's own redemption history.
 func PromotionListMyClaims(c *gin.Context) {
 	service := ParametersFromContext[*promotion.ListMyClaimsService](c, promotion.ListMyClaimsParamCtx{})

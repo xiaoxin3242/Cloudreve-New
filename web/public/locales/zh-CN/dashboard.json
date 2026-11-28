@@ -2798,6 +2798,20 @@
     "detailValueRemaining": "剩余可领价值",
     "rewardValueRemaining": "剩余价值 {{value}}",
     "modeCash": "现金",
-    "modeDays": "天数"
+    "modeDays": "天数",
+    "previewGroupsSection": "奖励一览分组",
+    "previewGroupsHint": "为用户端“奖励一览”自由创建展示分组：可命名分组、上架/下架、自由挑选组内商品（套餐与扩容包分组各自独立）。未分配到任何上架分组的商品不会出现在奖励一览中；黑名单商品始终隐藏。",
+    "previewGroupsEmpty": "暂未配置分组，奖励一览将按“套餐 / 扩容包”自动分成两组显示。",
+    "previewGroupsName": "分组名称",
+    "previewGroupsType": "商品类型",
+    "previewGroupsEnabled": "上架",
+    "previewGroupsAddProduct": "添加商品",
+    "previewGroupsNoProducts": "该分组暂无商品，请先在商城设置中配置商品",
+    "previewGroupsAdd": "添加分组",
+    "setClaimChoice": "奖励二选一",
+    "setClaimChoiceHint": "同时开启现金与天数奖励时，用户每笔订单只能选择其一：领现金则作废价值池，领价值池则作废现金。关闭时两种奖励均可领取。",
+    "previewGroupsMoveUp": "上移",
+    "previewGroupsMoveDown": "下移",
+    "previewGroupsDelete": "删除分组"
   }
 }

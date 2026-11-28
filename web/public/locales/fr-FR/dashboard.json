@@ -1999,6 +1999,20 @@
     "detailValueRemaining": "Valeur réclamable restante",
     "rewardValueRemaining": "Valeur restante {{value}}",
     "modeCash": "Espèces",
-    "modeDays": "Jours"
+    "modeDays": "Jours",
+    "previewGroupsSection": "Groupes d'aperçu des récompenses",
+    "previewGroupsHint": "Composez librement des groupes d'affichage pour l'aperçu des récompenses côté utilisateur : nommez chaque groupe, activez-le/désactivez-le et choisissez ses produits (les forfaits et les packs de stockage sont regroupés séparément). Les produits non affectés à un groupe activé restent masqués dans l'aperçu ; les produits en liste noire sont toujours masqués.",
+    "previewGroupsEmpty": "Aucun groupe configuré — l'aperçu revient à deux sections automatiques (forfaits / packs de stockage).",
+    "previewGroupsName": "Nom du groupe",
+    "previewGroupsType": "Type de produit",
+    "previewGroupsEnabled": "Publié",
+    "previewGroupsAddProduct": "Ajouter un produit",
+    "previewGroupsNoProducts": "Aucun produit dans ce groupe ; configurez d'abord les produits dans les paramètres de la boutique",
+    "previewGroupsAdd": "Ajouter un groupe",
+    "setClaimChoice": "Récompense au choix unique",
+    "setClaimChoiceHint": "Lorsque les récompenses en espèces et en jours sont activées, les utilisateurs choisissent un seul type par commande : réclamer les espèces annule la réserve de valeur, réclamer la réserve annule les espèces. Désactivé, les deux récompenses peuvent être réclamées.",
+    "previewGroupsMoveUp": "Monter",
+    "previewGroupsMoveDown": "Descendre",
+    "previewGroupsDelete": "Supprimer le groupe"
   }
 }

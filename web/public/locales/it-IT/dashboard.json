@@ -1998,6 +1998,20 @@
     "detailValueRemaining": "Valore riscattabile rimanente",
     "rewardValueRemaining": "Valore rimanente {{value}}",
     "modeCash": "Contanti",
-    "modeDays": "Giorni"
+    "modeDays": "Giorni",
+    "previewGroupsSection": "Gruppi anteprima premi",
+    "previewGroupsHint": "Componi liberamente i gruppi di visualizzazione per l'anteprima premi lato utente: assegna un nome a ciascun gruppo, attivalo/disattivalo e scegli i prodotti (piani e pacchetti di spazio sono raggruppati separatamente). I prodotti non assegnati a nessun gruppo attivo restano nascosti nell'anteprima; i prodotti in lista nera sono sempre nascosti.",
+    "previewGroupsEmpty": "Nessun gruppo configurato: l'anteprima torna a due sezioni automatiche (piani / pacchetti di spazio).",
+    "previewGroupsName": "Nome del gruppo",
+    "previewGroupsType": "Tipo di prodotto",
+    "previewGroupsEnabled": "Pubblicato",
+    "previewGroupsAddProduct": "Aggiungi prodotto",
+    "previewGroupsNoProducts": "Questo gruppo non ha ancora prodotti; configura prima i prodotti nelle impostazioni del negozio",
+    "previewGroupsAdd": "Aggiungi gruppo",
+    "setClaimChoice": "Ricompensa a scelta singola",
+    "setClaimChoiceHint": "Quando le ricompense in contanti e in giorni sono attive, gli utenti scelgono un solo tipo per ordine: richiedere i contanti annulla il pool di valore, richiedere il pool annulla i contanti. Se disattivato, entrambe le ricompense possono essere richieste.",
+    "previewGroupsMoveUp": "Sposta su",
+    "previewGroupsMoveDown": "Sposta giù",
+    "previewGroupsDelete": "Elimina gruppo"
   }
 }

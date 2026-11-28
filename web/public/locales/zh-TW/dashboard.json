@@ -2019,6 +2019,20 @@
     "detailValueRemaining": "剩餘可領價值",
     "rewardValueRemaining": "剩餘價值 {{value}}",
     "modeCash": "現金",
-    "modeDays": "天數"
+    "modeDays": "天數",
+    "previewGroupsSection": "獎勵一覽分組",
+    "previewGroupsHint": "為使用者端「獎勵一覽」自由建立展示分組：可命名分組、上架/下架、自由挑選組內商品（套餐與擴容包分組各自獨立）。未分配到任何上架分組的商品不會出現在獎勵一覽中；黑名單商品始終隱藏。",
+    "previewGroupsEmpty": "尚未設定分組，獎勵一覽將按「套餐 / 擴容包」自動分成兩組顯示。",
+    "previewGroupsName": "分組名稱",
+    "previewGroupsType": "商品類型",
+    "previewGroupsEnabled": "上架",
+    "previewGroupsAddProduct": "新增商品",
+    "previewGroupsNoProducts": "此分組暫無商品，請先在商城設定中設定商品",
+    "previewGroupsAdd": "新增分組",
+    "setClaimChoice": "獎勵二選一",
+    "setClaimChoiceHint": "同時開啟現金與天數獎勵時，使用者每筆訂單只能選擇其一：領現金則作廢價值池，領價值池則作廢現金。關閉時兩種獎勵均可領取。",
+    "previewGroupsMoveUp": "上移",
+    "previewGroupsMoveDown": "下移",
+    "previewGroupsDelete": "刪除分組"
   }
 }

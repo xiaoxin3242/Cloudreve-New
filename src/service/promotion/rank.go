@@ -46,16 +46,26 @@ func (s *RankService) Rank(c *gin.Context) serializer.Response {
 			}
 		}
 
-		score := entry.CashMinor + entry.Days*cfg.RankDayValue
-		views = append(views, map[string]any{
+		// Only expose (and score) the reward kinds the admin actually
+		// enabled, mirroring the overview/preview filtering: a disabled
+		// kind must not leak as a zero column in the leaderboard.
+		score := int64(0)
+		view := map[string]any{
 			"rank":        i + 1,
 			"promoter_id": hashUserID(dep, entry.PromoterID),
 			"name":        name,
-			"cash_minor":  entry.CashMinor,
-			"days":        entry.Days,
-			"score_minor": score,
 			"invitees":    entry.Invitees,
-		})
+		}
+		if cfg.CashEnabled {
+			view["cash_minor"] = entry.CashMinor
+			score += entry.CashMinor
+		}
+		if cfg.DaysEnabled {
+			view["days"] = entry.Days
+			score += int64(entry.Days) * cfg.RankDayValue
+		}
+		view["score_minor"] = score
+		views = append(views, view)
 	}
 
 	return serializer.Response{Data: map[string]any{

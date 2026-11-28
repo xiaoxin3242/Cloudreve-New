@@ -50,6 +50,7 @@ export interface PromotionOverviewResponse {
   confirm_notice_html?: string;
   no_refund_notice_html?: string;
   claim_group_mode?: "convert" | "discard";
+  claim_choice?: boolean;
   profile: PromotionProfile;
   promo_texts: PromotionPromoText[];
   stats?: PromotionStats;
@@ -108,8 +109,10 @@ export interface PromotionRankEntry {
   rank: number;
   promoter_id: string;
   name: string;
-  cash_minor: number;
-  days: number;
+  // cash_minor / days are omitted when the corresponding reward kind is
+  // disabled; the score only accumulates enabled kinds.
+  cash_minor?: number;
+  days?: number;
   score_minor: number;
   invitees: number;
 }
@@ -136,10 +139,21 @@ export interface PromotionRewardPreviewEntry {
   reward_value_minor: number;
 }
 
+export interface PromotionRewardPreviewGroup {
+  name: string;
+  type: "group" | "storage";
+  product_ids: string[];
+}
+
 export interface PromotionRewardPreviewResponse {
   cash_enabled: boolean;
   days_enabled: boolean;
   entries: PromotionRewardPreviewEntry[];
+  // Admin-managed display groups (enabled only, admin order preserved).
+  // Absent (undefined) = never configured, the overview falls back to two
+  // automatic groups; an empty array = every group disabled, hide the
+  // overview entirely.
+  groups?: PromotionRewardPreviewGroup[];
 }
 
 export interface PromotionClaim {
@@ -301,6 +315,17 @@ export function promotionListMyClaims(page: number, pageSize: number): ThunkResp
     // Backend pagination is 0-based; the UI is 1-based.
     return await dispatch(
       send(`/promotion/claims?page=${Math.max(0, page - 1)}&page_size=${pageSize}`, { method: "GET" }, { ...defaultOpts }),
+    );
+  };
+}
+
+export function promotionChooseRewardType(body: {
+  order_id: number;
+  choice: "cash" | "days";
+}): ThunkResponse<{ chosen: string }> {
+  return async (dispatch, _getState) => {
+    return await dispatch(
+      send(`/promotion/reward/choose`, { method: "POST", data: body }, { ...defaultOpts }),
     );
   };
 }

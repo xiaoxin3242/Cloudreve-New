@@ -1887,6 +1887,20 @@
     "claimConverted": "Converted back",
     "claim_active": "Claimed",
     "claim_revoked": "Revoked",
-    "close": "Close"
+    "close": "Close",
+    "clickToCopy": "Click to copy",
+    "inviteLinkHint": "Invite link — friends who sign up via this link are automatically attributed to you. Click to copy.",
+    "inviteCodeHint": "Invite code — friends can enter this code at sign-up to link their account. Click to copy.",
+    "promoTextClickHint": "Click the text to copy it, then feel free to edit it before sharing",
+    "previewGroupDefaultGroup": "Plans",
+    "previewGroupDefaultStorage": "Storage packs",
+    "chooseAsDays": "Switch to days reward",
+    "chooseAsCash": "Switch to cash reward",
+    "chooseTitle": "Choose reward type",
+    "chooseCashHint": "Forfeits the days (value-pool) reward of this order and claims the cash reward instead; cash can be withdrawn on the withdrawal page.",
+    "chooseDaysHint": "Forfeits the cash reward of this order and claims the equivalent value-pool reward instead.",
+    "chooseIrreversible": "This choice is final and cannot be undone.",
+    "chooseConfirm": "Confirm",
+    "chooseDone": "Choice submitted"
   }
 }

@@ -2002,6 +2002,20 @@
     "detailValueRemaining": "残受取可能価値",
     "rewardValueRemaining": "残価値 {{value}}",
     "modeCash": "現金",
-    "modeDays": "日数"
+    "modeDays": "日数",
+    "previewGroupsSection": "報酬一覧グループ",
+    "previewGroupsHint": "ユーザー側の報酬一覧用の表示グループを自由に作成できます。グループ名の設定、公開/非公開の切り替え、グループ内商品の自由な選択が可能です（プランとストレージパックは別々にグループ化されます）。有効なグループに割り当てられていない商品は報酬一覧に表示されず、ブラックリスト登録商品は常に非表示になります。",
+    "previewGroupsEmpty": "グループが未設定のため、報酬一覧は「プラン / ストレージパック」の2セクションで自動表示されます。",
+    "previewGroupsName": "グループ名",
+    "previewGroupsType": "商品タイプ",
+    "previewGroupsEnabled": "公開",
+    "previewGroupsAddProduct": "商品を追加",
+    "previewGroupsNoProducts": "このグループにはまだ商品がありません。先にショップ設定で商品を設定してください",
+    "previewGroupsAdd": "グループを追加",
+    "setClaimChoice": "報酬のどちらか一方を選択",
+    "setClaimChoiceHint": "現金報酬と日数報酬の両方を有効にしている場合、ユーザーは注文ごとにどちらか一方を選択します。現金を選ぶと価値プールは無効になり、価値プールを選ぶと現金は無効になります。オフの場合は両方の報酬を受け取れます。",
+    "previewGroupsMoveUp": "上へ移動",
+    "previewGroupsMoveDown": "下へ移動",
+    "previewGroupsDelete": "グループを削除"
   }
 }

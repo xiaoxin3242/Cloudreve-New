@@ -1355,6 +1355,20 @@
     "claimConverted": "Convertido de volta",
     "claim_active": "Resgatado",
     "claim_revoked": "Revogado",
-    "close": "Fechar"
+    "close": "Fechar",
+    "clickToCopy": "Clique para copiar",
+    "inviteLinkHint": "Link de convite — amigos que se cadastrarem por este link serão automaticamente atribuídos a você. Clique para copiar.",
+    "inviteCodeHint": "Código de convite — seus amigos podem digitar este código no cadastro para vincular a conta. Clique para copiar.",
+    "promoTextClickHint": "Clique no texto para copiá-lo; depois edite livremente antes de compartilhar",
+    "previewGroupDefaultGroup": "Planos",
+    "previewGroupDefaultStorage": "Pacotes de armazenamento",
+    "chooseAsDays": "Trocar por recompensa em dias",
+    "chooseAsCash": "Trocar por recompensa em dinheiro",
+    "chooseTitle": "Escolher tipo de recompensa",
+    "chooseCashHint": "Abre mão da recompensa em dias (pool de valor) deste pedido e recebe a recompensa em dinheiro; o dinheiro pode ser sacado na página de saques.",
+    "chooseDaysHint": "Abre mão da recompensa em dinheiro deste pedido e recebe a recompensa equivalente em dias (pool de valor).",
+    "chooseIrreversible": "Esta escolha é definitiva e não pode ser desfeita.",
+    "chooseConfirm": "Confirmar",
+    "chooseDone": "Escolha enviada"
   }
 }

@@ -1458,6 +1458,20 @@
     "claimConverted": "折算退回",
     "claim_active": "已領取",
     "claim_revoked": "已撤銷",
-    "close": "關閉"
+    "close": "關閉",
+    "clickToCopy": "點擊複製",
+    "inviteLinkHint": "邀請連結：好友透過此連結註冊將自動綁定你的邀請關係，點擊即可複製",
+    "inviteCodeHint": "邀請碼：好友註冊時填寫此碼即可完成綁定，點擊即可複製",
+    "promoTextClickHint": "點擊文案內容即可複製，複製後可自行修改再分享",
+    "previewGroupDefaultGroup": "套餐",
+    "previewGroupDefaultStorage": "擴容包",
+    "chooseAsDays": "改領天數獎勵",
+    "chooseAsCash": "改領現金獎勵",
+    "chooseTitle": "選擇獎勵類型",
+    "chooseCashHint": "將放棄該訂單的天數（價值池）獎勵，改為領取現金獎勵；現金可在提現頁申請提現。",
+    "chooseDaysHint": "將放棄該訂單的現金獎勵，改為領取同等價值的天數（價值池）獎勵。",
+    "chooseIrreversible": "選擇一經確認不可撤銷，請謹慎操作。",
+    "chooseConfirm": "確認選擇",
+    "chooseDone": "已提交選擇"
   }
 }

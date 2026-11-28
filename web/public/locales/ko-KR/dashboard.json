@@ -1998,6 +1998,20 @@
     "detailValueRemaining": "남은 수령 가능 가치",
     "rewardValueRemaining": "남은 가치 {{value}}",
     "modeCash": "현금",
-    "modeDays": "일수"
+    "modeDays": "일수",
+    "previewGroupsSection": "보상 목록 그룹",
+    "previewGroupsHint": "사용자 측 보상 목록에 표시할 그룹을 자유롭게 구성할 수 있습니다: 그룹 이름 지정, 사용/중지 전환, 그룹 내 상품 자유 선택(플랜과 스토리지 팩은 별도로 그룹화). 활성화된 그룹에 할당되지 않은 상품은 보상 목록에 표시되지 않으며, 블랙리스트 상품은 항상 숨겨집니다.",
+    "previewGroupsEmpty": "아직 그룹이 구성되지 않았습니다. 보상 목록은 \"플랜 / 스토리지 팩\" 두 섹션으로 자동 표시됩니다.",
+    "previewGroupsName": "그룹 이름",
+    "previewGroupsType": "상품 유형",
+    "previewGroupsEnabled": "사용",
+    "previewGroupsAddProduct": "상품 추가",
+    "previewGroupsNoProducts": "이 그룹에 상품이 없습니다. 먼저 쇼핑몰 설정에서 상품을 구성하세요",
+    "previewGroupsAdd": "그룹 추가",
+    "setClaimChoice": "보상 택일",
+    "setClaimChoiceHint": "현금 보상과 일수 보상을 모두 사용하는 경우 사용자는 주문당 하나만 선택할 수 있습니다. 현금을 선택하면 가치 풀이 무효화되고, 가치 풀을 선택하면 현금이 무효화됩니다. 끄면 두 보상을 모두 받을 수 있습니다.",
+    "previewGroupsMoveUp": "위로 이동",
+    "previewGroupsMoveDown": "아래로 이동",
+    "previewGroupsDelete": "그룹 삭제"
   }
 }

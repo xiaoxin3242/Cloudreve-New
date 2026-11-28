@@ -1188,6 +1188,20 @@
     "claimConverted": "換算戻し",
     "claim_active": "受取済み",
     "claim_revoked": "取り消し済み",
-    "close": "閉じる"
+    "close": "閉じる",
+    "clickToCopy": "クリックでコピー",
+    "inviteLinkHint": "招待リンク：このリンクから登録した友人は自動的にあなたの招待に紐付きます。クリックでコピーできます",
+    "inviteCodeHint": "招待コード：登録時にこのコードを入力すると紐付けされます。クリックでコピーできます",
+    "promoTextClickHint": "文案をクリックするとコピーできます。コピー後に編集してからシェアできます",
+    "previewGroupDefaultGroup": "プラン",
+    "previewGroupDefaultStorage": "ストレージパック",
+    "chooseAsDays": "日数報酬に変更",
+    "chooseAsCash": "現金報酬に変更",
+    "chooseTitle": "報酬タイプを選択",
+    "chooseCashHint": "この注文の日数（価値プール）報酬を放棄し、現金報酬を受け取ります。現金は引き出しページで申請できます。",
+    "chooseDaysHint": "この注文の現金報酬を放棄し、同等価値の日数（価値プール）報酬を受け取ります。",
+    "chooseIrreversible": "選択は確認後取り消せません。ご注意ください。",
+    "chooseConfirm": "確認",
+    "chooseDone": "選択を送信しました"
   }
 }

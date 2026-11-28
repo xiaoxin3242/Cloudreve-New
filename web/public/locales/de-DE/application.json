@@ -1353,6 +1353,20 @@
     "claimConverted": "Zurückkonvertiert",
     "claim_active": "Eingelöst",
     "claim_revoked": "Widerrufen",
-    "close": "Schließen"
+    "close": "Schließen",
+    "clickToCopy": "Zum Kopieren klicken",
+    "inviteLinkHint": "Einladungslink — Freunde, die sich über diesen Link registrieren, werden automatisch dir zugeordnet. Zum Kopieren klicken.",
+    "inviteCodeHint": "Einladungscode — Freunde können diesen Code bei der Registrierung eingeben, um ihr Konto zu verknüpfen. Zum Kopieren klicken.",
+    "promoTextClickHint": "Klicke auf den Text, um ihn zu kopieren, und passe ihn danach frei an",
+    "previewGroupDefaultGroup": "Tarife",
+    "previewGroupDefaultStorage": "Speicher-Pakete",
+    "chooseAsDays": "Zu Tagesprämie wechseln",
+    "chooseAsCash": "Zu Bargeldprämie wechseln",
+    "chooseTitle": "Prämienart wählen",
+    "chooseCashHint": "Verwirft die Tagesprämie (Wertpool) dieser Bestellung und wählt stattdessen die Bargeldprämie; Bargeld kann auf der Auszahlungsseite beantragt werden.",
+    "chooseDaysHint": "Verwirft die Bargeldprämie dieser Bestellung und wählt stattdessen die gleichwertige Tagesprämie (Wertpool).",
+    "chooseIrreversible": "Diese Wahl ist endgültig und kann nicht rückgängig gemacht werden.",
+    "chooseConfirm": "Bestätigen",
+    "chooseDone": "Auswahl übermittelt"
   }
 }

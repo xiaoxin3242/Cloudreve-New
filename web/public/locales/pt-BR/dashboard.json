@@ -1999,6 +1999,20 @@
     "detailValueRemaining": "Valor resgatável restante",
     "rewardValueRemaining": "Valor restante {{value}}",
     "modeCash": "Dinheiro",
-    "modeDays": "Dias"
+    "modeDays": "Dias",
+    "previewGroupsSection": "Grupos de visão geral de recompensas",
+    "previewGroupsHint": "Componha livremente grupos de exibição para a visão geral de recompensas do usuário: nomeie cada grupo, ative-o/desative-o e escolha seus produtos (planos e pacotes de armazenamento são agrupados separadamente). Produtos não atribuídos a nenhum grupo ativo permanecem ocultos na visão geral; produtos na lista negra estão sempre ocultos.",
+    "previewGroupsEmpty": "Nenhum grupo configurado — a visão geral volta a duas seções automáticas (planos / pacotes de armazenamento).",
+    "previewGroupsName": "Nome do grupo",
+    "previewGroupsType": "Tipo de produto",
+    "previewGroupsEnabled": "Publicado",
+    "previewGroupsAddProduct": "Adicionar produto",
+    "previewGroupsNoProducts": "Este grupo ainda não tem produtos; configure os produtos nas configurações da loja primeiro",
+    "previewGroupsAdd": "Adicionar grupo",
+    "setClaimChoice": "Recompensa de escolha única",
+    "setClaimChoiceHint": "Quando as recompensas em dinheiro e em dias estão ativadas, os usuários escolhem um tipo por pedido: receber o dinheiro cancela o pool de valor, receber o pool cancela o dinheiro. Desativado, ambas as recompensas podem ser recebidas.",
+    "previewGroupsMoveUp": "Mover para cima",
+    "previewGroupsMoveDown": "Mover para baixo",
+    "previewGroupsDelete": "Excluir grupo"
   }
 }

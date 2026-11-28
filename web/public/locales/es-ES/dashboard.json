@@ -1999,6 +1999,20 @@
     "detailValueRemaining": "Valor canjeable restante",
     "rewardValueRemaining": "Valor restante {{value}}",
     "modeCash": "Efectivo",
-    "modeDays": "Días"
+    "modeDays": "Días",
+    "previewGroupsSection": "Grupos de vista previa de recompensas",
+    "previewGroupsHint": "Componga libremente grupos de visualización para la vista previa de recompensas del usuario: asigne nombre a cada grupo, actívelo/desactívelo y elija sus productos (los planes y los paquetes de almacenamiento se agrupan por separado). Los productos no asignados a ningún grupo activado permanecen ocultos en la vista previa; los productos en la lista negra siempre están ocultos.",
+    "previewGroupsEmpty": "Aún no hay grupos configurados; la vista previa se divide automáticamente en dos secciones (planes / paquetes de almacenamiento).",
+    "previewGroupsName": "Nombre del grupo",
+    "previewGroupsType": "Tipo de producto",
+    "previewGroupsEnabled": "Publicado",
+    "previewGroupsAddProduct": "Añadir producto",
+    "previewGroupsNoProducts": "Este grupo aún no tiene productos; configure primero los productos en los ajustes de la tienda",
+    "previewGroupsAdd": "Añadir grupo",
+    "setClaimChoice": "Recompensa de elección única",
+    "setClaimChoiceHint": "Cuando las recompensas en efectivo y en días están activadas, los usuarios eligen un solo tipo por pedido: reclamar el efectivo anula la reserva de valor, reclamar la reserva anula el efectivo. Desactivado, se pueden reclamar ambas recompensas.",
+    "previewGroupsMoveUp": "Subir",
+    "previewGroupsMoveDown": "Bajar",
+    "previewGroupsDelete": "Eliminar grupo"
   }
 }

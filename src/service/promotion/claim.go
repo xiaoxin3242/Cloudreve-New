@@ -369,6 +369,138 @@ func buildClaimViews(c *gin.Context, dep dependency.Dep, claims []*inventory.Pro
 	return views
 }
 
+// ChooseRewardTypeService lets a promoter pick one reward kind for an order
+// when the claim-choice mode is enabled (both cash and days rewards on):
+// choosing cash forfeits the value-pool reward and settles the cash reward,
+// choosing the value pool reverses the cash reward and activates the pool.
+type ChooseRewardTypeService struct {
+	OrderID int `json:"order_id" binding:"required"`
+	// Choice is "cash" or "days".
+	Choice string `json:"choice" binding:"required"`
+}
+
+func (s *ChooseRewardTypeService) Choose(c *gin.Context) serializer.Response {
+	dep := dependency.FromContext(c)
+	user := inventory.UserFromContext(c)
+	if user == nil {
+		return serializer.Response{Code: serializer.CodeNoPermissionErr, Msg: "Login required"}
+	}
+	cfg := dep.SettingProvider().Promotion(c)
+	if !cfg.Enabled || !cfg.ClaimChoice || !cfg.CashEnabled || !cfg.DaysEnabled {
+		return serviceError(ErrFeatureDisabled, "Reward type choice is disabled")
+	}
+	if s.Choice != "cash" && s.Choice != "days" {
+		return serviceError(ErrClaimNotAllowed, "Invalid choice")
+	}
+	profile, err := dep.VASClient().GetPromotionProfileByUser(c, user.ID)
+	if err != nil || profile.Status != inventory.PromotionProfileStatusActive {
+		return serviceError(ErrNotPromoter, "Not an active promoter")
+	}
+	// Ban-silent mode also pauses the choice: neither side can be activated
+	// or forfeited while the promoter is banned.
+	if settlementPaused(c, dep, profile.UserID) {
+		return serviceError(ErrClaimNotAllowed, "Promoter account is restricted")
+	}
+
+	rewardsByOrder, err := dep.VASClient().ListPromotionRewardsByOrders(c, []int{s.OrderID})
+	if err != nil {
+		return serviceError(err, "Failed to load order rewards")
+	}
+	var cashReward, daysReward *inventory.PromotionReward
+	for _, reward := range rewardsByOrder[s.OrderID] {
+		if reward.PromoterID != profile.UserID {
+			continue
+		}
+		switch reward.Type {
+		case inventory.PromotionRewardTypeCash:
+			cashReward = reward
+		case inventory.PromotionRewardTypeDays:
+			daysReward = reward
+		}
+	}
+	if cashReward == nil && daysReward == nil {
+		return serviceError(ErrClaimNotAllowed, "No rewards found for this order")
+	}
+
+	switch s.Choice {
+	case "cash":
+		// Both sides must exist: forfeiting the pool without a cash reward
+		// to settle (e.g. cash percent was 0 for this order) would destroy
+		// value for nothing.
+		if cashReward == nil || daysReward == nil {
+			return serviceError(ErrClaimNotAllowed, "This order has no reward pair to choose from")
+		}
+		// The pool must be untouched: a partially redeemed pool cannot be
+		// forfeited for cash.
+		if daysReward.Status != inventory.PromotionRewardStatusPending &&
+			daysReward.Status != inventory.PromotionRewardStatusAvailable {
+			return serviceError(ErrClaimNotAllowed, "Value-pool reward is no longer claimable")
+		}
+		if daysReward.ValueRemaining != daysReward.ValueMinor {
+			return serviceError(ErrClaimNotAllowed, "Value pool was already redeemed")
+		}
+		// The cash reward must still be frozen (the settle gate holds it).
+		// Partial failures heal through the settle cron, which no longer
+		// sees a pending pool and unfreezes the cash on its own.
+		if cashReward.Status != inventory.PromotionRewardStatusFrozen {
+			return serviceError(ErrClaimNotAllowed, "Cash reward is no longer claimable")
+		}
+		ok, err := dep.VASClient().TransitionPromotionReward(c, daysReward.ID,
+			[]string{inventory.PromotionRewardStatusPending, inventory.PromotionRewardStatusAvailable},
+			inventory.PromotionRewardStatusCancelled,
+			&inventory.PromotionRewardTransition{Note: "user chose the cash reward"})
+		if err != nil {
+			return serviceError(err, "Failed to forfeit the value pool")
+		}
+		if !ok {
+			return serviceError(ErrClaimNotAllowed, "Reward type was already chosen")
+		}
+		// Settle the held-back cash reward now.
+		if _, err := dep.VASClient().TransitionPromotionReward(c, cashReward.ID,
+			[]string{inventory.PromotionRewardStatusFrozen},
+			inventory.PromotionRewardStatusAvailable,
+			&inventory.PromotionRewardTransition{Settled: true, Note: "user chose the cash reward"}); err != nil {
+			dep.Logger().Warning("Failed to settle cash reward %d after choice: %s", cashReward.ID, err)
+		}
+	case "days":
+		// Mirror of the cash branch: both sides must exist, and the cash
+		// reward must still be frozen. Reversing an already settled cash
+		// reward (admin enabled the mode mid-flight, or a retry healed it)
+		// would claw back money the promoter may already hold.
+		if cashReward == nil || daysReward == nil {
+			return serviceError(ErrClaimNotAllowed, "This order has no reward pair to choose from")
+		}
+		if cashReward.Status != inventory.PromotionRewardStatusFrozen {
+			return serviceError(ErrClaimNotAllowed, "Cash reward is no longer claimable")
+		}
+		if daysReward.Status != inventory.PromotionRewardStatusPending &&
+			daysReward.Status != inventory.PromotionRewardStatusAvailable {
+			return serviceError(ErrClaimNotAllowed, "Value-pool reward is no longer claimable")
+		}
+		ok, err := dep.VASClient().TransitionPromotionReward(c, cashReward.ID,
+			[]string{inventory.PromotionRewardStatusFrozen},
+			inventory.PromotionRewardStatusReversed,
+			&inventory.PromotionRewardTransition{Note: "user chose the value pool"})
+		if err != nil {
+			return serviceError(err, "Failed to forfeit the cash reward")
+		}
+		if !ok {
+			return serviceError(ErrClaimNotAllowed, "Reward type was already chosen")
+		}
+		// Activate the held-back value pool now.
+		if daysReward.Status == inventory.PromotionRewardStatusPending {
+			if _, err := dep.VASClient().TransitionPromotionReward(c, daysReward.ID,
+				[]string{inventory.PromotionRewardStatusPending},
+				inventory.PromotionRewardStatusAvailable,
+				&inventory.PromotionRewardTransition{Settled: true, Note: "user chose the value pool"}); err != nil {
+				dep.Logger().Warning("Failed to settle value reward %d after choice: %s", daysReward.ID, err)
+			}
+		}
+	}
+
+	return serializer.Response{Data: map[string]any{"chosen": s.Choice}}
+}
+
 // AdminListClaimsService lists value-pool redemptions in the admin console.
 type AdminListClaimsService struct {
 	Page       int    `form:"page" json:"page"`
