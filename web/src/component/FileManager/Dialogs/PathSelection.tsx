@@ -88,6 +88,12 @@ export const PathSelectionVariants: Record<string, PathSelectionVariant> = {
     disableSharedWithMe: true,
     disableTrash: true,
   },
+  shortlinkTargetFolder: {
+    indicator: "application:setting.shortlinkTargetFolderIn",
+    title: "application:setting.shortlinkTargetFolder",
+    disableSharedWithMe: true,
+    disableTrash: true,
+  },
 };
 
 export const SelectedFolderIndicator = ({ selectedFile, selectedPath, variant }: SelectedFolderIndicatorProps) => {

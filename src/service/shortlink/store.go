@@ -25,6 +25,9 @@ type Link struct {
 	FileID        int    `json:"file_id"`
 	FileName      string `json:"file_name"`
 	FileNameLive  string `json:"file_name_live"`
+	// FileType mirrors the direct link type: 0 = file, 1 = folder. The UI
+	// uses it to render the bound-target card (folder icon + caption).
+	FileType int `json:"file_type"`
 	OwnerID       int    `json:"owner_id"`
 	OwnerNick     string `json:"owner_nick"`
 	OwnerEmail    string `json:"owner_email"`
@@ -122,7 +125,8 @@ const linkColumns = `s.id, s.slug, s.direct_link_id, s.file_id, s.file_name, s.o
 s.force_download, s.enabled, s.invalidated, s.hits, s.last_access_at, s.last_ip,
 s.last_user_agent, s.last_referer, s.created_at, s.updated_at,
 COALESCE(d.name, ''), COALESCE(u.nick, ''), COALESCE(u.email, ''), s.remark, s.domain_id,
-s.expires_at, s.max_visits, s.hotlink_mode, s.hotlink_domains, s.hotlink_allow_empty`
+s.expires_at, s.max_visits, s.hotlink_mode, s.hotlink_domains, s.hotlink_allow_empty,
+COALESCE(d.type, 0)`
 
 const linkFrom = ` FROM short_links s
 LEFT JOIN direct_links d ON d.id = s.direct_link_id
@@ -341,7 +345,7 @@ func scanLink(rows entsql.Rows, settings Settings, siteBase string, dep dependen
 		&link.OwnerID, &link.CreatedBy, &forceDownload, &enabled, &invalidated, &link.Hits,
 		&lastAccess, &link.LastIP, &link.LastUserAgent, &link.LastReferer, &link.CreatedAt, &link.UpdatedAt,
 		&link.FileNameLive, &link.OwnerNick, &link.OwnerEmail, &link.Remark, &link.DomainID,
-		&expiresAt, &maxVisits, &link.HotlinkMode, &hotlinkDomains, &hotlinkAllowEmpty); err != nil {
+		&expiresAt, &maxVisits, &link.HotlinkMode, &hotlinkDomains, &hotlinkAllowEmpty, &link.FileType); err != nil {
 		return nil, fmt.Errorf("failed to scan short link row: %w", err)
 	}
 

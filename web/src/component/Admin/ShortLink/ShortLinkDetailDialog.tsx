@@ -179,6 +179,9 @@ const ShortLinkDetailDialog = ({
     setVisits([]);
     setVisitTotal(0);
     setTab(initialTab ?? 0);
+    // Switching links must also drop the pending target-kind chooser, so the
+    // next link never inherits a chooser meant for the previous one.
+    setPickOpen(false);
   }, [link.id, initialTab]);
 
   // Debounce the search input: the response races are guarded by the seq.
@@ -439,9 +442,22 @@ const ShortLinkDetailDialog = ({
       .finally(() => setBusy(false));
   };
 
-  // The card in the settings tab opens the file picker; the picked file is
-  // applied immediately, mirroring the overview card's tap-to-edit behaviour.
+  // Replacing the target asks what kind of thing to bind first: folder links
+  // and file links go through different pickers (folder = browse-and-confirm
+  // directory picker, file = dedicated single-file picker). The bound target
+  // kind decides which option is highlighted.
+  const [pickOpen, setPickOpen] = useState(false);
+  const isFolderTarget = (link.file_type ?? 0) === 1;
+
+  // The card in the settings tab opens the target-kind chooser; the picked
+  // file or folder is applied immediately, mirroring the overview card's
+  // tap-to-edit behaviour.
   const pickTarget = () => {
+    setPickOpen(true);
+  };
+
+  const pickTargetFile = () => {
+    setPickOpen(false);
     dispatch(selectPath("shortlinkTarget", "", true))
       .then((path) => {
         if (path) {
@@ -450,6 +466,49 @@ const ShortLinkDetailDialog = ({
       })
       .catch(() => undefined);
   };
+
+  const pickTargetFolder = () => {
+    setPickOpen(false);
+    // The folder picker resolves the directory the user browsed into.
+    dispatch(selectPath("shortlinkTargetFolder", "", false))
+      .then((path) => {
+        if (path) {
+          replaceTarget(path);
+        }
+      })
+      .catch(() => undefined);
+  };
+
+  // The bound-target card (overview + settings tabs): folder links render the
+  // folder icon and a "bound folder" caption, file links keep the file icon
+  // and the size suffix.
+  const boundTargetCard = () => (
+    <Paper variant="outlined">
+      <ButtonBase
+        sx={{ width: "100%", textAlign: "left", p: 1.5, borderRadius: 1 }}
+        disabled={busy}
+        onClick={pickTarget}
+      >
+        <Stack direction="row" alignItems="center" spacing={1.5} sx={{ width: "100%" }}>
+          <FileIcon
+            file={{ type: isFolderTarget ? FileType.folder : FileType.file, name: link.file_name_live || link.file_name || "" }}
+            iconProps={{ fontSize: "medium" }}
+            sx={{ flexShrink: 0 }}
+          />
+          <Box sx={{ minWidth: 0, flex: 1 }}>
+            <Typography variant="body2" noWrap>
+              {link.file_name_live || link.file_name || "-"}
+            </Typography>
+            <Typography variant="caption" color="text.secondary" noWrap sx={{ display: "block" }}>
+              {isFolderTarget ? t("shortlink.boundFolder") : t("shortlink.boundFile")}
+              {!isFolderTarget && link.file_size ? ` · ${sizeToString(link.file_size)}` : ""}
+            </Typography>
+          </Box>
+          <Edit fontSize="small" sx={{ color: "text.secondary", flexShrink: 0 }} />
+        </Stack>
+      </ButtonBase>
+    </Paper>
+  );
 
   const blacklist = () => {
     setBusy(true);
@@ -577,31 +636,7 @@ const ShortLinkDetailDialog = ({
               </Typography>
 
               <Stack spacing={0.75} sx={{ mt: 2 }}>
-                <Paper variant="outlined">
-                  <ButtonBase
-                    sx={{ width: "100%", textAlign: "left", p: 1.5, borderRadius: 1 }}
-                    disabled={busy}
-                    onClick={pickTarget}
-                  >
-                    <Stack direction="row" alignItems="center" spacing={1.5} sx={{ width: "100%" }}>
-                      <FileIcon
-                        file={{ type: FileType.file, name: link.file_name_live || link.file_name || "" }}
-                        iconProps={{ fontSize: "medium" }}
-                        sx={{ flexShrink: 0 }}
-                      />
-                      <Box sx={{ minWidth: 0, flex: 1 }}>
-                        <Typography variant="body2" noWrap>
-                          {link.file_name_live || link.file_name || "-"}
-                        </Typography>
-                        <Typography variant="caption" color="text.secondary" noWrap sx={{ display: "block" }}>
-                          {t("shortlink.boundFile")}
-                          {link.file_size ? ` · ${sizeToString(link.file_size)}` : ""}
-                        </Typography>
-                      </Box>
-                      <Edit fontSize="small" sx={{ color: "text.secondary", flexShrink: 0 }} />
-                    </Stack>
-                  </ButtonBase>
-                </Paper>
+                {boundTargetCard()}
                 {isAdmin && (
                   <Typography variant="body2">
                     <strong>{t("shortlink.colOwner")}:</strong>{" "}
@@ -844,34 +879,11 @@ const ShortLinkDetailDialog = ({
               <Typography variant="caption" color="text.secondary" sx={{ display: "block", mb: 1 }}>
                 {t("shortlink.replaceTargetHint")}
               </Typography>
-              {/* Same card shape as the bound file in the overview tab: tap to
-              open the target picker, the new file lands after it resolves.
-              Placed first: replacing the bound file is the most common edit. */}
-              <Paper variant="outlined">
-                <ButtonBase
-                  sx={{ width: "100%", textAlign: "left", p: 1.5, borderRadius: 1 }}
-                  disabled={busy}
-                  onClick={pickTarget}
-                >
-                  <Stack direction="row" alignItems="center" spacing={1.5} sx={{ width: "100%" }}>
-                    <FileIcon
-                      file={{ type: FileType.file, name: link.file_name_live || link.file_name || "" }}
-                      iconProps={{ fontSize: "medium" }}
-                      sx={{ flexShrink: 0 }}
-                    />
-                    <Box sx={{ minWidth: 0, flex: 1 }}>
-                      <Typography variant="body2" noWrap>
-                        {link.file_name_live || link.file_name || "-"}
-                      </Typography>
-                      <Typography variant="caption" color="text.secondary" noWrap sx={{ display: "block" }}>
-                        {t("shortlink.boundFile")}
-                        {link.file_size ? ` · ${sizeToString(link.file_size)}` : ""}
-                      </Typography>
-                    </Box>
-                    <Edit fontSize="small" sx={{ color: "text.secondary", flexShrink: 0 }} />
-                  </Stack>
-                </ButtonBase>
-              </Paper>
+              {/* Same card shape as the bound target in the overview tab: tap
+              to open the target-kind chooser, the new file or folder lands
+              after it resolves. Placed first: replacing the bound target is
+              the most common edit. */}
+              {boundTargetCard()}
             </Box>
 
             <Stack direction={{ xs: "column", sm: "row" }} spacing={1.5} alignItems={{ sm: "flex-start" }}>
@@ -1119,6 +1131,70 @@ const ShortLinkDetailDialog = ({
           </Box>
         )}
       </DialogContent>
+
+      {/* Target-kind chooser: folder links and file links use different
+      pickers, so the kind has to be decided before browsing starts. The
+      currently bound kind is highlighted. */}
+      <Dialog open={pickOpen} onClose={() => setPickOpen(false)} maxWidth="xs" fullWidth>
+        <DialogTitle>{t("shortlink.pickTargetType")}</DialogTitle>
+        <DialogContent>
+          <Typography variant="caption" color="text.secondary" sx={{ display: "block", mb: 1.5 }}>
+            {t("shortlink.pickTargetTypeHint")}
+          </Typography>
+          <Stack spacing={1}>
+            <ButtonBase
+              sx={{
+                p: 1.5,
+                borderRadius: 1,
+                textAlign: "left",
+                border: "1px solid",
+                borderColor: isFolderTarget ? "primary.main" : "divider",
+              }}
+              onClick={pickTargetFolder}
+            >
+              <Stack direction="row" alignItems="center" spacing={1.5} sx={{ width: "100%" }}>
+                <FileIcon
+                  file={{ type: FileType.folder, name: "" }}
+                  iconProps={{ fontSize: "medium" }}
+                  sx={{ flexShrink: 0 }}
+                />
+                <Box sx={{ minWidth: 0, flex: 1 }}>
+                  <Typography variant="body2">{t("shortlink.pickTargetFolder")}</Typography>
+                  <Typography variant="caption" color="text.secondary" sx={{ display: "block" }}>
+                    {t("shortlink.pickTargetFolderHint")}
+                  </Typography>
+                </Box>
+                {isFolderTarget && <Chip size="small" label={t("shortlink.currentTarget")} sx={{ flexShrink: 0 }} />}
+              </Stack>
+            </ButtonBase>
+            <ButtonBase
+              sx={{
+                p: 1.5,
+                borderRadius: 1,
+                textAlign: "left",
+                border: "1px solid",
+                borderColor: !isFolderTarget ? "primary.main" : "divider",
+              }}
+              onClick={pickTargetFile}
+            >
+              <Stack direction="row" alignItems="center" spacing={1.5} sx={{ width: "100%" }}>
+                <FileIcon
+                  file={{ type: FileType.file, name: "" }}
+                  iconProps={{ fontSize: "medium" }}
+                  sx={{ flexShrink: 0 }}
+                />
+                <Box sx={{ minWidth: 0, flex: 1 }}>
+                  <Typography variant="body2">{t("shortlink.pickTargetFile")}</Typography>
+                  <Typography variant="caption" color="text.secondary" sx={{ display: "block" }}>
+                    {t("shortlink.pickTargetFileHint")}
+                  </Typography>
+                </Box>
+                {!isFolderTarget && <Chip size="small" label={t("shortlink.currentTarget")} sx={{ flexShrink: 0 }} />}
+              </Stack>
+            </ButtonBase>
+          </Stack>
+        </DialogContent>
+      </Dialog>
 
       {isAdmin && (
         <Dialog open={clearOpen} onClose={() => setClearOpen(false)} maxWidth="xs" fullWidth>

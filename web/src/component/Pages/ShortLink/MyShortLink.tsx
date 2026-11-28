@@ -54,6 +54,8 @@ import CopyOutlined from "../../Icons/CopyOutlined";
 import DataHistogram from "../../Icons/DataHistogram";
 import Delete from "../../Icons/Delete";
 import Edit from "../../Icons/Edit";
+import FileIcon from "../../FileManager/Explorer/FileIcon";
+import { FileType } from "../../../api/explorer.ts";
 
 const MyShortLink = () => {
   const dispatch = useAppDispatch();
@@ -359,9 +361,27 @@ const MyShortLink = () => {
                       }}
                       sx={{ cursor: "pointer" }}
                     >
-                      <Typography variant="body2" color="primary.main" noWrap sx={{ maxWidth: 260 }}>
-                        {link.file_name_live || link.file_name || "-"}
-                      </Typography>
+                      <Stack
+                        direction="row"
+                        alignItems="center"
+                        spacing={0.75}
+                        sx={{ minWidth: 0, maxWidth: 280 }}
+                      >
+                        {/* Target kind at a glance, mirroring the admin list:
+                        folder links render the folder icon. Capped width keeps
+                        long names from stretching the column. */}
+                        <FileIcon
+                          file={{
+                            type: (link.file_type ?? 0) === 1 ? FileType.folder : FileType.file,
+                            name: link.file_name_live || link.file_name || "",
+                          }}
+                          iconProps={{ fontSize: "small" }}
+                          sx={{ flexShrink: 0 }}
+                        />
+                        <Typography variant="body2" color="primary.main" noWrap sx={{ minWidth: 0 }}>
+                          {link.file_name_live || link.file_name || "-"}
+                        </Typography>
+                      </Stack>
                       {link.remark && (
                         <Typography variant="caption" color="text.secondary" noWrap sx={{ display: "block" }}>
                           {link.remark}

@@ -58,6 +58,8 @@ import PageContainer from "../../Pages/PageContainer";
 import TimeBadge from "../../Common/TimeBadge";
 import Broom from "../../Icons/Broom";
 import CopyOutlined from "../../Icons/CopyOutlined";
+import FileIcon from "../../FileManager/Explorer/FileIcon";
+import { FileType } from "../../../api/explorer.ts";
 import ArrowClockwise from "../../Icons/ArrowClockwise";
 import Delete from "../../Icons/Delete";
 import Open from "../../Icons/Open";
@@ -706,9 +708,28 @@ const ShortLinkList = () => {
                   </TableCell>
                   {!isNarrow && (
                     <TableCell>
-                      <Typography variant="body2" noWrap sx={{ maxWidth: 260 }}>
-                        {link.file_name_live || link.file_name || "-"}
-                      </Typography>
+                      <Stack
+                        direction="row"
+                        alignItems="center"
+                        spacing={0.75}
+                        sx={{ minWidth: 0, maxWidth: 280 }}
+                      >
+                        {/* Target kind at a glance: folder links read like the
+                        drive listing instead of a bare file name. The stack is
+                        capped like the previous plain-text maxWidth so long
+                        names cannot stretch the column. */}
+                        <FileIcon
+                          file={{
+                            type: (link.file_type ?? 0) === 1 ? FileType.folder : FileType.file,
+                            name: link.file_name_live || link.file_name || "",
+                          }}
+                          iconProps={{ fontSize: "small" }}
+                          sx={{ flexShrink: 0 }}
+                        />
+                        <Typography variant="body2" noWrap sx={{ minWidth: 0 }}>
+                          {link.file_name_live || link.file_name || "-"}
+                        </Typography>
+                      </Stack>
                       {link.remark && (
                         <Typography variant="caption" color="text.secondary" noWrap sx={{ display: "block" }}>
                           {link.remark}

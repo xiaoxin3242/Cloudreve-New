@@ -45,7 +45,7 @@ const DirectLinks = () => {
   const [showFileName, setShowFileName] = useState(false);
   const [forceDownload, setForceDownload] = useState(false);
   const [copiedAll, setCopiedAll] = useState(false);
-  const [shortLinkTarget, setShortLinkTarget] = useState<{ uri: string; name: string } | null>(null);
+  const [shortLinkTarget, setShortLinkTarget] = useState<{ uri: string; name: string; folder?: boolean } | null>(null);
   // Optional password protection of a folder direct link.
   const [passwordTarget, setPasswordTarget] = useState<DirectLink | null>(null);
   const [passwordValue, setPasswordValue] = useState("");
@@ -213,7 +213,11 @@ const DirectLinks = () => {
               onShortLink={
                 shortlinkEnabled
                   ? (target) =>
-                      setShortLinkTarget({ uri: target.file_url, name: getDisplayName(target.file_url) })
+                      setShortLinkTarget({
+                        uri: target.file_url,
+                        name: getDisplayName(target.file_url),
+                        folder: target.is_folder,
+                      })
                   : undefined
               }
               onPassword={(target) => {
@@ -350,6 +354,7 @@ const DirectLinks = () => {
         open={Boolean(shortLinkTarget)}
         uri={shortLinkTarget?.uri}
         fileName={shortLinkTarget?.name}
+        folder={shortLinkTarget?.folder}
         onClose={() => setShortLinkTarget(null)}
       />
     </>

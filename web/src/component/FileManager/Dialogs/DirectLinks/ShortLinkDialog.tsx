@@ -41,13 +41,15 @@ interface ShortLinkDialogProps {
   open: boolean;
   uri?: string;
   fileName?: string;
+  /** True when the uri is a folder direct link: the bound card shows the folder icon and caption. */
+  folder?: boolean;
   onClose: () => void;
 }
 
 // ShortLinkDialog lets the owner turn a direct link into a short link without
 // leaving the direct link dialog. The keyword is optional: an empty value means
 // "generate a random one".
-const ShortLinkDialog = ({ open, uri, fileName, onClose }: ShortLinkDialogProps) => {
+const ShortLinkDialog = ({ open, uri, fileName, folder, onClose }: ShortLinkDialogProps) => {
   const { t } = useTranslation();
   const dispatch = useAppDispatch();
 
@@ -235,12 +237,13 @@ const ShortLinkDialog = ({ open, uri, fileName, onClose }: ShortLinkDialogProps)
         <DialogContent>
           <Stack spacing={2}>
             {fileName && (
-              // Same bound-file card as the admin detail dialog, minus the
-              // edit affordance: the picker dialog is opened separately.
+              // Same bound-target card as the admin detail dialog, minus the
+              // edit affordance: the picker dialog is opened separately. Folder
+              // links render the folder icon and a "bound folder" caption.
               <Paper variant="outlined" sx={{ borderRadius: 1 }}>
                 <Stack direction="row" alignItems="center" spacing={1.5} sx={{ width: "100%", p: 1.5 }}>
                   <FileIcon
-                    file={{ type: FileType.file, name: fileName }}
+                    file={{ type: folder ? FileType.folder : FileType.file, name: fileName }}
                     iconProps={{ fontSize: "medium" }}
                     sx={{ flexShrink: 0 }}
                   />
@@ -249,7 +252,7 @@ const ShortLinkDialog = ({ open, uri, fileName, onClose }: ShortLinkDialogProps)
                       {fileName}
                     </Typography>
                     <Typography variant="caption" color="text.secondary" noWrap sx={{ display: "block" }}>
-                      {t("application:shortlink.boundFile")}
+                      {folder ? t("application:shortlink.boundFolder") : t("application:shortlink.boundFile")}
                     </Typography>
                   </Box>
                 </Stack>

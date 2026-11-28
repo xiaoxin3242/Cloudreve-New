@@ -10,6 +10,8 @@ export interface ShortLink {
   file_name: string;
   /** Name read from the live direct link; empty when it was deleted. */
   file_name_live?: string;
+  /** Target kind behind the link: 0 = file, 1 = folder. */
+  file_type?: number;
   owner_id: number;
   owner_nick?: string;
   owner_email?: string;
