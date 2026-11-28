@@ -430,6 +430,8 @@ type (
 	ClaimParamCtx                  struct{}
 	ChooseRewardParamCtx           struct{}
 	ListMyClaimsParamCtx           struct{}
+	PayoutQRCodePreviewParamCtx    struct{}
+	DeletePayoutQRCodeParamCtx     struct{}
 	AdminListProfilesParamCtx      struct{}
 	AdminReviewProfileParamCtx     struct{}
 	AdminToggleProfileParamCtx     struct{}

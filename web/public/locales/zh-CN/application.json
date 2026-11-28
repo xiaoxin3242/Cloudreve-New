@@ -1808,6 +1808,8 @@
     "withdrawQRLabel": "收款码",
     "withdrawQRUpload": "上传收款码",
     "withdrawQRHint": "支持 jpg/png 图片，上传后可在列表中选择。",
+    "withdrawQRDelete": "删除",
+    "withdrawQRLimit": "最多只能保存 {{max}} 张收款码",
     "withdrawSubmit": "提交申请",
     "prevPage": "上一页",
     "nextPage": "下一页",

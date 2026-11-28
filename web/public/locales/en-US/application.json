@@ -1806,6 +1806,8 @@
     "withdrawQRLabel": "Payment QR code",
     "withdrawQRUpload": "Upload QR code",
     "withdrawQRHint": "jpg/png images supported; pick one from the list after uploading.",
+    "withdrawQRDelete": "Delete",
+    "withdrawQRLimit": "You can store up to {{max}} QR code images",
     "withdrawSubmit": "Submit request",
     "prevPage": "Previous",
     "nextPage": "Next",

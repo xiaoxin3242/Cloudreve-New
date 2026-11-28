@@ -29,6 +29,7 @@ var (
 	ErrPromotionClaimNotFound          = errors.New("promotion claim not found")
 	ErrPromotionClaimConflict          = errors.New("promotion claim status was changed by another operation")
 	ErrPromotionRewardValueConflict    = errors.New("promotion reward value is insufficient")
+	ErrPromotionQRCodeNotFound         = errors.New("promotion qr code not found")
 )
 
 // Promotion profile lifecycle states.
@@ -2153,4 +2154,139 @@ func (c *vasClient) TransitionPromotionClaim(ctx context.Context, id int, from [
 		return false, err
 	}
 	return affected > 0, nil
+}
+
+// PromotionQRCode links a promoter to a payout QR code image archived in the
+// admin-configured drive. Independent from the refund QR code archive so the
+// promotion payout flow has its own storage location and limits.
+type PromotionQRCode struct {
+	ID        int       `json:"id"`
+	CreatedAt time.Time `json:"created_at"`
+	UserID    int       `json:"user_id"`
+	FileID    int64     `json:"file_id"`
+	Path      string    `json:"path"`
+	Size      int64     `json:"size"`
+	Mime      string    `json:"mime"`
+}
+
+const promotionQrcodeColumns = `id, created_at, user_id, file_id, path, size, mime`
+
+func (c *vasClient) CreatePromotionQRCode(ctx context.Context, code *PromotionQRCode) (*PromotionQRCode, error) {
+	now := time.Now()
+	query, args := c.rebind(
+		`INSERT INTO promotion_qrcodes (created_at, updated_at, user_id, file_id, path, size, mime)
+		 VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		now, now, code.UserID, code.FileID, code.Path, code.Size, code.Mime)
+	lastID, err := c.insertReturningID(ctx, query, args...)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create promotion qr code: %w", err)
+	}
+	code.ID = int(lastID)
+	code.CreatedAt = now
+	return code, nil
+}
+
+func (c *vasClient) promotionQrcodeScan(rows *entsql.Rows) (*PromotionQRCode, error) {
+	var q PromotionQRCode
+	if err := rows.Scan(&q.ID, &q.CreatedAt, &q.UserID, &q.FileID, &q.Path, &q.Size, &q.Mime); err != nil {
+		return nil, err
+	}
+	return &q, nil
+}
+
+func (c *vasClient) ListPromotionQRCodes(ctx context.Context, userID int) ([]*PromotionQRCode, error) {
+	query, args := c.rebind(
+		`SELECT `+promotionQrcodeColumns+` FROM promotion_qrcodes WHERE user_id = ? AND deleted_at IS NULL ORDER BY id DESC`, userID)
+	rows := new(entsql.Rows)
+	if err := c.client.Driver().Query(ctx, query, args, rows); err != nil {
+		return nil, fmt.Errorf("failed to list promotion qr codes: %w", err)
+	}
+	defer rows.Close()
+
+	res := make([]*PromotionQRCode, 0, 4)
+	for rows.Next() {
+		q, err := c.promotionQrcodeScan(rows)
+		if err != nil {
+			return nil, err
+		}
+		res = append(res, q)
+	}
+	return res, rows.Err()
+}
+
+// GetPromotionQRCode looks up one QR code with an ownership filter.
+func (c *vasClient) GetPromotionQRCode(ctx context.Context, id, userID int) (*PromotionQRCode, error) {
+	query, args := c.rebind(
+		`SELECT `+promotionQrcodeColumns+` FROM promotion_qrcodes WHERE id = ? AND user_id = ? AND deleted_at IS NULL`, id, userID)
+	rows := new(entsql.Rows)
+	if err := c.client.Driver().Query(ctx, query, args, rows); err != nil {
+		return nil, fmt.Errorf("failed to get promotion qr code: %w", err)
+	}
+	defer rows.Close()
+	if !rows.Next() {
+		if err := rows.Err(); err != nil {
+			return nil, err
+		}
+		return nil, ErrPromotionQRCodeNotFound
+	}
+	return c.promotionQrcodeScan(rows)
+}
+
+// GetPromotionQRCodeByID looks up one QR code without an ownership filter;
+// callers (admin preview) enforce access themselves. Soft-deleted rows are
+// still returned on purpose: historical withdrawal rows keep referencing the
+// code, and the physical file stays in the archive drive, so admins must be
+// able to re-render the image of an already-reviewed payout.
+func (c *vasClient) GetPromotionQRCodeByID(ctx context.Context, id int) (*PromotionQRCode, error) {
+	query, args := c.rebind(
+		`SELECT `+promotionQrcodeColumns+` FROM promotion_qrcodes WHERE id = ?`, id)
+	rows := new(entsql.Rows)
+	if err := c.client.Driver().Query(ctx, query, args, rows); err != nil {
+		return nil, fmt.Errorf("failed to get promotion qr code: %w", err)
+	}
+	defer rows.Close()
+	if !rows.Next() {
+		if err := rows.Err(); err != nil {
+			return nil, err
+		}
+		return nil, ErrPromotionQRCodeNotFound
+	}
+	return c.promotionQrcodeScan(rows)
+}
+
+func (c *vasClient) DeletePromotionQRCode(ctx context.Context, id, userID int) error {
+	now := time.Now()
+	query, args := c.rebind(
+		`UPDATE promotion_qrcodes SET deleted_at = ?, updated_at = ? WHERE id = ? AND user_id = ? AND deleted_at IS NULL`,
+		now, now, id, userID)
+	var res sql.Result
+	if err := c.client.Driver().Exec(ctx, query, args, &res); err != nil {
+		return fmt.Errorf("failed to delete promotion qr code: %w", err)
+	}
+	affected, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if affected == 0 {
+		return ErrPromotionQRCodeNotFound
+	}
+	return nil
+}
+
+func (c *vasClient) CountPromotionQRCodes(ctx context.Context, userID int) (int, error) {
+	query, args := c.rebind(
+		`SELECT COUNT(*) FROM promotion_qrcodes WHERE user_id = ? AND deleted_at IS NULL`, userID)
+	rows := new(entsql.Rows)
+	if err := c.client.Driver().Query(ctx, query, args, rows); err != nil {
+		return 0, fmt.Errorf("failed to count promotion qr codes: %w", err)
+	}
+	defer rows.Close()
+	if !rows.Next() {
+		return 0, rows.Err()
+	}
+	var n int
+	if err := rows.Scan(&n); err != nil {
+		return 0, err
+	}
+	return n, nil
 }

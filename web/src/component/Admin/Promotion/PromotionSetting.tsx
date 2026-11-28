@@ -50,7 +50,7 @@ import {
   AdminPromotionWithdrawal,
   PromotionClaim,
 } from "../../../api/promotion";
-import { refundAdminQRCodePreview } from "../../../api/refund";
+import { promotionAdminQRCodePreview } from "../../../api/promotion";
 import { isTrueVal } from "../../../session/utils";
 import { useAppDispatch, useAppSelector } from "../../../redux/hooks";
 import { ConfigLoadState } from "../../../redux/siteConfigSlice";
@@ -88,6 +88,10 @@ const PROMO_SETTING_KEYS = [
   "promotion_cash_percent",
   "promotion_withdraw_min_minor",
   "promotion_withdraw_methods",
+  "promotion_qrcode_folder",
+  "promotion_qrcode_owner_uid",
+  "promotion_qrcode_max_size",
+  "promotion_qrcode_max_per_user",
   "promotion_days_percent",
   "promotion_days_cap",
   "promotion_days_permanent_mode",
@@ -407,6 +411,14 @@ const PreviewGroupsEditor = ({ value, onChange }: { value?: string; onChange: (v
             key={idx}
             draggable
             onDragStart={(e) => {
+              // Text selection inside the name/product inputs must not start a
+              // card drag; only drags originating from the card surface count.
+              const target = e.target as HTMLElement | null;
+              if (target && ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName)) {
+                e.preventDefault();
+                setDragIndex(null);
+                return;
+              }
               setDragIndex(idx);
               e.dataTransfer.effectAllowed = "move";
               try {
@@ -785,6 +797,22 @@ const SettingsTab = () => {
             fullWidth
           />
         </Grid2>
+      </Grid2>
+      <Divider />
+      <Typography variant="subtitle2">{t("promotion.sectionQrcode")}</Typography>
+      <Grid2 container spacing={2}>
+        <Grid2 size={{ xs: 12, sm: 6, md: 4 }}>
+          <DenseFilledTextField
+            label={t("promotion.setQrcodeFolder")}
+            value={settings["promotion_qrcode_folder"] ?? ""}
+            onChange={(e) => setValue("promotion_qrcode_folder", e.target.value)}
+            helperText={t("promotion.setQrcodeFolderHint")}
+            fullWidth
+          />
+        </Grid2>
+        {numField("promotion_qrcode_owner_uid", t("promotion.setQrcodeOwner"), 1, undefined, t("promotion.setQrcodeOwnerHint"))}
+        {numField("promotion_qrcode_max_size", t("promotion.setQrcodeMaxSize"), 1, undefined, t("promotion.setQrcodeMaxSizeHint"))}
+        {numField("promotion_qrcode_max_per_user", t("promotion.setQrcodeMaxPerUser"), 1, undefined, t("promotion.setQrcodeMaxPerUserHint"))}
       </Grid2>
       <Divider />
       <Typography variant="subtitle2">{t("promotion.sectionDays")}</Typography>
@@ -1247,7 +1275,7 @@ const WithdrawalsTab = () => {
   const { t } = useTranslation("dashboard");
   const money = useFmtMinor();
   const dispatch = useAppDispatch();
-  const qrLoader = useCallback((id: number) => dispatch(refundAdminQRCodePreview(id)), [dispatch]);
+  const qrLoader = useCallback((id: number) => dispatch(promotionAdminQRCodePreview(id)), [dispatch]);
   const [withdrawals, setWithdrawals] = useState<AdminPromotionWithdrawal[]>([]);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);

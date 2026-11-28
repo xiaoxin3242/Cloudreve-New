@@ -1067,6 +1067,8 @@
     "withdrawQRLabel": "رمز QR للدفع",
     "withdrawQRUpload": "رفع رمز QR",
     "withdrawQRHint": "يُدعم صور jpg/png؛ اختر واحدة من القائمة بعد الرفع.",
+    "withdrawQRDelete": "حذف",
+    "withdrawQRLimit": "يمكنك حفظ ما يصل إلى {{max}} من صور رمز QR",
     "withdrawSubmit": "إرسال الطلب",
     "prevPage": "السابق",
     "nextPage": "التالي",

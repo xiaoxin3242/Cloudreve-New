@@ -1268,6 +1268,8 @@
     "withdrawQRLabel": "Codice QR di pagamento",
     "withdrawQRUpload": "Carica codice QR",
     "withdrawQRHint": "Sono supportate immagini jpg/png; dopo il caricamento, scegline una dall'elenco.",
+    "withdrawQRDelete": "Elimina",
+    "withdrawQRLimit": "Puoi salvare fino a {{max}} immagini di codice QR",
     "withdrawSubmit": "Invia richiesta",
     "prevPage": "Indietro",
     "nextPage": "Avanti",

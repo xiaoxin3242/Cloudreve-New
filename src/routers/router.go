@@ -1275,6 +1275,24 @@ func initMasterRouter(dep dependency.Dep) *gin.Engine {
 				controllers.FromQuery[promotionsvc.ListMyWithdrawalsService](promotionsvc.ListMyWithdrawalsParamCtx{}),
 				controllers.PromotionListMyWithdrawals,
 			)
+			promotionGroup.GET("qrcodes",
+				middleware.LoginRequired(),
+				controllers.PromotionListQRCodes,
+			)
+			promotionGroup.POST("qrcodes",
+				middleware.LoginRequired(),
+				controllers.PromotionUploadQRCode,
+			)
+			promotionGroup.GET("qrcodes/:id/preview",
+				middleware.LoginRequired(),
+				controllers.FromUri[promotionsvc.PayoutQRCodePreviewService](promotionsvc.PayoutQRCodePreviewParamCtx{}),
+				controllers.PromotionQRCodePreview,
+			)
+			promotionGroup.POST("qrcodes/delete",
+				middleware.LoginRequired(),
+				controllers.FromJSON[promotionsvc.DeletePayoutQRCodeService](promotionsvc.DeletePayoutQRCodeParamCtx{}),
+				controllers.PromotionDeleteQRCode,
+			)
 			promotionGroup.GET("rank",
 				middleware.LoginRequired(),
 				controllers.FromQuery[promotionsvc.RankService](promotionsvc.RankParamCtx{}),
@@ -1371,6 +1389,10 @@ func initMasterRouter(dep dependency.Dep) *gin.Engine {
 					adminPromotion.GET("claims",
 						controllers.FromQuery[promotionsvc.AdminListClaimsService](promotionsvc.AdminListClaimsParamCtx{}),
 						controllers.PromotionAdminListClaims,
+					)
+					adminPromotion.GET("qrcodes/:id/preview",
+						controllers.FromUri[promotionsvc.PayoutQRCodePreviewService](promotionsvc.PayoutQRCodePreviewParamCtx{}),
+						controllers.PromotionAdminQRCodePreview,
 					)
 					adminPromotion.POST("claims/revoke",
 						middleware.RequiredScopes(types.ScopeAdminWrite),

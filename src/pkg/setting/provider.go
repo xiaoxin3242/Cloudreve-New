@@ -1233,6 +1233,13 @@ type PromotionSetting struct {
 	WithdrawMinMinor int64    `json:"promotion_withdraw_min_minor"`
 	WithdrawMethods  []string `json:"promotion_withdraw_methods"`
 
+	// Payout QR code archive: an independent storage separate from the
+	// refund QR code archive, with its own folder / owner / limits.
+	QRCodeFolder     string `json:"promotion_qrcode_folder"`
+	QRCodeOwnerUID   int    `json:"promotion_qrcode_owner_uid"`
+	QRCodeMaxSize    int64  `json:"promotion_qrcode_max_size"`
+	QRCodeMaxPerUser int    `json:"promotion_qrcode_max_per_user"`
+
 	// Days mode
 	DaysPercent        int    `json:"promotion_days_percent"`
 	DaysCap            int    `json:"promotion_days_cap"`
@@ -1460,6 +1467,11 @@ func (s *settingProvider) Promotion(ctx context.Context) *PromotionSetting {
 		RegisterCookieDays: cookieDays,
 		PromoTexts:         promoTexts,
 		PreviewGroups:      validGroups,
+
+		QRCodeFolder:     s.getStringCompat(ctx, "promotion_qrcode_folder", "promotion_qrcode_folder", "/推介收款码"),
+		QRCodeOwnerUID:   s.getIntCompat(ctx, "promotion_qrcode_owner_uid", "promotion_qrcode_owner_uid", 1),
+		QRCodeMaxSize:    int64(s.getIntCompat(ctx, "promotion_qrcode_max_size", "promotion_qrcode_max_size", 2097152)),
+		QRCodeMaxPerUser: s.getIntCompat(ctx, "promotion_qrcode_max_per_user", "promotion_qrcode_max_per_user", 3),
 	}
 }
 

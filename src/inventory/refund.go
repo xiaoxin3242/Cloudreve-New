@@ -20,21 +20,21 @@ const (
 
 // RefundRequest is a user's refund claim for one fulfilled order.
 type RefundRequest struct {
-	ID           int       `json:"id"`
-	CreatedAt    time.Time `json:"created_at"`
-	UpdatedAt    time.Time `json:"updated_at"`
-	PaymentID    int       `json:"payment_id"`
-	UserID       int       `json:"user_id"`
-	Status       string    `json:"status"`
-	Amount       int64     `json:"amount"` // Final refund amount in the currency min unit, admin-adjustable.
-	ChannelID    string    `json:"channel_id"`
-	ChannelName  string    `json:"channel_name"`
-	AccountInfo  string    `json:"account_info"` // Bank/WeChat account text, or empty when a QR code is used.
-	QRCodeID     *int      `json:"qrcode_id"`    // Reference to refund_qrcodes when the user uploaded a QR code.
-	UserNote     string    `json:"user_note"`
-	AdminNote    string    `json:"admin_note"`
-	CalcSnapshot string    `json:"calc_snapshot"` // JSON: how the amount was computed at request time.
-	HandledBy    *int      `json:"handled_by"`
+	ID           int        `json:"id"`
+	CreatedAt    time.Time  `json:"created_at"`
+	UpdatedAt    time.Time  `json:"updated_at"`
+	PaymentID    int        `json:"payment_id"`
+	UserID       int        `json:"user_id"`
+	Status       string     `json:"status"`
+	Amount       int64      `json:"amount"` // Final refund amount in the currency min unit, admin-adjustable.
+	ChannelID    string     `json:"channel_id"`
+	ChannelName  string     `json:"channel_name"`
+	AccountInfo  string     `json:"account_info"` // Bank/WeChat account text, or empty when a QR code is used.
+	QRCodeID     *int       `json:"qrcode_id"`    // Reference to refund_qrcodes when the user uploaded a QR code.
+	UserNote     string     `json:"user_note"`
+	AdminNote    string     `json:"admin_note"`
+	CalcSnapshot string     `json:"calc_snapshot"` // JSON: how the amount was computed at request time.
+	HandledBy    *int       `json:"handled_by"`
 	HandledAt    *time.Time `json:"handled_at"`
 }
 
@@ -450,11 +450,11 @@ func (c *vasClient) GetStoragePackByID(ctx context.Context, id int) (*StoragePac
 		return nil, ErrStoragePackNotFound
 	}
 	var (
-		p        StoragePack
-		userID   sql.NullInt64
-		payID    sql.NullInt64
-		expire   sql.NullTime
-		active   sql.NullTime
+		p      StoragePack
+		userID sql.NullInt64
+		payID  sql.NullInt64
+		expire sql.NullTime
+		active sql.NullTime
 	)
 	if err := rows.Scan(&p.ID, &p.Name, &active, &expire, &p.Size, &userID, &payID); err != nil {
 		return nil, err

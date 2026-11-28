@@ -152,11 +152,11 @@ func UserShortLinkPolicy(c *gin.Context) {
 			RandomLength int   `json:"random_length"`
 			Weight       int64 `json:"weight"`
 		} `json:"default_domain"`
-		MaskIP      bool `json:"mask_ip"`
-		VisitSearch bool `json:"visit_search"`
-		BlockAdmin  bool `json:"block_admin"`
-		BlockUser   bool `json:"block_user"`
-		HotlinkUser bool `json:"hotlink_user"`
+		MaskIP       bool `json:"mask_ip"`
+		VisitSearch  bool `json:"visit_search"`
+		BlockAdmin   bool `json:"block_admin"`
+		BlockUser    bool `json:"block_user"`
+		HotlinkUser  bool `json:"hotlink_user"`
 		HotlinkAdmin bool `json:"hotlink_admin"`
 		// Optional folder direct link features: the dialogs hide the
 		// controls when the admin switched them off.
@@ -1658,8 +1658,8 @@ type shortLinkSettingsView struct {
 	HotlinkUser   bool   `json:"hotlink_user"`
 	HotlinkAdmin  bool   `json:"hotlink_admin"`
 	// The default domain's own slug rules and picker weight.
-	DefaultMinLength int  `json:"default_min_length"`
-	DefaultMaxLength int  `json:"default_max_length"`
+	DefaultMinLength int   `json:"default_min_length"`
+	DefaultMaxLength int   `json:"default_max_length"`
 	DefaultWeight    int64 `json:"default_weight"`
 	// Optional folder direct link feature switches.
 	FolderLinkPassword bool `json:"folder_link_password"`
@@ -1677,31 +1677,31 @@ func AdminShortLinkSettings(c *gin.Context) {
 	}
 	s := shortlink.LoadSettings(c, dep)
 	c.JSON(200, serializer.Response{Data: shortLinkSettingsView{
-		Enabled:       s.Enabled,
-		Prefix:        s.Prefix,
-		AllowCustom:   s.AllowCustom,
-		Length:        s.Length,
-		Domain:        s.Domain,
-		ForceDownload: s.ForceDownload,
-		CollectVisits: s.CollectVisits,
-		RetentionDays: s.RetentionDays,
-		RateLimit:     s.UserRateLimit,
-		IPRateLimit:   s.IPRateLimit,
-		ReservedWords: strings.Join(s.ReservedWords, ","),
-		Symbols:       s.SymbolSet(),
-		DomainHint:    s.DomainHint,
-		MaskIP:        s.MaskIP,
-		VisitSearch:   s.VisitSearch,
-		BlockAdmin:    s.BlockAdmin,
-		BlockUser:     s.BlockUser,
-		HotlinkUser:   s.HotlinkUser,
-		HotlinkAdmin:  s.HotlinkAdmin,
-		DefaultMinLength: s.DefaultMinLength,
-		DefaultMaxLength: s.DefaultMaxLength,
-		DefaultWeight:    s.DefaultWeight,
+		Enabled:            s.Enabled,
+		Prefix:             s.Prefix,
+		AllowCustom:        s.AllowCustom,
+		Length:             s.Length,
+		Domain:             s.Domain,
+		ForceDownload:      s.ForceDownload,
+		CollectVisits:      s.CollectVisits,
+		RetentionDays:      s.RetentionDays,
+		RateLimit:          s.UserRateLimit,
+		IPRateLimit:        s.IPRateLimit,
+		ReservedWords:      strings.Join(s.ReservedWords, ","),
+		Symbols:            s.SymbolSet(),
+		DomainHint:         s.DomainHint,
+		MaskIP:             s.MaskIP,
+		VisitSearch:        s.VisitSearch,
+		BlockAdmin:         s.BlockAdmin,
+		BlockUser:          s.BlockUser,
+		HotlinkUser:        s.HotlinkUser,
+		HotlinkAdmin:       s.HotlinkAdmin,
+		DefaultMinLength:   s.DefaultMinLength,
+		DefaultMaxLength:   s.DefaultMaxLength,
+		DefaultWeight:      s.DefaultWeight,
 		FolderLinkPassword: s.FolderLinkPassword,
 		FolderLinkReadme:   s.FolderLinkReadme,
-		Ready:         shortlink.Ready(),
+		Ready:              shortlink.Ready(),
 	}})
 }
 

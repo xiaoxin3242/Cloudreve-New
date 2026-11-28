@@ -1377,6 +1377,8 @@
     "withdrawQRLabel": "收款碼",
     "withdrawQRUpload": "上傳收款碼",
     "withdrawQRHint": "支援 jpg/png 圖片，上傳後可在清單中選擇。",
+    "withdrawQRDelete": "刪除",
+    "withdrawQRLimit": "最多只能儲存 {{max}} 張收款碼",
     "withdrawSubmit": "提交申請",
     "prevPage": "上一頁",
     "nextPage": "下一頁",

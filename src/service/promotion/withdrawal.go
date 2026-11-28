@@ -72,7 +72,9 @@ func (s *CreateWithdrawalService) Create(c *gin.Context) serializer.Response {
 
 	var qrcodeID *int
 	if s.QrcodeID > 0 {
-		qr, qrErr := dep.VASClient().GetRefundQRCode(c, s.QrcodeID, user.ID)
+		// Payout codes live in the promotion archive, independent from the
+		// refund one.
+		qr, qrErr := dep.VASClient().GetPromotionQRCode(c, s.QrcodeID, user.ID)
 		if qrErr != nil {
 			return serviceError(ErrWithdrawDisabled, "Invalid payout QR code")
 		}

@@ -54,6 +54,25 @@ func (s *ListRewardsService) List(c *gin.Context) serializer.Response {
 		return serviceError(err, "Failed to list rewards")
 	}
 
+	// The reward-choice switch pairs the two rewards of one referred order,
+	// which may land on different ledger pages; a same-page lookup would hide
+	// the switch button whenever the pair spans a page break. Resolve the
+	// counterpart status once for the whole page instead.
+	orderIDs := make([]int, 0, len(result.Rewards))
+	seenOrder := make(map[int]struct{}, len(result.Rewards))
+	for _, reward := range result.Rewards {
+		if reward.OrderID != nil && *reward.OrderID > 0 {
+			if _, dup := seenOrder[*reward.OrderID]; !dup {
+				seenOrder[*reward.OrderID] = struct{}{}
+				orderIDs = append(orderIDs, *reward.OrderID)
+			}
+		}
+	}
+	rewardsByOrder, err := dep.VASClient().ListPromotionRewardsByOrders(c, orderIDs)
+	if err != nil {
+		return serviceError(err, "Failed to list rewards")
+	}
+
 	views := make([]map[string]any, 0, len(result.Rewards))
 	for _, reward := range result.Rewards {
 		view := map[string]any{
@@ -73,6 +92,31 @@ func (s *ListRewardsService) List(c *gin.Context) serializer.Response {
 		}
 		if reward.OrderID != nil {
 			view["order_id"] = *reward.OrderID
+			// pair_switchable mirrors the server-side preconditions of the
+			// reward-choice switch for this row's counterpart: the switch
+			// validates everything again when it actually runs, this flag
+			// only decides whether the button renders.
+			for _, pair := range rewardsByOrder[*reward.OrderID] {
+				if pair.Type == reward.Type {
+					continue
+				}
+				switchable := false
+				if reward.Type == "cash" {
+					// Cash held frozen by the settle gate; the days
+					// counterpart must still be awaiting confirmation.
+					switchable = reward.Status == inventory.PromotionRewardStatusFrozen &&
+						pair.Status == inventory.PromotionRewardStatusPending
+				} else {
+					// Days side: awaiting confirmation, or a fully unconsumed
+					// pool; the cash counterpart must be held frozen.
+					daysReady := reward.Status == inventory.PromotionRewardStatusPending ||
+						(reward.Status == inventory.PromotionRewardStatusAvailable &&
+							reward.ValueRemaining == reward.ValueMinor && reward.ValueMinor > 0)
+					switchable = daysReady && pair.Status == inventory.PromotionRewardStatusFrozen
+				}
+				view["pair_switchable"] = switchable
+				break
+			}
 		}
 		views = append(views, view)
 	}

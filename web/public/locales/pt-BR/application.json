@@ -1274,6 +1274,8 @@
     "withdrawQRLabel": "QR Code de pagamento",
     "withdrawQRUpload": "Enviar QR Code",
     "withdrawQRHint": "Imagens jpg/png são aceitas; após o envio, selecione uma na lista.",
+    "withdrawQRDelete": "Excluir",
+    "withdrawQRLimit": "Você pode salvar até {{max}} imagens de código QR",
     "withdrawSubmit": "Enviar solicitação",
     "prevPage": "Anterior",
     "nextPage": "Próxima",

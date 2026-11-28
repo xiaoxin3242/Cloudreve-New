@@ -1274,6 +1274,8 @@
     "withdrawQRLabel": "결제 QR 코드",
     "withdrawQRUpload": "QR 코드 업로드",
     "withdrawQRHint": "jpg/png 이미지를 지원합니다. 업로드 후 목록에서 선택하세요.",
+    "withdrawQRDelete": "삭제",
+    "withdrawQRLimit": "QR 코드 이미지는 최대 {{max}}개까지 저장할 수 있습니다",
     "withdrawSubmit": "신청 제출",
     "prevPage": "이전",
     "nextPage": "다음",

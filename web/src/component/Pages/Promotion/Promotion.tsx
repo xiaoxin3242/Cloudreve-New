@@ -30,6 +30,7 @@ import {
   Typography,
 } from "@mui/material";
 import { QRCodeSVG } from "qrcode.react";
+import Close from "@mui/icons-material/Close";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router-dom";
@@ -51,10 +52,14 @@ import {
   promotionRewardPreview,
   PromotionRewardPreviewEntry,
   PromotionRewardPreviewGroup,
+  promotionListQRCodes,
+  promotionUploadQRCode,
+  promotionDeleteQRCode,
+  promotionQRCodePreview,
+  PromotionQRCode,
   promotionChooseRewardType,
   PromotionWithdrawal,
 } from "../../../api/promotion";
-import { refundListQRCodes, refundQRCodePreview, refundUploadQRCode, RefundQRCode } from "../../../api/refund";
 import { AppError } from "../../../api/request";
 import { DenseFilledTextField, NoWrapTableCell, StyledTableContainerPaper } from "../../Common/StyledComponents";
 import QRCodePreview from "../../Common/QRCodePreview";
@@ -98,7 +103,7 @@ const StatCard = ({ label, value, hint }: { label: string; value: string; hint?:
       <Typography variant="caption" color="text.secondary">
         {label}
       </Typography>
-      <Typography variant="h6" fontWeight={600}>
+      <Typography variant="h6" fontWeight={600} sx={{ overflowWrap: "anywhere" }}>
         {value}
       </Typography>
       {hint && (
@@ -136,8 +141,10 @@ const Promotion = () => {
   const [withdrawError, setWithdrawError] = useState("");
   const [withdrawMethod, setWithdrawMethod] = useState("");
   const [withdrawAccount, setWithdrawAccount] = useState("");
-  const [myCodes, setMyCodes] = useState<RefundQRCode[]>([]);
+  const [myCodes, setMyCodes] = useState<PromotionQRCode[]>([]);
   const [qrMaxSize, setQrMaxSize] = useState<number>();
+  const [qrMaxPerUser, setQrMaxPerUser] = useState<number>();
+  const [qrDeleting, setQrDeleting] = useState<number>();
   const [withdrawQRID, setWithdrawQRID] = useState<number>();
   const [withdrawUploading, setWithdrawUploading] = useState(false);
   const [withdrawSubmitting, setWithdrawSubmitting] = useState(false);
@@ -317,7 +324,7 @@ const Promotion = () => {
 
   // Stable loader identity: QRCodePreview re-fetches whenever the loader
   // function reference changes, so an inline arrow would flash on every render.
-  const qrLoader = useCallback((id: number) => dispatch(refundQRCodePreview(id)), [dispatch]);
+  const qrLoader = useCallback((id: number) => dispatch(promotionQRCodePreview(id)), [dispatch]);
 
   // ------------------------------------------------------------------
   // Withdrawal dialog
@@ -329,10 +336,12 @@ const Promotion = () => {
     setWithdrawAccount("");
     setWithdrawQRID(undefined);
     setWithdrawOpen(true);
-    dispatch(refundListQRCodes())
+    // Payout QR codes use the dedicated promotion archive.
+    dispatch(promotionListQRCodes())
       .then((res) => {
         setMyCodes(res?.codes ?? []);
         setQrMaxSize(res?.max_size);
+        setQrMaxPerUser(res?.max_per_user);
         if (res?.codes?.length) {
           setWithdrawQRID(res.codes[0].id);
         }
@@ -345,8 +354,14 @@ const Promotion = () => {
       setWithdrawError(t("application:refund.qrcodeTooLarge"));
       return;
     }
+    // Front-end mirror of the backend per-user cap: the upload button is also
+    // disabled, so this is just a safety net against stale lists.
+    if (qrMaxPerUser && qrMaxPerUser > 0 && myCodes.length >= qrMaxPerUser) {
+      setWithdrawError(t("promotion.withdrawQRLimit", { max: qrMaxPerUser }));
+      return;
+    }
     setWithdrawUploading(true);
-    dispatch(refundUploadQRCode(file))
+    dispatch(promotionUploadQRCode(file))
       .then((qr) => {
         if (qr?.id) {
           setMyCodes((prev) => [qr, ...prev]);
@@ -355,6 +370,24 @@ const Promotion = () => {
       })
       .catch(() => undefined)
       .finally(() => setWithdrawUploading(false));
+  };
+
+  // Remove one stored payout QR code; when the removed one was selected,
+  // fall back to the first remaining code so the submit button stays honest.
+  const deleteWithdrawQR = (id: number) => {
+    setQrDeleting(id);
+    dispatch(promotionDeleteQRCode(id))
+      .then(() => {
+        setMyCodes((prev) => {
+          const next = prev.filter((q) => q.id !== id);
+          if (withdrawQRID === id) {
+            setWithdrawQRID(next[0]?.id);
+          }
+          return next;
+        });
+      })
+      .catch(() => undefined)
+      .finally(() => setQrDeleting(undefined));
   };
 
   const submitWithdrawal = () => {
@@ -1233,41 +1266,44 @@ const Promotion = () => {
                           />
                         </NoWrapTableCell>
                         <NoWrapTableCell align="right">
-                          {r.type === "days" && r.status === "available" && (r.value_remaining ?? 0) > 0 && (
-                            <Button size="small" variant="outlined" onClick={() => openClaimDialog(r)}>
-                              {t("promotion.claimBtn")}
-                            </Button>
-                          )}
-                          {/* Claim-choice mode: switch this order to the other
-                              reward kind. Buttons only render when the same
-                              order actually holds a valid counterpart (cash
-                              held frozen by the settle gate, pool untouched),
-                              mirroring the backend preconditions. */}
-                          {choiceOn &&
-                            !!r.order_id &&
-                            r.type === "cash" &&
-                            r.status === "frozen" &&
-                            rewards.some(
-                              (x) =>
-                                x.order_id === r.order_id &&
-                                x.type === "days" &&
-                                (x.status === "pending" ||
-                                  (x.status === "available" && (x.value_remaining ?? 0) === (x.value_minor ?? 0) && (x.value_minor ?? 0) > 0)),
-                            ) && (
-                              <Button size="small" onClick={() => setChoiceTarget({ orderId: r.order_id!, choice: "days", productName: r.product_name })}>
-                                {t("promotion.chooseAsDays")}
+                          {/* A row may hold both the claim and the choice-switch
+                              action; wrap them on narrow screens instead of
+                              stretching the column wider than the table. */}
+                          <Stack
+                            direction="row"
+                            spacing={0.5}
+                            justifyContent="flex-end"
+                            alignItems="center"
+                            useFlexGap
+                            flexWrap="wrap"
+                          >
+                            {r.type === "days" && r.status === "available" && (r.value_remaining ?? 0) > 0 && (
+                              <Button size="small" variant="outlined" onClick={() => openClaimDialog(r)}>
+                                {t("promotion.claimBtn")}
                               </Button>
                             )}
-                          {choiceOn &&
-                            !!r.order_id &&
-                            r.type === "days" &&
-                            (r.status === "pending" ||
-                              (r.status === "available" && (r.value_remaining ?? 0) === (r.value_minor ?? 0) && (r.value_minor ?? 0) > 0)) &&
-                            rewards.some((x) => x.order_id === r.order_id && x.type === "cash" && x.status === "frozen") && (
-                              <Button size="small" onClick={() => setChoiceTarget({ orderId: r.order_id!, choice: "cash", productName: r.product_name })}>
-                                {t("promotion.chooseAsCash")}
-                              </Button>
-                            )}
+                            {/* Claim-choice mode: switch this order to the other
+                                reward kind. The per-row pair_switchable flag is
+                                resolved server-side across pages, mirroring the
+                                backend preconditions (cash held frozen by the
+                                settle gate, pool untouched). */}
+                            {choiceOn &&
+                              !!r.order_id &&
+                              r.type === "cash" &&
+                              r.pair_switchable === true && (
+                                <Button size="small" onClick={() => setChoiceTarget({ orderId: r.order_id!, choice: "days", productName: r.product_name })}>
+                                  {t("promotion.chooseAsDays")}
+                                </Button>
+                              )}
+                            {choiceOn &&
+                              !!r.order_id &&
+                              r.type === "days" &&
+                              r.pair_switchable === true && (
+                                <Button size="small" onClick={() => setChoiceTarget({ orderId: r.order_id!, choice: "cash", productName: r.product_name })}>
+                                  {t("promotion.chooseAsCash")}
+                                </Button>
+                              )}
+                          </Stack>
                         </NoWrapTableCell>
                       </TableRow>
                     ))}
@@ -1504,36 +1540,78 @@ const Promotion = () => {
                 {myCodes.map((qr) => (
                   <Box
                     key={qr.id}
-                    onClick={() => setWithdrawQRID(qr.id)}
-                    sx={{
-                      p: 0.5,
-                      borderRadius: 1,
-                      cursor: "pointer",
-                      border: (theme) =>
-                        withdrawQRID === qr.id
-                          ? `2px solid ${theme.palette.primary.main}`
-                          : `1px solid ${theme.palette.divider}`,
-                    }}
+                    sx={{ position: "relative", flexShrink: 0 }}
                   >
-                    <QRCodePreview id={qr.id} loader={qrLoader} size={64} />
+                    <Box
+                      onClick={() => setWithdrawQRID(qr.id)}
+                      sx={{
+                        p: 0.5,
+                        borderRadius: 1,
+                        cursor: "pointer",
+                        border: (theme) =>
+                          withdrawQRID === qr.id
+                            ? `2px solid ${theme.palette.primary.main}`
+                            : `1px solid ${theme.palette.divider}`,
+                      }}
+                    >
+                      <QRCodePreview id={qr.id} loader={qrLoader} size={64} />
+                    </Box>
+                    <Tooltip title={t("promotion.withdrawQRDelete")} arrow>
+                      <IconButton
+                        size="small"
+                        aria-label={t("promotion.withdrawQRDelete")}
+                        disabled={qrDeleting === qr.id}
+                        onClick={() => deleteWithdrawQR(qr.id)}
+                        sx={{
+                          position: "absolute",
+                          top: -8,
+                          right: -8,
+                          p: 0.4,
+                          bgcolor: "background.paper",
+                          border: (theme) => `1px solid ${theme.palette.divider}`,
+                          "&:hover": { color: "error.main", borderColor: "error.main" },
+                        }}
+                      >
+                        {qrDeleting === qr.id ? <CircularProgress size={12} /> : <Close sx={{ fontSize: 14 }} />}
+                      </IconButton>
+                    </Tooltip>
                   </Box>
                 ))}
-                <Button component="label" variant="outlined" size="small" disabled={withdrawUploading}>
-                  {withdrawUploading ? <CircularProgress size={18} /> : t("promotion.withdrawQRUpload")}
-                  <input
-                    type="file"
-                    accept="image/png,image/jpeg"
-                    hidden
-                    onChange={(e) => {
-                      const file = e.target.files?.[0];
-                      if (file) uploadWithdrawQR(file);
-                      e.target.value = "";
-                    }}
-                  />
-                </Button>
+                <Tooltip
+                  title={
+                    qrMaxPerUser && qrMaxPerUser > 0 && myCodes.length >= qrMaxPerUser
+                      ? t("promotion.withdrawQRLimit", { max: qrMaxPerUser })
+                      : ""
+                  }
+                  disableHoverListener={!qrMaxPerUser || myCodes.length < qrMaxPerUser}
+                  arrow
+                >
+                  <span>
+                    <Button
+                      component="label"
+                      variant="outlined"
+                      size="small"
+                      disabled={withdrawUploading || (!!qrMaxPerUser && qrMaxPerUser > 0 && myCodes.length >= qrMaxPerUser)}
+                    >
+                      {withdrawUploading ? <CircularProgress size={18} /> : t("promotion.withdrawQRUpload")}
+                      <input
+                        type="file"
+                        accept="image/png,image/jpeg"
+                        hidden
+                        onChange={(e) => {
+                          const file = e.target.files?.[0];
+                          if (file) uploadWithdrawQR(file);
+                          e.target.value = "";
+                        }}
+                      />
+                    </Button>
+                  </span>
+                </Tooltip>
               </Stack>
               <Typography variant="caption" color="text.secondary">
-                {t("promotion.withdrawQRHint")}
+                {qrMaxPerUser && qrMaxPerUser > 0 && myCodes.length >= qrMaxPerUser
+                  ? t("promotion.withdrawQRLimit", { max: qrMaxPerUser })
+                  : t("promotion.withdrawQRHint")}
               </Typography>
             </Box>
           </Stack>

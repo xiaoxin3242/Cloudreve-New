@@ -1084,6 +1084,8 @@
     "withdrawQRLabel": "Kod QR płatności",
     "withdrawQRUpload": "Prześlij kod QR",
     "withdrawQRHint": "Obsługiwane obrazy jpg/png; po przesłaniu wybierz jeden z listy.",
+    "withdrawQRDelete": "Usuń",
+    "withdrawQRLimit": "Możesz zapisać maksymalnie {{max}} obrazów kodów QR",
     "withdrawSubmit": "Złóż wniosek",
     "prevPage": "Poprzednia",
     "nextPage": "Następna",

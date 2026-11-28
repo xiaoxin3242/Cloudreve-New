@@ -1107,6 +1107,8 @@
     "withdrawQRLabel": "受取QRコード",
     "withdrawQRUpload": "QRコードをアップロード",
     "withdrawQRHint": "jpg/png 画像に対応。アップロード後、一覧から選択してください。",
+    "withdrawQRDelete": "削除",
+    "withdrawQRLimit": "QRコード画像は最大 {{max}} 枚まで保存できます",
     "withdrawSubmit": "申請を送信",
     "prevPage": "前へ",
     "nextPage": "次へ",

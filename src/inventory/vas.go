@@ -296,6 +296,15 @@ type (
 		// CountRefundQRCodes counts a user's stored codes.
 		CountRefundQRCodes(ctx context.Context, userID int) (int, error)
 
+		// Promotion payout QR codes: an archive independent from the refund
+		// one, with its own storage folder / owner / limits.
+		CreatePromotionQRCode(ctx context.Context, code *PromotionQRCode) (*PromotionQRCode, error)
+		ListPromotionQRCodes(ctx context.Context, userID int) ([]*PromotionQRCode, error)
+		GetPromotionQRCode(ctx context.Context, id, userID int) (*PromotionQRCode, error)
+		GetPromotionQRCodeByID(ctx context.Context, id int) (*PromotionQRCode, error)
+		DeletePromotionQRCode(ctx context.Context, id, userID int) error
+		CountPromotionQRCodes(ctx context.Context, userID int) (int, error)
+
 		// GetStoragePackByID looks up one storage pack.
 		GetStoragePackByID(ctx context.Context, id int) (*StoragePack, error)
 		// DeleteStoragePackByID removes a storage pack purchased by an order.

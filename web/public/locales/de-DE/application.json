@@ -1272,6 +1272,8 @@
     "withdrawQRLabel": "Zahlungs-QR-Code",
     "withdrawQRUpload": "QR-Code hochladen",
     "withdrawQRHint": "jpg/png-Bilder werden unterstützt; wählen Sie nach dem Hochladen einen aus der Liste aus.",
+    "withdrawQRDelete": "Löschen",
+    "withdrawQRLimit": "Sie können maximal {{max}} QR-Code-Bilder speichern",
     "withdrawSubmit": "Antrag absenden",
     "prevPage": "Zurück",
     "nextPage": "Weiter",

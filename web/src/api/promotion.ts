@@ -76,6 +76,10 @@ export interface PromotionReward {
   confirm_source?: "manual" | "auto";
   confirmed_at?: string;
   confirm_expires?: string;
+  // True when the same order's counterpart reward (the other kind) is in the
+  // state required by the reward-choice switch. Resolved server-side so the
+  // button still renders when the pair spans a ledger page break.
+  pair_switchable?: boolean;
   invitee: { id: string; name: string; masked?: boolean };
 }
 
@@ -518,6 +522,65 @@ export function adminRevokePromotionClaim(id: number): ThunkResponse<unknown> {
   return async (dispatch, _getState) => {
     return await dispatch(
       send(`/admin/promotion/claims/revoke`, { method: "POST", data: { id } }, { ...defaultOpts }),
+    );
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Payout QR codes (promotion archive, independent from the refund one)
+// ---------------------------------------------------------------------------
+
+export interface PromotionQRCode {
+  id: number;
+  created_at: string;
+  user_id: number;
+  file_id: number;
+  path: string;
+  size: number;
+  mime: string;
+}
+
+export function promotionListQRCodes(): ThunkResponse<{
+  codes: PromotionQRCode[];
+  max_size: number;
+  max_per_user: number;
+}> {
+  return async (dispatch, _getState) => {
+    return await dispatch(send(`/promotion/qrcodes`, { method: "GET" }, { ...defaultOpts }));
+  };
+}
+
+export function promotionUploadQRCode(file: File): ThunkResponse<PromotionQRCode> {
+  const form = new FormData();
+  form.append("file", file);
+  return async (dispatch, _getState) => {
+    return await dispatch(send(`/promotion/qrcodes`, { method: "POST", data: form }, { ...defaultOpts }));
+  };
+}
+
+export function promotionDeleteQRCode(id: number): ThunkResponse<void> {
+  return async (dispatch, _getState) => {
+    return await dispatch(
+      send(`/promotion/qrcodes/delete`, { method: "POST", data: { id } }, { ...defaultOpts }),
+    );
+  };
+}
+
+export interface PromotionQRCodePreview {
+  url: string;
+  expires: number;
+}
+
+export function promotionQRCodePreview(id: number): ThunkResponse<PromotionQRCodePreview> {
+  return async (dispatch, _getState) => {
+    return await dispatch(send(`/promotion/qrcodes/${id}/preview`, { method: "GET" }, { ...defaultOpts }));
+  };
+}
+
+export function promotionAdminQRCodePreview(id: number): ThunkResponse<PromotionQRCodePreview> {
+  return async (dispatch, _getState) => {
+    return await dispatch(
+      send(`/admin/promotion/qrcodes/${id}/preview`, { method: "GET" }, { ...defaultOpts }),
     );
   };
 }

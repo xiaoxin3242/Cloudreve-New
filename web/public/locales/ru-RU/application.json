@@ -1274,6 +1274,8 @@
     "withdrawQRLabel": "QR-код для оплаты",
     "withdrawQRUpload": "Загрузить QR-код",
     "withdrawQRHint": "Поддерживаются изображения jpg/png; после загрузки выберите один из списка.",
+    "withdrawQRDelete": "Удалить",
+    "withdrawQRLimit": "Можно сохранить не более {{max}} изображений QR-кодов",
     "withdrawSubmit": "Отправить запрос",
     "prevPage": "Назад",
     "nextPage": "Вперёд",

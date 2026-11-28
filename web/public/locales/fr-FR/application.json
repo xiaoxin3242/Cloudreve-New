@@ -1274,6 +1274,8 @@
     "withdrawQRLabel": "Code QR de paiement",
     "withdrawQRUpload": "Téléverser le code QR",
     "withdrawQRHint": "Images jpg/png prises en charge ; choisissez-en une dans la liste après le téléversement.",
+    "withdrawQRDelete": "Supprimer",
+    "withdrawQRLimit": "Vous pouvez stocker jusqu'à {{max}} images de code QR",
     "withdrawSubmit": "Soumettre la demande",
     "prevPage": "Précédent",
     "nextPage": "Suivant",

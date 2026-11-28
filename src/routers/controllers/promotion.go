@@ -164,3 +164,36 @@ func PromotionAdminRevokeClaim(c *gin.Context) {
 	res := service.Revoke(c)
 	c.JSON(http.StatusOK, res)
 }
+
+// PromotionListQRCodes lists the promoter's payout QR codes and limits.
+func PromotionListQRCodes(c *gin.Context) {
+	service := promotion.ListPayoutQRCodesService{}
+	res := service.List(c)
+	c.JSON(http.StatusOK, res)
+}
+
+// PromotionUploadQRCode archives one payout QR code image.
+func PromotionUploadQRCode(c *gin.Context) {
+	service := promotion.UploadPayoutQRCodeService{}
+	res := service.Upload(c)
+	c.JSON(http.StatusOK, res)
+}
+
+// PromotionDeleteQRCode soft-deletes one of the promoter's QR codes.
+func PromotionDeleteQRCode(c *gin.Context) {
+	service := ParametersFromContext[*promotion.DeletePayoutQRCodeService](c, promotion.DeletePayoutQRCodeParamCtx{})
+	res := service.Delete(c)
+	c.JSON(http.StatusOK, res)
+}
+
+// PromotionQRCodePreview returns the owner-visible QR code image URL.
+func PromotionQRCodePreview(c *gin.Context) {
+	service := ParametersFromContext[*promotion.PayoutQRCodePreviewService](c, promotion.PayoutQRCodePreviewParamCtx{})
+	c.JSON(200, service.Preview(c, false))
+}
+
+// PromotionAdminQRCodePreview returns the QR code image URL for admins.
+func PromotionAdminQRCodePreview(c *gin.Context) {
+	service := ParametersFromContext[*promotion.PayoutQRCodePreviewService](c, promotion.PayoutQRCodePreviewParamCtx{})
+	c.JSON(200, service.Preview(c, true))
+}

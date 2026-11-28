@@ -152,6 +152,19 @@ func EnsureVASSchema(ctx context.Context, client *ent.Client, l logging.Logger) 
   ` + "`mime`" + ` varchar(64) NULL,
   PRIMARY KEY (` + "`id`" + `)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+			`CREATE TABLE IF NOT EXISTS ` + "`promotion_qrcodes`" + ` (
+  ` + "`id`" + ` bigint NOT NULL AUTO_INCREMENT,
+  ` + "`created_at`" + ` datetime NOT NULL,
+  ` + "`updated_at`" + ` datetime NOT NULL,
+  ` + "`deleted_at`" + ` datetime NULL,
+  ` + "`user_id`" + ` bigint NOT NULL,
+  ` + "`file_id`" + ` bigint NOT NULL,
+  ` + "`path`" + ` text NOT NULL,
+  ` + "`size`" + ` bigint NOT NULL DEFAULT 0,
+  ` + "`mime`" + ` varchar(64) NULL,
+  PRIMARY KEY (` + "`id`" + `),
+  KEY ` + "`promotion_qrcodes_user_id`" + ` (` + "`user_id`" + `, ` + "`id`" + `)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
 		}
 	case dialect.Postgres:
 		statements = []string{
@@ -257,6 +270,19 @@ func EnsureVASSchema(ctx context.Context, client *ent.Client, l logging.Logger) 
   PRIMARY KEY ("id")
 )`,
 			`CREATE INDEX IF NOT EXISTS "refund_qrcodes_user_id" ON "refund_qrcodes" ("user_id", "id")`,
+			`CREATE TABLE IF NOT EXISTS "promotion_qrcodes" (
+  "id" bigserial NOT NULL,
+  "created_at" timestamptz NOT NULL,
+  "updated_at" timestamptz NOT NULL,
+  "deleted_at" timestamptz NULL,
+  "user_id" bigint NOT NULL,
+  "file_id" bigint NOT NULL,
+  "path" text NOT NULL,
+  "size" bigint NOT NULL DEFAULT 0,
+  "mime" varchar(64) NULL,
+  PRIMARY KEY ("id")
+)`,
+			`CREATE INDEX IF NOT EXISTS "promotion_qrcodes_user_id" ON "promotion_qrcodes" ("user_id", "id")`,
 		}
 	default:
 		statements = []string{
@@ -362,6 +388,18 @@ func EnsureVASSchema(ctx context.Context, client *ent.Client, l logging.Logger) 
   ` + "`mime`" + ` varchar(64) NULL
 )`,
 			`CREATE INDEX IF NOT EXISTS ` + "`refund_qrcodes_user_id`" + ` ON ` + "`refund_qrcodes`" + ` (` + "`user_id`" + `, ` + "`id`" + `)`,
+			`CREATE TABLE IF NOT EXISTS ` + "`promotion_qrcodes`" + ` (
+  ` + "`id`" + ` integer NOT NULL PRIMARY KEY AUTOINCREMENT,
+  ` + "`created_at`" + ` datetime NOT NULL,
+  ` + "`updated_at`" + ` datetime NOT NULL,
+  ` + "`deleted_at`" + ` datetime NULL,
+  ` + "`user_id`" + ` integer NOT NULL,
+  ` + "`file_id`" + ` integer NOT NULL,
+  ` + "`path`" + ` text NOT NULL,
+  ` + "`size`" + ` integer NOT NULL DEFAULT 0,
+  ` + "`mime`" + ` varchar(64) NULL
+)`,
+			`CREATE INDEX IF NOT EXISTS ` + "`promotion_qrcodes_user_id`" + ` ON ` + "`promotion_qrcodes`" + ` (` + "`user_id`" + `, ` + "`id`" + `)`,
 		}
 	}
 

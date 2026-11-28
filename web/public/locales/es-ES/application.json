@@ -1270,6 +1270,8 @@
     "withdrawQRLabel": "Código QR de pago",
     "withdrawQRUpload": "Subir código QR",
     "withdrawQRHint": "Se admiten imágenes jpg/png; después de subirla puedes elegirla en la lista.",
+    "withdrawQRDelete": "Eliminar",
+    "withdrawQRLimit": "Puede guardar hasta {{max}} imágenes de código QR",
     "withdrawSubmit": "Enviar solicitud",
     "prevPage": "Anterior",
     "nextPage": "Siguiente",
