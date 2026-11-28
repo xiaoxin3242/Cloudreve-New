@@ -352,6 +352,9 @@ const Settings = () => {
                     "mail_audit_violation_template",
                     "mail_audit_appeal_approved_template",
                     "mail_audit_appeal_rejected_template",
+                    "mail_promotion_apply_result_template",
+                    "mail_promotion_reward_template",
+                    "mail_promotion_withdrawal_result_template",
                   ]}
                 >
                   <Email />
