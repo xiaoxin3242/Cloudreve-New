@@ -115,21 +115,24 @@ type (
 
 	// OverviewResponse is the first screen of /promotion.
 	OverviewResponse struct {
-		Enabled            bool            `json:"enabled"`
-		CashEnabled        bool            `json:"cash_enabled"`
-		DaysEnabled        bool            `json:"days_enabled"`
-		ApplyReview        bool            `json:"apply_review"`
-		IntroHTML          string          `json:"intro_html,omitempty"`
-		ConfirmDays        int             `json:"confirm_days"`
-		RankEnabled        bool            `json:"rank_enabled"`
-		RankMask           bool            `json:"rank_mask"`
-		WithdrawMin        int64           `json:"withdraw_min_minor"`
-		WithdrawMethods    []string        `json:"withdraw_methods"`
-		ConfirmNoticeHTML  string          `json:"confirm_notice_html,omitempty"`
-		NoRefundNoticeHTML string          `json:"no_refund_notice_html,omitempty"`
-		Profile            *ProfileView    `json:"profile"`
-		PromoTexts         []PromoTextView `json:"promo_texts"`
-		Stats              *StatsView      `json:"stats,omitempty"`
+		Enabled            bool     `json:"enabled"`
+		CashEnabled        bool     `json:"cash_enabled"`
+		DaysEnabled        bool     `json:"days_enabled"`
+		ApplyReview        bool     `json:"apply_review"`
+		IntroHTML          string   `json:"intro_html,omitempty"`
+		ConfirmDays        int      `json:"confirm_days"`
+		RankEnabled        bool     `json:"rank_enabled"`
+		RankMask           bool     `json:"rank_mask"`
+		WithdrawMin        int64    `json:"withdraw_min_minor"`
+		WithdrawMethods    []string `json:"withdraw_methods"`
+		ConfirmNoticeHTML  string   `json:"confirm_notice_html,omitempty"`
+		NoRefundNoticeHTML string   `json:"no_refund_notice_html,omitempty"`
+		// ClaimGroupMode tells the frontend what happens to the current group
+		// when a different group is claimed: convert / discard.
+		ClaimGroupMode string          `json:"claim_group_mode,omitempty"`
+		Profile        *ProfileView    `json:"profile"`
+		PromoTexts     []PromoTextView `json:"promo_texts"`
+		Stats          *StatsView      `json:"stats,omitempty"`
 	}
 
 	StatsView struct {
@@ -143,6 +146,10 @@ type (
 		PaidMinor      int64 `json:"paid_minor"`
 		DaysGranted    int64 `json:"days_granted"`
 		DaysPending    int64 `json:"days_pending"`
+		// Value pool: claimable = settled days rewards not yet redeemed;
+		// pending = value awaiting order confirmation.
+		ClaimableValueMinor int64 `json:"claimable_value_minor"`
+		PendingValueMinor   int64 `json:"pending_value_minor"`
 	}
 )
 
@@ -259,6 +266,7 @@ func (s *OverviewService) Overview(c *gin.Context) serializer.Response {
 		WithdrawMethods:    cfg.WithdrawMethods,
 		ConfirmNoticeHTML:  cfg.ConfirmNoticeHTML,
 		NoRefundNoticeHTML: cfg.NoRefundNoticeHTML,
+		ClaimGroupMode:     cfg.ClaimGroupMode,
 		PromoTexts:         []PromoTextView{},
 	}
 
@@ -305,16 +313,18 @@ func buildStatsView(c context.Context, dep dependency.Dep, promoterID int) (*Sta
 	}
 
 	return &StatsView{
-		PV:             pv,
-		UV:             uv,
-		Registrations:  registrations,
-		Paid:           paid,
-		AvailableMinor: summary.AvailableMinor,
-		FrozenMinor:    summary.FrozenMinor,
-		LockedMinor:    summary.LockedMinor,
-		PaidMinor:      summary.PaidMinor,
-		DaysGranted:    summary.DaysGranted,
-		DaysPending:    summary.DaysPending,
+		PV:                  pv,
+		UV:                  uv,
+		Registrations:       registrations,
+		Paid:                paid,
+		AvailableMinor:      summary.AvailableMinor,
+		FrozenMinor:         summary.FrozenMinor,
+		LockedMinor:         summary.LockedMinor,
+		PaidMinor:           summary.PaidMinor,
+		DaysGranted:         summary.DaysGranted,
+		DaysPending:         summary.DaysPending,
+		ClaimableValueMinor: summary.ClaimableValueMinor,
+		PendingValueMinor:   summary.PendingValueMinor,
 	}, nil
 }
 
@@ -413,6 +423,8 @@ type (
 	CreateWithdrawalParamCtx       struct{}
 	ListMyWithdrawalsParamCtx      struct{}
 	RankParamCtx                   struct{}
+	ClaimParamCtx                  struct{}
+	ListMyClaimsParamCtx           struct{}
 	AdminListProfilesParamCtx      struct{}
 	AdminReviewProfileParamCtx     struct{}
 	AdminToggleProfileParamCtx     struct{}
@@ -420,4 +432,6 @@ type (
 	AdminReverseRewardParamCtx     struct{}
 	AdminListWithdrawalsParamCtx   struct{}
 	AdminResolveWithdrawalParamCtx struct{}
+	AdminListClaimsParamCtx        struct{}
+	AdminRevokeClaimParamCtx       struct{}
 )

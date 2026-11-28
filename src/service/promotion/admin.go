@@ -204,6 +204,8 @@ func (s *AdminListRewardsService) List(c *gin.Context) serializer.Response {
 			"cash_percent":      reward.CashPercent,
 			"cash_amount_minor": reward.CashAmountMinor,
 			"days":              reward.Days,
+			"value_minor":       reward.ValueMinor,
+			"value_remaining":   reward.ValueRemaining,
 			"status":            reward.Status,
 			"settled_at":        isoTime(reward.SettledAt),
 			"reversed_at":       isoTime(reward.ReversedAt),
@@ -262,9 +264,16 @@ func (s *AdminReverseRewardService) Reverse(c *gin.Context) serializer.Response 
 			return serviceError(ErrRewardNotReversible, "Reward already handed out; recover offline")
 		}
 	case inventory.PromotionRewardTypeDays:
+		// Value-pool rewards: pending (unconfirmed order) cancels outright;
+		// available (claimable credit) reverses like cash.
+		from := []string{inventory.PromotionRewardStatusPending}
+		to := inventory.PromotionRewardStatusCancelled
+		if reward.Status == inventory.PromotionRewardStatusAvailable {
+			from = []string{inventory.PromotionRewardStatusAvailable}
+			to = inventory.PromotionRewardStatusReversed
+		}
 		ok, err := dep.VASClient().TransitionPromotionReward(c, reward.ID,
-			[]string{inventory.PromotionRewardStatusPending},
-			inventory.PromotionRewardStatusCancelled,
+			from, to,
 			&inventory.PromotionRewardTransition{Note: note})
 		if err != nil {
 			return serviceError(err, "Failed to cancel reward")

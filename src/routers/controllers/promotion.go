@@ -31,6 +31,13 @@ func PromotionPromoTexts(c *gin.Context) {
 	c.JSON(http.StatusOK, res)
 }
 
+// PromotionRewardPreview lists every product/spec with its reward rules.
+func PromotionRewardPreview(c *gin.Context) {
+	service := promotion.RewardPreviewService{}
+	res := service.List(c)
+	c.JSON(http.StatusOK, res)
+}
+
 // PromotionReportVisit records one anonymous attributed visit.
 func PromotionReportVisit(c *gin.Context) {
 	service := ParametersFromContext[*promotion.ReportVisitService](c, promotion.ReportVisitParamCtx{})
@@ -70,6 +77,20 @@ func PromotionListMyWithdrawals(c *gin.Context) {
 func PromotionRank(c *gin.Context) {
 	service := ParametersFromContext[*promotion.RankService](c, promotion.RankParamCtx{})
 	res := service.Rank(c)
+	c.JSON(http.StatusOK, res)
+}
+
+// PromotionClaim redeems part of one value-pool reward for a product.
+func PromotionClaim(c *gin.Context) {
+	service := ParametersFromContext[*promotion.ClaimRewardService](c, promotion.ClaimParamCtx{})
+	res := service.Claim(c)
+	c.JSON(http.StatusOK, res)
+}
+
+// PromotionListMyClaims lists the promoter's own redemption history.
+func PromotionListMyClaims(c *gin.Context) {
+	service := ParametersFromContext[*promotion.ListMyClaimsService](c, promotion.ListMyClaimsParamCtx{})
+	res := service.List(c)
 	c.JSON(http.StatusOK, res)
 }
 
@@ -119,5 +140,19 @@ func PromotionAdminListWithdrawals(c *gin.Context) {
 func PromotionAdminResolveWithdrawal(c *gin.Context) {
 	service := ParametersFromContext[*promotion.AdminResolveWithdrawalService](c, promotion.AdminResolveWithdrawalParamCtx{})
 	res := service.Resolve(c)
+	c.JSON(http.StatusOK, res)
+}
+
+// PromotionAdminListClaims lists value-pool redemptions.
+func PromotionAdminListClaims(c *gin.Context) {
+	service := ParametersFromContext[*promotion.AdminListClaimsService](c, promotion.AdminListClaimsParamCtx{})
+	res := service.List(c)
+	c.JSON(http.StatusOK, res)
+}
+
+// PromotionAdminRevokeClaim cancels a redemption and restores the value.
+func PromotionAdminRevokeClaim(c *gin.Context) {
+	service := ParametersFromContext[*promotion.AdminRevokeClaimService](c, promotion.AdminRevokeClaimParamCtx{})
+	res := service.Revoke(c)
 	c.JSON(http.StatusOK, res)
 }

@@ -33,19 +33,27 @@ import { QRCodeSVG } from "qrcode.react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router-dom";
+import { useSnackbar } from "notistack";
 import {
   promotionApply,
+  promotionClaimReward,
   promotionCreateWithdrawal,
+  promotionListMyClaims,
   promotionListMyWithdrawals,
   promotionListRewards,
   promotionOverview,
+  PromotionClaim,
+  PromotionClaimConfirmInfo,
   PromotionOverviewResponse,
   PromotionRankEntry,
   PromotionReward,
   promotionRank,
+  promotionRewardPreview,
+  PromotionRewardPreviewEntry,
   PromotionWithdrawal,
 } from "../../../api/promotion";
 import { refundListQRCodes, refundQRCodePreview, refundUploadQRCode, RefundQRCode } from "../../../api/refund";
+import { AppError } from "../../../api/request";
 import { DenseFilledTextField, NoWrapTableCell, StyledTableContainerPaper } from "../../Common/StyledComponents";
 import QRCodePreview from "../../Common/QRCodePreview";
 import PageContainer from "../PageContainer";
@@ -137,6 +145,19 @@ const Promotion = () => {
   const [rankEntries, setRankEntries] = useState<PromotionRankEntry[]>([]);
   const [rankLoading, setRankLoading] = useState(false);
 
+  // Value-pool claims
+  const [claimTarget, setClaimTarget] = useState<PromotionReward | null>(null);
+  const [claimConfirm, setClaimConfirm] = useState<PromotionClaimConfirmInfo | undefined>();
+  const [claimError, setClaimError] = useState("");
+  const [claimSubmitting, setClaimSubmitting] = useState(false);
+  const [claims, setClaims] = useState<PromotionClaim[]>([]);
+  const [claimPage, setClaimPage] = useState(1);
+  const [claimTotal, setClaimTotal] = useState(0);
+  const { enqueueSnackbar } = useSnackbar();
+
+  // Reward rules preview (product/spec -> reward), visible pre-apply too.
+  const [preview, setPreview] = useState<PromotionRewardPreviewEntry[]>();
+
   // Dashboard tab (invite / promo texts / rewards / rank)
   const [tab, setTab] = useState("invite");
 
@@ -158,6 +179,7 @@ const Promotion = () => {
   const rewardsSeq = useRef(0);
   const withdrawSeq = useRef(0);
   const rankSeq = useRef(0);
+  const claimsSeq = useRef(0);
 
   const loadRewards = useCallback(
     (page: number) => {
@@ -215,9 +237,29 @@ const Promotion = () => {
     [dispatch],
   );
 
+  const loadClaims = useCallback(
+    (page: number) => {
+      const seq = ++claimsSeq.current;
+      dispatch(promotionListMyClaims(page, 10))
+        .then((res) => {
+          if (seq !== claimsSeq.current) return;
+          setClaims(res?.claims ?? []);
+          setClaimTotal(res?.total ?? 0);
+        })
+        .catch(() => undefined);
+    },
+    [dispatch],
+  );
+
   useEffect(() => {
     loadOverview();
   }, [loadOverview]);
+
+  useEffect(() => {
+    dispatch(promotionRewardPreview())
+      .then((res) => setPreview(res?.entries ?? []))
+      .catch(() => setPreview([]));
+  }, [dispatch]);
 
   const active = data?.profile?.status === "active";
 
@@ -225,8 +267,9 @@ const Promotion = () => {
     if (active) {
       loadRewards(1);
       loadWithdrawals(1);
+      loadClaims(1);
     }
-  }, [active, loadRewards, loadWithdrawals]);
+  }, [active, loadRewards, loadWithdrawals, loadClaims]);
 
   useEffect(() => {
     if (data?.rank_enabled) {
@@ -340,6 +383,156 @@ const Promotion = () => {
   };
 
   // ------------------------------------------------------------------
+  // Value-pool claim dialog
+  // ------------------------------------------------------------------
+  const openClaimDialog = (reward: PromotionReward) => {
+    setClaimTarget(reward);
+    setClaimConfirm(undefined);
+    setClaimError("");
+  };
+
+  const doClaim = (entry: PromotionRewardPreviewEntry, confirmed: boolean) => {
+    if (!claimTarget) return;
+    setClaimSubmitting(true);
+    setClaimError("");
+    dispatch(
+      promotionClaimReward({
+        reward_id: claimTarget.id,
+        product_type: entry.product_type,
+        product_id: entry.product_id,
+        spec_days: entry.spec_days,
+        confirmed,
+      }),
+    )
+      .then((res) => {
+        enqueueSnackbar(
+          t("promotion.claimSuccess", { name: res?.product_name || entry.product_name }),
+          { variant: "success" },
+        );
+        setClaimTarget(null);
+        loadRewards(1);
+        loadClaims(1);
+        loadOverview();
+      })
+      .catch((e: AppError) => {
+        // 41012: claiming a different group replaces the current membership;
+        // surface the admin-configured leftover-days policy for confirmation.
+        const info = e?.response?.data as PromotionClaimConfirmInfo | undefined;
+        if (e?.code === 41012 && info?.require_confirm) {
+          setClaimConfirm(info);
+          return;
+        }
+        setClaimError(e?.message || t("promotion.claimFailed"));
+      })
+      .finally(() => setClaimSubmitting(false));
+  };
+
+  // Claimable pool for the selected reward: every product/spec whose price
+  // fits into the reward's remaining value. Unaffordable entries stay visible
+  // but disabled, with the shortfall shown so users know how much is missing.
+  const renderClaimDialog = () => {
+    if (!claimTarget) return null;
+    const remaining = claimTarget.value_remaining ?? 0;
+    // Products without a duration (permanent offers) cannot be fulfilled by
+    // the value pool, so they are excluded from the claimable list.
+    const entries = (preview ?? []).filter((e) => e.days > 0);
+    return (
+      <Dialog
+        open
+        onClose={() => setClaimTarget(null)}
+        fullWidth
+        maxWidth="sm"
+        PaperProps={{ sx: { maxHeight: "85vh" } }}
+      >
+        <DialogTitle>{t("promotion.claimDialogTitle")}</DialogTitle>
+        <DialogContent dividers sx={{ pt: 1.5 }}>
+          <Stack spacing={1.5}>
+            <Box sx={{ display: "flex", flexWrap: "wrap", gap: 1, alignItems: "center" }}>
+              <Typography variant="body2" sx={{ minWidth: 0 }}>
+                {t("promotion.claimRewardLabel", { name: claimTarget.product_name || "-" })}
+              </Typography>
+              <Chip size="small" color="success" label={t("promotion.claimPoolBalance", { value: fmtMinor(remaining) })} />
+              <Box sx={{ flexGrow: 1 }} />
+            </Box>
+            {claimConfirm && (
+              <Alert severity="warning">
+                <Typography variant="body2">
+                  {t("promotion.claimSwitchWarn", { days: claimConfirm.leftover_days ?? 0 })}
+                </Typography>
+                <Typography variant="body2">
+                  {(claimConfirm.claim_group_convert ?? true)
+                    ? t("promotion.claimSwitchConvert")
+                    : t("promotion.claimSwitchDiscard")}
+                </Typography>
+                <Typography variant="body2" fontWeight={600}>
+                  {t("promotion.claimIrreversible")}
+                </Typography>
+              </Alert>
+            )}
+            {claimError && <Alert severity="error">{claimError}</Alert>}
+            {entries.length === 0 ? (
+              <Typography variant="body2" color="text.secondary">
+                {t("promotion.claimPoolEmpty")}
+              </Typography>
+            ) : (
+              <TableContainer component={StyledTableContainerPaper} variant="outlined">
+                <Table size="small" sx={{ minWidth: 480 }}>
+                  <TableHead>
+                    <TableRow>
+                      <NoWrapTableCell>{t("promotion.rewardPreviewProduct")}</NoWrapTableCell>
+                      <NoWrapTableCell>{t("promotion.rewardPreviewSpec")}</NoWrapTableCell>
+                      <NoWrapTableCell align="right">{t("promotion.claimCost")}</NoWrapTableCell>
+                      <NoWrapTableCell align="right">{t("promotion.claimAction")}</NoWrapTableCell>
+                    </TableRow>
+                  </TableHead>
+                  <TableBody>
+                    {entries.map((e, idx) => {
+                      const affordable = e.price_minor <= remaining;
+                      const shortfall = e.price_minor - remaining;
+                      return (
+                        <TableRow key={`${e.product_type}-${e.product_id}-${e.spec_days}-${idx}`}>
+                          <NoWrapTableCell
+                            sx={{ maxWidth: 140, overflow: "hidden", textOverflow: "ellipsis" }}
+                            title={e.product_name}
+                          >
+                            {e.product_name}
+                          </NoWrapTableCell>
+                          <NoWrapTableCell>{e.spec_days > 0 ? e.spec_label || `${e.spec_days}d` : "-"}</NoWrapTableCell>
+                          <NoWrapTableCell align="right">
+                            {fmtMinor(e.price_minor)}
+                            {!affordable && (
+                              <Typography variant="caption" color="text.secondary" sx={{ display: "block" }}>
+                                {t("promotion.claimShortfall", { value: fmtMinor(shortfall) })}
+                              </Typography>
+                            )}
+                          </NoWrapTableCell>
+                          <NoWrapTableCell align="right">
+                            <Button
+                              size="small"
+                              variant="contained"
+                              disabled={!affordable || claimSubmitting}
+                              onClick={() => doClaim(e, claimConfirm !== undefined)}
+                            >
+                              {claimConfirm ? t("promotion.claimConfirmBtn") : t("promotion.claimBtn")}
+                            </Button>
+                          </NoWrapTableCell>
+                        </TableRow>
+                      );
+                    })}
+                  </TableBody>
+                </Table>
+              </TableContainer>
+            )}
+          </Stack>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setClaimTarget(null)}>{t("promotion.close")}</Button>
+        </DialogActions>
+      </Dialog>
+    );
+  };
+
+  // ------------------------------------------------------------------
   // Render states
   // ------------------------------------------------------------------
   if (loading) {
@@ -368,6 +561,84 @@ const Promotion = () => {
     pending: t("promotion.statusPending"),
     rejected: t("promotion.statusRejected"),
     disabled: t("promotion.statusDisabled"),
+  };
+
+  // Reward rules preview: every purchasable product/spec and its reward.
+  // Renders nothing while loading or when nothing participates.
+  const renderRewardPreview = () => {
+    if (!preview || preview.length === 0) return null;
+    return (
+      <Card variant="outlined">
+        <CardContent>
+          <Typography variant="h6" gutterBottom>
+            {t("promotion.rewardPreviewTitle")}
+          </Typography>
+          <Typography variant="caption" color="text.secondary" sx={{ display: "block", mb: 1 }}>
+            {t("promotion.rewardPreviewHint")}
+          </Typography>
+          <TableContainer component={StyledTableContainerPaper} variant="outlined">
+            <Table size="small" sx={{ minWidth: 640 }}>
+              <TableHead>
+                <TableRow>
+                  <NoWrapTableCell>{t("promotion.rewardPreviewProduct")}</NoWrapTableCell>
+                  <NoWrapTableCell>{t("promotion.rewardPreviewSpec")}</NoWrapTableCell>
+                  <NoWrapTableCell align="right">{t("promotion.rewardPreviewPrice")}</NoWrapTableCell>
+                  <NoWrapTableCell align="right">{t("promotion.rewardPreviewCash")}</NoWrapTableCell>
+                  <NoWrapTableCell align="right">{t("promotion.rewardPreviewDays")}</NoWrapTableCell>
+                  <NoWrapTableCell align="right">{t("promotion.rewardPreviewValue")}</NoWrapTableCell>
+                </TableRow>
+              </TableHead>
+              <TableBody>
+                {preview.map((e, idx) => (
+                  <TableRow key={`${e.product_type}-${e.product_id}-${e.spec_days}-${idx}`}>
+                    <NoWrapTableCell
+                      sx={{ maxWidth: 180, overflow: "hidden", textOverflow: "ellipsis" }}
+                      title={e.product_name}
+                    >
+                      {e.product_name}
+                    </NoWrapTableCell>
+                    <NoWrapTableCell
+                      sx={{ maxWidth: 120, overflow: "hidden", textOverflow: "ellipsis" }}
+                      title={e.spec_label || undefined}
+                    >
+                      {e.spec_label || (e.spec_days > 0 ? t("promotion.daysUnit", { count: e.spec_days }) : t("promotion.specBase"))}
+                    </NoWrapTableCell>
+                    <NoWrapTableCell align="right">{fmtMinor(e.price_minor)}</NoWrapTableCell>
+                    <NoWrapTableCell align="right">
+                      {e.cash_reward_minor > 0 ? (
+                        <>
+                          {fmtMinor(e.cash_reward_minor)}
+                          <Typography variant="caption" color="text.secondary" sx={{ ml: 0.5 }}>
+                            {`(${e.cash_percent}%)`}
+                          </Typography>
+                        </>
+                      ) : (
+                        "-"
+                      )}
+                    </NoWrapTableCell>
+                    <NoWrapTableCell align="right">
+                      {e.days_reward > 0 ? (
+                        <>
+                          {t("promotion.daysUnit", { count: e.days_reward })}
+                          <Typography variant="caption" color="text.secondary" sx={{ ml: 0.5 }}>
+                            {`(${e.days_percent}%)`}
+                          </Typography>
+                        </>
+                      ) : (
+                        "-"
+                      )}
+                    </NoWrapTableCell>
+                    <NoWrapTableCell align="right">
+                      {e.reward_value_minor > 0 ? fmtMinor(e.reward_value_minor) : "-"}
+                    </NoWrapTableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </TableContainer>
+        </CardContent>
+      </Card>
+    );
   };
 
   const renderIntro = () => (
@@ -408,6 +679,7 @@ const Promotion = () => {
           </Stack>
         </CardContent>
       </Card>
+      {renderRewardPreview()}
       {profile?.require_realname && !profile?.realname_passed && (
         <Alert
           severity="warning"
@@ -599,6 +871,7 @@ const Promotion = () => {
             </Stack>
           </CardContent>
         </Card>
+        {renderRewardPreview()}
       </Stack>
     );
   };
@@ -652,6 +925,25 @@ const Promotion = () => {
 
   const renderRewardsTab = () => (
     <Stack spacing={2}>
+      {data?.days_enabled && (
+        <Grid2 container spacing={1.5}>
+          <Grid2 size={{ xs: 12, sm: 6 }}>
+            <StatCard
+              label={t("promotion.valuePoolClaimable")}
+              value={fmtMinor(data?.stats?.claimable_value_minor ?? 0)}
+              hint={t("promotion.valuePoolClaimableHint")}
+            />
+          </Grid2>
+          <Grid2 size={{ xs: 12, sm: 6 }}>
+            <StatCard
+              label={t("promotion.valuePoolPending")}
+              value={fmtMinor(data?.stats?.pending_value_minor ?? 0)}
+              hint={t("promotion.valuePoolPendingHint")}
+            />
+          </Grid2>
+        </Grid2>
+      )}
+
       {data?.cash_enabled && (
         <Card variant="outlined">
           <CardContent>
@@ -768,7 +1060,7 @@ const Promotion = () => {
           ) : (
             <>
               <TableContainer component={StyledTableContainerPaper} variant="outlined">
-                <Table size="small" sx={{ minWidth: 620 }}>
+                <Table size="small" sx={{ minWidth: 680 }}>
                   <TableHead>
                     <TableRow>
                       <NoWrapTableCell>{t("promotion.rewardTime")}</NoWrapTableCell>
@@ -776,6 +1068,7 @@ const Promotion = () => {
                       <NoWrapTableCell>{t("promotion.rewardProduct")}</NoWrapTableCell>
                       <NoWrapTableCell align="right">{t("promotion.rewardAmount")}</NoWrapTableCell>
                       <NoWrapTableCell>{t("promotion.status")}</NoWrapTableCell>
+                      <NoWrapTableCell align="right">{t("promotion.rewardAction")}</NoWrapTableCell>
                     </TableRow>
                   </TableHead>
                   <TableBody>
@@ -803,6 +1096,11 @@ const Promotion = () => {
                               {`(${r.cash_percent}%)`}
                             </Typography>
                           )}
+                          {r.type === "days" && (r.value_remaining ?? 0) > 0 && (
+                            <Typography variant="caption" color="text.secondary" sx={{ display: "block" }}>
+                              {t("promotion.rewardValueRemaining", { value: fmtMinor(r.value_remaining ?? 0) })}
+                            </Typography>
+                          )}
                         </NoWrapTableCell>
                         <NoWrapTableCell>
                           <Chip
@@ -810,6 +1108,13 @@ const Promotion = () => {
                             color={REWARD_STATUS_COLOR[r.status] ?? "default"}
                             label={t(`promotion.rs_${r.status}`)}
                           />
+                        </NoWrapTableCell>
+                        <NoWrapTableCell align="right">
+                          {r.type === "days" && r.status === "available" && (r.value_remaining ?? 0) > 0 && (
+                            <Button size="small" variant="outlined" onClick={() => openClaimDialog(r)}>
+                              {t("promotion.claimBtn")}
+                            </Button>
+                          )}
                         </NoWrapTableCell>
                       </TableRow>
                     ))}
@@ -844,6 +1149,83 @@ const Promotion = () => {
           )}
         </CardContent>
       </Card>
+
+      {/* Claim history */}
+      {claims.length > 0 && (
+        <Card variant="outlined">
+          <CardContent>
+            <Typography variant="h6" gutterBottom>
+              {t("promotion.claimsTitle")}
+            </Typography>
+            <TableContainer component={StyledTableContainerPaper} variant="outlined">
+              <Table size="small" sx={{ minWidth: 560 }}>
+                <TableHead>
+                  <TableRow>
+                    <NoWrapTableCell>{t("promotion.claimTime")}</NoWrapTableCell>
+                    <NoWrapTableCell>{t("promotion.claimProduct")}</NoWrapTableCell>
+                    <NoWrapTableCell align="right">{t("promotion.claimCost")}</NoWrapTableCell>
+                    <NoWrapTableCell align="right">{t("promotion.claimConverted")}</NoWrapTableCell>
+                    <NoWrapTableCell>{t("promotion.status")}</NoWrapTableCell>
+                  </TableRow>
+                </TableHead>
+                <TableBody>
+                  {claims.map((cl) => (
+                    <TableRow key={cl.id}>
+                      <NoWrapTableCell>{new Date(cl.created_at).toLocaleString()}</NoWrapTableCell>
+                      <NoWrapTableCell
+                        sx={{ maxWidth: 200, overflow: "hidden", textOverflow: "ellipsis" }}
+                        title={cl.product_name || cl.product_id}
+                      >
+                        {cl.product_name || cl.product_id}
+                        {cl.spec_days > 0 && (
+                          <Typography variant="caption" color="text.secondary" sx={{ ml: 0.5 }}>
+                            {`${cl.spec_days}d`}
+                          </Typography>
+                        )}
+                      </NoWrapTableCell>
+                      <NoWrapTableCell align="right">{fmtMinor(cl.value_spent)}</NoWrapTableCell>
+                      <NoWrapTableCell align="right">{cl.converted_value > 0 ? fmtMinor(cl.converted_value) : "-"}</NoWrapTableCell>
+                      <NoWrapTableCell>
+                        <Chip
+                          size="small"
+                          color={cl.status === "active" ? "success" : "default"}
+                          label={t(`promotion.claim_${cl.status}`)}
+                        />
+                      </NoWrapTableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </TableContainer>
+            {claimTotal > 10 && (
+              <Stack direction="row" justifyContent="flex-end" sx={{ mt: 1 }}>
+                <Button
+                  size="small"
+                  disabled={claimPage <= 1}
+                  onClick={() => {
+                    const p = claimPage - 1;
+                    setClaimPage(p);
+                    loadClaims(p);
+                  }}
+                >
+                  {t("promotion.prevPage")}
+                </Button>
+                <Button
+                  size="small"
+                  disabled={claimPage * 10 >= claimTotal}
+                  onClick={() => {
+                    const p = claimPage + 1;
+                    setClaimPage(p);
+                    loadClaims(p);
+                  }}
+                >
+                  {t("promotion.nextPage")}
+                </Button>
+              </Stack>
+            )}
+          </CardContent>
+        </Card>
+      )}
     </Stack>
   );
 
@@ -884,6 +1266,9 @@ const Promotion = () => {
         <PageHeader title={t("promotion.title")} onRefresh={loadOverview} loading={loading} />
         {active ? renderDashboard() : renderIntro()}
       </Container>
+
+      {/* Value-pool claim dialog */}
+      {claimTarget && renderClaimDialog()}
 
       {/* Withdrawal dialog */}
       <Dialog open={withdrawOpen} onClose={() => setWithdrawOpen(false)} maxWidth="sm" fullWidth>

@@ -132,15 +132,17 @@ const DurationSpecsEditor = ({
             </Typography>
           </FormControl>
           <TableContainer component={StyledTableContainerPaper}>
-            <Table size="small" sx={{ minWidth: 660, tableLayout: "fixed" }}>
+            <Table size="small" sx={{ minWidth: 900, tableLayout: "fixed" }}>
               <TableHead>
                 <TableRow>
-                  <TableCell sx={{ width: "13%", px: 1 }}>{t("settings.specDays")}</TableCell>
+                  <TableCell sx={{ width: "10%", px: 1 }}>{t("settings.specDays")}</TableCell>
                   <TableCell sx={{ px: 1 }}>{t("settings.specLabel")}</TableCell>
-                  <TableCell sx={{ width: "15%", px: 1 }}>{t("settings.specListPrice")}</TableCell>
-                  <TableCell sx={{ width: "13%", px: 1 }}>{t("settings.specDiscount")}</TableCell>
-                  <TableCell sx={{ width: "15%", px: 1 }}>{t("settings.specFinalPrice")}</TableCell>
-                  <TableCell sx={{ width: "15%", px: 1 }}>{t("settings.specPointsPrice")}</TableCell>
+                  <TableCell sx={{ width: "13%", px: 1 }}>{t("settings.specListPrice")}</TableCell>
+                  <TableCell sx={{ width: "10%", px: 1 }}>{t("settings.specDiscount")}</TableCell>
+                  <TableCell sx={{ width: "13%", px: 1 }}>{t("settings.specFinalPrice")}</TableCell>
+                  <TableCell sx={{ width: "13%", px: 1 }}>{t("settings.specPointsPrice")}</TableCell>
+                  <TableCell sx={{ width: "11%", px: 1 }}>{t("promotion.specCashPercent")}</TableCell>
+                  <TableCell sx={{ width: "11%", px: 1 }}>{t("promotion.specDaysPercent")}</TableCell>
                   <TableCell sx={{ width: "44px", px: 0.5 }} />
                 </TableRow>
               </TableHead>
@@ -239,6 +241,36 @@ const DurationSpecsEditor = ({
                           }
                         />
                       </TableCell>
+                      <TableCell sx={{ px: 1 }}>
+                        <DenseFilledTextField
+                          value={spec.promotion_cash_percent ?? ""}
+                          placeholder={t("promotion.percentInherit")}
+                          type="number"
+                          inputProps={{ min: 0, max: 100 }}
+                          fullWidth
+                          sx={compactNumberFieldSx}
+                          onChange={(e) =>
+                            updateSpec(index, {
+                              promotion_cash_percent: e.target.value === "" ? undefined : Number(e.target.value),
+                            })
+                          }
+                        />
+                      </TableCell>
+                      <TableCell sx={{ px: 1 }}>
+                        <DenseFilledTextField
+                          value={spec.promotion_days_percent ?? ""}
+                          placeholder={t("promotion.percentInherit")}
+                          type="number"
+                          inputProps={{ min: 0, max: 100 }}
+                          fullWidth
+                          sx={compactNumberFieldSx}
+                          onChange={(e) =>
+                            updateSpec(index, {
+                              promotion_days_percent: e.target.value === "" ? undefined : Number(e.target.value),
+                            })
+                          }
+                        />
+                      </TableCell>
                       <TableCell sx={{ px: 0.5, textAlign: "center" }}>
                         <IconButton size="small" onClick={() => removeSpec(index)}>
                           <Delete fontSize="small" />
@@ -249,7 +281,7 @@ const DurationSpecsEditor = ({
                 })}
                 {specs.length === 0 && (
                   <TableRow>
-                    <TableCell colSpan={7} align="center" sx={{ px: 1 }}>
+                    <TableCell colSpan={9} align="center" sx={{ px: 1 }}>
                       <Typography variant="caption" color="text.secondary">
                         {t("application:setting.listEmpty")}
                       </Typography>

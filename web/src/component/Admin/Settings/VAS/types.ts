@@ -9,6 +9,10 @@ export interface ProductSpec {
   discount?: number;
   /** Optional points price; when absent the spec is cash-only. */
   points?: number;
+  /** Optional per-spec cash commission percent; blank = inherit the SKU/global setting, 0 = excluded. */
+  promotion_cash_percent?: number;
+  /** Optional per-spec days commission percent; blank = inherit the SKU/global setting, 0 = excluded. */
+  promotion_days_percent?: number;
 }
 
 export interface StorageProduct {
@@ -24,6 +28,10 @@ export interface StorageProduct {
   specs?: ProductSpec[];
   /** Optional HTML notice shown in the purchase dialog. */
   purchase_notice?: string;
+  /** Optional SKU-level cash commission percent; blank = global default, 0 = excluded. */
+  promotion_cash_percent?: number;
+  /** Optional SKU-level days commission percent; blank = global default, 0 = excluded. */
+  promotion_days_percent?: number;
 }
 
 export interface GroupProduct {
@@ -40,4 +48,8 @@ export interface GroupProduct {
   specs?: ProductSpec[];
   /** Optional HTML notice shown in the purchase dialog. */
   purchase_notice?: string;
+  /** Optional SKU-level cash commission percent; blank = global default, 0 = excluded. */
+  promotion_cash_percent?: number;
+  /** Optional SKU-level days commission percent; blank = global default, 0 = excluded. */
+  promotion_days_percent?: number;
 }

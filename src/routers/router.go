@@ -1251,6 +1251,10 @@ func initMasterRouter(dep dependency.Dep) *gin.Engine {
 				middleware.LoginRequired(),
 				controllers.PromotionPromoTexts,
 			)
+			promotionGroup.GET("reward-preview",
+				middleware.LoginRequired(),
+				controllers.PromotionRewardPreview,
+			)
 			promotionGroup.GET("rewards",
 				middleware.LoginRequired(),
 				controllers.FromQuery[promotionsvc.ListRewardsService](promotionsvc.ListRewardsParamCtx{}),
@@ -1275,6 +1279,16 @@ func initMasterRouter(dep dependency.Dep) *gin.Engine {
 				middleware.LoginRequired(),
 				controllers.FromQuery[promotionsvc.RankService](promotionsvc.RankParamCtx{}),
 				controllers.PromotionRank,
+			)
+			promotionGroup.POST("claim",
+				middleware.LoginRequired(),
+				controllers.FromJSON[promotionsvc.ClaimRewardService](promotionsvc.ClaimParamCtx{}),
+				controllers.PromotionClaim,
+			)
+			promotionGroup.GET("claims",
+				middleware.LoginRequired(),
+				controllers.FromQuery[promotionsvc.ListMyClaimsService](promotionsvc.ListMyClaimsParamCtx{}),
+				controllers.PromotionListMyClaims,
 			)
 		}
 
@@ -1348,6 +1362,15 @@ func initMasterRouter(dep dependency.Dep) *gin.Engine {
 						middleware.RequiredScopes(types.ScopeAdminWrite),
 						controllers.FromJSON[promotionsvc.AdminResolveWithdrawalService](promotionsvc.AdminResolveWithdrawalParamCtx{}),
 						controllers.PromotionAdminResolveWithdrawal,
+					)
+					adminPromotion.GET("claims",
+						controllers.FromQuery[promotionsvc.AdminListClaimsService](promotionsvc.AdminListClaimsParamCtx{}),
+						controllers.PromotionAdminListClaims,
+					)
+					adminPromotion.POST("claims/revoke",
+						middleware.RequiredScopes(types.ScopeAdminWrite),
+						controllers.FromJSON[promotionsvc.AdminRevokeClaimService](promotionsvc.AdminRevokeClaimParamCtx{}),
+						controllers.PromotionAdminRevokeClaim,
 					)
 				}
 

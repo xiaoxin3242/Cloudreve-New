@@ -98,11 +98,12 @@ const ProductDialog = ({ open, onClose, onSave, product, currencySymbol, currenc
     next.chip = values.chip?.trim() ? values.chip : undefined;
     next.purchase_notice = values.purchase_notice?.trim() ? values.purchase_notice.trim() : undefined;
     // Blank = inherit global default; explicit 0 excludes this product.
-    const rawPercent = (values as any).promotion_cash_percent;
-    (next as any).promotion_cash_percent =
-      rawPercent === undefined || rawPercent === null || rawPercent === ""
+    const normPercent = (v: number | undefined | null | "") =>
+      v === undefined || v === null || (v as unknown as string) === ""
         ? undefined
-        : Math.max(0, Math.min(100, Number(rawPercent) || 0));
+        : Math.max(0, Math.min(100, Number(v) || 0));
+    next.promotion_cash_percent = normPercent(values.promotion_cash_percent);
+    next.promotion_days_percent = normPercent(values.promotion_days_percent);
     next.points = usePoints && values.points ? values.points : undefined;
     // Clean the spec list: drop incomplete rows, keep the first entry per day
     // count (days double as the spec id), and only persist when enabled.
@@ -120,6 +121,8 @@ const ProductDialog = ({ open, onClose, onSave, product, currencySymbol, currenc
           price: spec.price,
           discount: spec.discount && spec.discount > 0 && spec.discount <= 100 ? spec.discount : undefined,
           points: spec.points && spec.points > 0 ? spec.points : undefined,
+          promotion_cash_percent: normPercent(spec.promotion_cash_percent),
+          promotion_days_percent: normPercent(spec.promotion_days_percent),
         });
       }
     }
@@ -234,6 +237,21 @@ const ProductDialog = ({ open, onClose, onSave, product, currencySymbol, currenc
                 />
                 <Typography variant="caption" color="text.secondary" sx={{ mt: 1 }}>
                   {t("promotion.productCashPercentHelp")}
+                </Typography>
+              </FormControl>
+            </SettingForm>
+            <SettingForm title={t("promotion.productDaysPercent")} lgWidth={12}>
+              <FormControl fullWidth>
+                <DenseFilledTextField
+                  type="number"
+                  inputProps={{ min: 0, max: 100, step: 1 }}
+                  value={(values as any).promotion_days_percent ?? ""}
+                  onChange={(e) =>
+                    setValues({ ...values, promotion_days_percent: e.target.value === "" ? undefined : Number(e.target.value) } as any)
+                  }
+                />
+                <Typography variant="caption" color="text.secondary" sx={{ mt: 1 }}>
+                  {t("promotion.productDaysPercentHelp")}
                 </Typography>
               </FormControl>
             </SettingForm>

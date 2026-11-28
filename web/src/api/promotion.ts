@@ -32,6 +32,8 @@ export interface PromotionStats {
   paid_minor: number;
   days_granted: number;
   days_pending: number;
+  claimable_value_minor: number;
+  pending_value_minor: number;
 }
 
 export interface PromotionOverviewResponse {
@@ -47,6 +49,7 @@ export interface PromotionOverviewResponse {
   withdraw_methods: string[];
   confirm_notice_html?: string;
   no_refund_notice_html?: string;
+  claim_group_mode?: "convert" | "discard";
   profile: PromotionProfile;
   promo_texts: PromotionPromoText[];
   stats?: PromotionStats;
@@ -61,6 +64,8 @@ export interface PromotionReward {
   cash_percent?: number;
   cash_amount_minor?: number;
   days?: number;
+  value_minor?: number;
+  value_remaining?: number;
   status: string;
   settled_at?: string;
   note?: string;
@@ -115,9 +120,68 @@ export interface PromotionRankResponse {
   entries: PromotionRankEntry[];
 }
 
+export interface PromotionRewardPreviewEntry {
+  product_type: "group" | "storage";
+  product_id: string;
+  product_name: string;
+  spec_days: number;
+  spec_label: string;
+  price_minor: number;
+  days: number;
+  cash_percent: number;
+  days_percent: number;
+  cash_reward_minor: number;
+  days_reward: number;
+  day_value_minor: number;
+  reward_value_minor: number;
+}
+
+export interface PromotionRewardPreviewResponse {
+  cash_enabled: boolean;
+  days_enabled: boolean;
+  entries: PromotionRewardPreviewEntry[];
+}
+
+export interface PromotionClaim {
+  id: number;
+  created_at: string;
+  reward_id: number;
+  order_id?: number;
+  product_type: string;
+  product_id: string;
+  product_name?: string;
+  spec_days: number;
+  value_spent: number;
+  group_switch: boolean;
+  converted_value: number;
+  note?: string;
+  status: string;
+}
+
+export interface PromotionClaimsResponse {
+  claims: PromotionClaim[];
+  page: number;
+  page_size: number;
+  total: number;
+}
+
+export interface PromotionClaimConfirmInfo {
+  require_confirm: boolean;
+  current_group_id?: number;
+  leftover_days?: number;
+  claim_group_mode?: "convert" | "discard";
+  claim_group_convert?: boolean;
+}
+
 // ---------------------------------------------------------------------------
 // User-side APIs
 // ---------------------------------------------------------------------------
+
+export function promotionRewardPreview(): ThunkResponse<PromotionRewardPreviewResponse> {
+  return async (dispatch, _getState) => {
+    return await dispatch(send(`/promotion/reward-preview`, { method: "GET" }, { ...defaultOpts }));
+  };
+}
 
 export function promotionOverview(): ThunkResponse<PromotionOverviewResponse> {
   return async (dispatch, _getState) => {
@@ -212,6 +276,35 @@ export function promotionRank(month?: string): ThunkResponse<PromotionRankRespon
   };
 }
 
+export function promotionClaimReward(body: {
+  reward_id: number;
+  product_type: string;
+  product_id: string;
+  spec_days: number;
+  confirmed: boolean;
+}): ThunkResponse<{ claim_id?: number; product_name?: string; spec_days?: number; value_spent?: number; converted_value?: number }> {
+  return async (dispatch, _getState) => {
+    // The claim dialog renders its own error handling, including the
+    // group-switch confirmation flow (code 41012); the default snackbar
+    // would duplicate it.
+    return await dispatch(
+      send(`/promotion/claim`, { method: "POST", data: body }, {
+        ...defaultOpts,
+        bypassSnackbar: () => true,
+      }),
+    );
+  };
+}
+
+export function promotionListMyClaims(page: number, pageSize: number): ThunkResponse<PromotionClaimsResponse> {
+  return async (dispatch, _getState) => {
+    // Backend pagination is 0-based; the UI is 1-based.
+    return await dispatch(
+      send(`/promotion/claims?page=${Math.max(0, page - 1)}&page_size=${pageSize}`, { method: "GET" }, { ...defaultOpts }),
+    );
+  };
+}
+
 // ---------------------------------------------------------------------------
 // Admin-side APIs
 // ---------------------------------------------------------------------------
@@ -255,6 +348,8 @@ export interface AdminPromotionReward {
   cash_percent?: number;
   cash_amount_minor?: number;
   days?: number;
+  value_minor?: number;
+  value_remaining?: number;
   status: string;
   settled_at?: string;
   reversed_at?: string;
@@ -369,6 +464,35 @@ export function adminResolvePromotionWithdrawal(id: number, approve: boolean, no
   return async (dispatch, _getState) => {
     return await dispatch(
       send(`/admin/promotion/withdrawals/resolve`, { method: "POST", data: { id, approve, note } }, { ...defaultOpts }),
+    );
+  };
+}
+
+export interface AdminListClaimsResponse {
+  claims: PromotionClaim[];
+  page: number;
+  page_size: number;
+  total: number;
+}
+
+export function adminListPromotionClaims(
+  page: number,
+  pageSize: number,
+  status: string,
+): ThunkResponse<AdminListClaimsResponse> {
+  return async (dispatch, _getState) => {
+    const params = new URLSearchParams({ page: `${Math.max(0, page - 1)}`, page_size: `${pageSize}` });
+    if (status) params.set("status", status);
+    return await dispatch(
+      send(`/admin/promotion/claims?${params.toString()}`, { method: "GET" }, { ...defaultOpts }),
+    );
+  };
+}
+
+export function adminRevokePromotionClaim(id: number): ThunkResponse<unknown> {
+  return async (dispatch, _getState) => {
+    return await dispatch(
+      send(`/admin/promotion/claims/revoke`, { method: "POST", data: { id } }, { ...defaultOpts }),
     );
   };
 }

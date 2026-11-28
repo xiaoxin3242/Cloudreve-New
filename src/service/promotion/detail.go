@@ -64,6 +64,8 @@ func (s *ListRewardsService) List(c *gin.Context) serializer.Response {
 			"cash_percent":      reward.CashPercent,
 			"cash_amount_minor": reward.CashAmountMinor,
 			"days":              reward.Days,
+			"value_minor":       reward.ValueMinor,
+			"value_remaining":   reward.ValueRemaining,
 			"status":            reward.Status,
 			"settled_at":        isoTime(reward.SettledAt),
 			"note":              reward.Note,

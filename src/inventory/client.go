@@ -99,6 +99,10 @@ func InitializeDBClient(l logging.Logger,
 		return nil, err
 	}
 
+	if err := EnsurePromotionColumns(ctx, client, l); err != nil {
+		return nil, err
+	}
+
 	if err := EnsureDefaultSettings(ctx, client, kv, l); err != nil {
 		return nil, err
 	}

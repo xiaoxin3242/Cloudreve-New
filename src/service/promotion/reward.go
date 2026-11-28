@@ -29,10 +29,15 @@ type paymentProps struct {
 	Duration int    `json:"duration"`
 	Size     int64  `json:"size"`
 	Name     string `json:"name"`
-	// PromotionCashPercent is the product-level commission override. nil means
-	// "not configured" -> fall back to the global default; an explicit 0 means
-	// "this product is excluded from cash commission".
+	// ID is the SKU id the order was placed for.
+	ID string `json:"id,omitempty"`
+	// PromotionCashPercent is the spec/product-level cash commission override
+	// snapshotted at purchase time. nil means "not configured" -> fall back to
+	// the global default; an explicit 0 means "excluded from cash commission".
 	PromotionCashPercent *int `json:"promotion_cash_percent,omitempty"`
+	// PromotionDaysPercent is the spec/product-level days-commission override,
+	// snapshotted at purchase time with the same semantics.
+	PromotionDaysPercent *int `json:"promotion_days_percent,omitempty"`
 }
 
 // Product types that can carry a duration for the days mode. Mirrors the
@@ -92,13 +97,17 @@ func OnPaymentFulfilled(c context.Context, payment *inventory.Payment) {
 		_ = json.Unmarshal(payment.ProductProps, &props)
 	}
 
+	// Admin blacklist: excluded products/specs never earn any reward.
+	if blacklisted(cfg.Blacklist, payment.ProductType, props) {
+		return
+	}
+
 	// Cash mode: order amount * percent, frozen until confirmation.
 	if cfg.CashEnabled {
 		percent := cfg.CashPercent
 		if props.PromotionCashPercent != nil {
-			// Explicit product-level value, including 0 (= excluded). Clamp a
-			// misconfigured product setting so it can never exceed the global
-			// maximum of 100%.
+			// Explicit spec/product-level value, including 0 (= excluded). Clamp
+			// a misconfigured setting so it can never exceed 100%.
 			percent = *props.PromotionCashPercent
 			if percent < 0 {
 				percent = 0
@@ -127,27 +136,98 @@ func OnPaymentFulfilled(c context.Context, payment *inventory.Payment) {
 		}
 	}
 
-	// Days mode: only group and storage products carry a duration.
-	if cfg.DaysEnabled && cfg.DaysPercent > 0 {
-		// Spec: round(order days * qyt * percent / 100).
-		if days := orderDays(payment.ProductType, props, int(payment.Qyt), cfg.DaysPercent); days > 0 {
-			if cfg.DaysCap > 0 && days > cfg.DaysCap {
-				days = cfg.DaysCap
+	// Days mode: only group and storage products carry a duration. The reward
+	// is stored as a value-pool credit: days_reward * round(price / orderDays).
+	if cfg.DaysEnabled {
+		percent := cfg.DaysPercent
+		if props.PromotionDaysPercent != nil {
+			percent = *props.PromotionDaysPercent
+			if percent < 0 {
+				percent = 0
 			}
-			if _, err := dep.VASClient().CreatePromotionReward(c, &inventory.PromotionReward{
-				PromoterID:     promoterID,
-				InviteeID:      *payment.Creator,
-				Type:           inventory.PromotionRewardTypeDays,
-				OrderID:        &orderID,
-				ProductName:    payment.Name,
-				Days:           days,
-				Status:         inventory.PromotionRewardStatusPending,
-				IdempotencyKey: fmt.Sprintf("order:%d:days", payment.ID),
-			}); err != nil && !errors.Is(err, inventory.ErrPromotionRewardDuplicated) {
-				dep.Logger().Warning("Failed to create days reward for payment %d: %s", payment.ID, err)
+			if percent > 100 {
+				percent = 100
+			}
+		}
+		// Spec: round(order days * qyt * percent / 100).
+		if percent > 0 {
+			qyt := int(payment.Qyt)
+			if qyt <= 0 {
+				qyt = 1
+			}
+			baseDays := props.Duration * qyt
+			if days := orderDays(payment.ProductType, props, qyt, percent); days > 0 {
+				if cfg.DaysCap > 0 && days > cfg.DaysCap {
+					days = cfg.DaysCap
+				}
+				// Per-day value of the purchased offer, rounded half up.
+				dayValue := orderDayValue(payment.PriceUnit, baseDays)
+				if _, err := dep.VASClient().CreatePromotionReward(c, &inventory.PromotionReward{
+					PromoterID:     promoterID,
+					InviteeID:      *payment.Creator,
+					Type:           inventory.PromotionRewardTypeDays,
+					OrderID:        &orderID,
+					ProductName:    payment.Name,
+					Days:           days,
+					ValueMinor:     int64(days) * dayValue,
+					ValueRemaining: int64(days) * dayValue,
+					Status:         inventory.PromotionRewardStatusPending,
+					IdempotencyKey: fmt.Sprintf("order:%d:days", payment.ID),
+				}); err != nil && !errors.Is(err, inventory.ErrPromotionRewardDuplicated) {
+					dep.Logger().Warning("Failed to create days reward for payment %d: %s", payment.ID, err)
+				}
 			}
 		}
 	}
+}
+
+// orderDayValue converts an order into its per-day monetary value, rounded
+// half up. Returns 0 when the duration is unknown.
+func orderDayValue(priceMinor int64, days int) int64 {
+	if days <= 0 || priceMinor <= 0 {
+		return 0
+	}
+	return (priceMinor + int64(days)/2) / int64(days)
+}
+
+// blacklisted reports whether the purchased SKU (and optionally its duration
+// spec) is excluded from the referral program by the admin blacklist.
+func blacklisted(entries []setting.PromotionBlacklistEntry, productType inventory.ProductType, props paymentProps) bool {
+	for _, e := range entries {
+		// Defense in depth: a rule with no scoping at all (no type, no
+		// product, no spec) would blacklist every product in the site; that
+		// can only be a serialization accident, never a real intent.
+		if e.ProductID == "" && e.Type == "" && len(e.SpecDays) == 0 {
+			continue
+		}
+		if e.ProductID != "" && e.ProductID != props.ID {
+			continue
+		}
+		switch e.Type {
+		case "group":
+			if productType != productTypeGroup {
+				continue
+			}
+		case "storage":
+			if productType != productTypeStorage {
+				continue
+			}
+		}
+		if len(e.SpecDays) > 0 {
+			matched := false
+			for _, d := range e.SpecDays {
+				if d == props.Duration {
+					matched = true
+					break
+				}
+			}
+			if !matched {
+				continue
+			}
+		}
+		return true
+	}
+	return false
 }
 
 // orderDays returns the rewarded duration for group/storage products:
@@ -170,6 +250,21 @@ func orderDays(productType inventory.ProductType, props paymentProps, qyt, perce
 	default:
 		return 0
 	}
+}
+
+// settlementPaused reports whether reward settlement must be paused for the
+// promoter: the account is banned (manual/system) and the ban-silent switch
+// is enabled (default on). While paused, rewards stay frozen/pending and the
+// cron retries after the ban is lifted.
+func settlementPaused(c context.Context, dep dependency.Dep, promoterID int) bool {
+	if !dep.SettingProvider().Promotion(c).BanSilent {
+		return false
+	}
+	user, err := dep.UserClient().GetByID(c, promoterID)
+	if err != nil || user == nil {
+		return false
+	}
+	return isBanned(user)
 }
 
 // ConfirmOrderRequest is the user-side "confirm order" action.
@@ -218,8 +313,13 @@ func (s *ConfirmOrderService) Confirm(c *gin.Context) serializer.Response {
 }
 
 // settleOrder confirms the order and settles every attached reward:
-// cash frozen -> available, days pending -> granted (group extension applied).
+// cash frozen -> available, days pending -> available (value-pool credit).
 func settleOrder(c context.Context, dep dependency.Dep, confirm *inventory.PromotionOrderConfirm, source string) error {
+	// Ban-silent mode: leave the order unconfirmed while the promoter is
+	// banned; the cron retries it after the ban is lifted.
+	if settlementPaused(c, dep, confirm.PromoterID) {
+		return nil
+	}
 	now := time.Now()
 	ok, err := dep.VASClient().ConfirmPromotionOrderConfirm(c, confirm.ID, source, now)
 	if err != nil {
@@ -245,6 +345,10 @@ func settleOrder(c context.Context, dep dependency.Dep, confirm *inventory.Promo
 // order. It is idempotent: already-settled rewards are skipped, so the cron
 // can safely retry confirmed orders whose first settlement attempt failed.
 func settleOrderRewards(c context.Context, dep dependency.Dep, confirm *inventory.PromotionOrderConfirm, rewards []*inventory.PromotionReward) error {
+	// Ban-silent retry path: skip transitions entirely while banned.
+	if settlementPaused(c, dep, confirm.PromoterID) {
+		return nil
+	}
 	settledAny := false
 	for _, reward := range rewards {
 		switch {
@@ -258,9 +362,15 @@ func settleOrderRewards(c context.Context, dep dependency.Dep, confirm *inventor
 				settledAny = true
 			}
 		case reward.Type == inventory.PromotionRewardTypeDays && reward.Status == inventory.PromotionRewardStatusPending:
-			if err := grantDaysReward(c, dep, reward); err != nil {
-				dep.Logger().Warning("Failed to grant days reward %d: %s", reward.ID, err)
-				// Keep it pending; the cron job retries until granted.
+			// Value-pool mode: the pending days reward becomes a claimable
+			// value credit instead of being granted directly. The promoter
+			// redeems it manually via the claim API.
+			if _, err := dep.VASClient().TransitionPromotionReward(c, reward.ID,
+				[]string{inventory.PromotionRewardStatusPending},
+				inventory.PromotionRewardStatusAvailable,
+				&inventory.PromotionRewardTransition{Settled: true, Note: "order confirmed"}); err != nil {
+				dep.Logger().Warning("Failed to settle value reward %d: %s", reward.ID, err)
+				// Keep it pending; the cron job retries until settled.
 			} else {
 				settledAny = true
 			}
@@ -275,64 +385,6 @@ func settleOrderRewards(c context.Context, dep dependency.Dep, confirm *inventor
 	return nil
 }
 
-// grantDaysReward applies the pending days bonus to the promoter's account:
-// group products extend/promote the group like a normal group purchase;
-// storage packs extend the promoter's current group expiry instead.
-func grantDaysReward(c context.Context, dep dependency.Dep, reward *inventory.PromotionReward) error {
-	if reward.OrderID == nil {
-		return fmt.Errorf("days reward %d has no source order", reward.ID)
-	}
-	payment, err := dep.VASClient().GetPaymentByID(c, *reward.OrderID)
-	if err != nil {
-		return err
-	}
-	var props paymentProps
-	if len(payment.ProductProps) > 0 {
-		_ = json.Unmarshal(payment.ProductProps, &props)
-	}
-
-	cfg := dep.SettingProvider().Promotion(c)
-
-	if payment.ProductType == productTypeGroup && props.GroupID > 0 {
-		if err := extendGroup(c, dep, reward.PromoterID, props.GroupID, reward.Days); err != nil {
-			return err
-		}
-	} else {
-		// Storage pack (or any non-group product with duration): extend the
-		// promoter's current group expiry.
-		currentGroup, expires, err := dep.VASClient().GetUserGroupExpiry(c, reward.PromoterID)
-		if err != nil {
-			return err
-		}
-		if expires == nil {
-			// Permanent group (no expiry): honour the admin-configured rule.
-			if cfg.DaysPermanentMode == setting.DaysPermanentGroup && cfg.DaysPermanentGroup > 0 {
-				if err := extendGroup(c, dep, reward.PromoterID, cfg.DaysPermanentGroup, reward.Days); err != nil {
-					return err
-				}
-			} else {
-				if _, err := dep.VASClient().TransitionPromotionReward(c, reward.ID,
-					[]string{inventory.PromotionRewardStatusPending},
-					inventory.PromotionRewardStatusCancelled,
-					&inventory.PromotionRewardTransition{Note: "promoter has a permanent group; skipped"}); err != nil {
-					return err
-				}
-				return nil
-			}
-		} else {
-			if err := extendCurrentGroupExpiry(c, dep, reward.PromoterID, currentGroup, reward.Days); err != nil {
-				return err
-			}
-		}
-	}
-
-	_, err = dep.VASClient().TransitionPromotionReward(c, reward.ID,
-		[]string{inventory.PromotionRewardStatusPending},
-		inventory.PromotionRewardStatusGranted,
-		&inventory.PromotionRewardTransition{Settled: true, Note: "order confirmed"})
-	return err
-}
-
 // extendGroup mirrors vas.applyGroupProduct for a bonus-days grant: same
 // group renews from the current expiry, a different group starts from now.
 func extendGroup(c context.Context, dep dependency.Dep, userID, groupID, days int) error {
@@ -344,6 +396,27 @@ func extendGroup(c context.Context, dep dependency.Dep, userID, groupID, days in
 	drv := client.Driver()
 	if drv == nil {
 		return fmt.Errorf("database driver is unavailable")
+	}
+
+	// Reject claims that point at a group which no longer exists, mirroring
+	// vas.applyGroupProduct: the users.group_users foreign key would otherwise
+	// reject the UPDATE below with an opaque error.
+	groupQuery, groupArgs := rebindDialect(drv.Dialect(),
+		`SELECT COUNT(*) FROM groups WHERE id = ? AND deleted_at IS NULL`, groupID)
+	groupRows := new(entsql.Rows)
+	if err := drv.Query(c, groupQuery, groupArgs, groupRows); err != nil {
+		return fmt.Errorf("failed to check target user group: %w", err)
+	}
+	var groupCount int
+	if groupRows.Next() {
+		if err := groupRows.Scan(&groupCount); err != nil {
+			groupRows.Close()
+			return fmt.Errorf("failed to scan target user group: %w", err)
+		}
+	}
+	groupRows.Close()
+	if groupCount == 0 {
+		return fmt.Errorf("target user group %d does not exist or was deleted, please check the VAS group product configuration", groupID)
 	}
 
 	now := time.Now()
@@ -389,37 +462,6 @@ func extendGroup(c context.Context, dep dependency.Dep, userID, groupID, days in
 	return nil
 }
 
-// extendCurrentGroupExpiry pushes the promoter's existing expiry forward
-// without switching groups. Used by storage pack day bonuses.
-func extendCurrentGroupExpiry(c context.Context, dep dependency.Dep, userID, groupID, days int) error {
-	if days <= 0 {
-		return nil
-	}
-	client := dep.DBClient()
-	drv := client.Driver()
-	if drv == nil {
-		return fmt.Errorf("database driver is unavailable")
-	}
-
-	_, expires, err := dep.VASClient().GetUserGroupExpiry(c, userID)
-	if err != nil {
-		return err
-	}
-	base := time.Now()
-	if expires != nil && expires.After(base) {
-		base = *expires
-	}
-	newExpire := base.AddDate(0, 0, days)
-
-	query, args := rebindDialect(drv.Dialect(),
-		`UPDATE users SET group_expires = ? WHERE id = ? AND deleted_at IS NULL`, newExpire, userID)
-	var res sql.Result
-	if err := drv.Exec(c, query, args, &res); err != nil {
-		return fmt.Errorf("failed to extend current group expiry (user=%d): %w", userID, err)
-	}
-	return nil
-}
-
 // rebindDialect converts positional placeholders to Postgres' $n syntax.
 func rebindDialect(d string, query string, args ...any) (string, []any) {
 	if d == "postgres" {
@@ -455,6 +497,11 @@ func AutoConfirmDueOrders(c context.Context) {
 		dep.Logger().Warning("Failed to list due promotion orders: %s", err)
 		return
 	}
+
+	// Lazy migration: legacy days rewards created before the value pool
+	// existed have value_minor = 0; backfill a few of them per cron pass so
+	// they become claimable too.
+	BackfillPromotionRewardValues(c)
 	for _, confirm := range confirms {
 		if err := settleOrder(c, dep, confirm, inventory.PromotionConfirmSourceAuto); err != nil {
 			dep.Logger().Warning("Failed to auto-confirm promotion order %d: %s", confirm.OrderID, err)
@@ -524,6 +571,55 @@ func OnRefundApproved(c context.Context, paymentID int, reason string) {
 				[]string{inventory.PromotionRewardStatusPending},
 				inventory.PromotionRewardStatusCancelled,
 				&inventory.PromotionRewardTransition{Note: note})
+		case reward.Type == inventory.PromotionRewardTypeDays && reward.Status == inventory.PromotionRewardStatusAvailable:
+			// Value-pool credit that was not redeemed yet: revoke it so the
+			// promoter cannot claim a reward for a refunded order.
+			_, _ = dep.VASClient().TransitionPromotionReward(c, reward.ID,
+				[]string{inventory.PromotionRewardStatusAvailable},
+				inventory.PromotionRewardStatusReversed,
+				&inventory.PromotionRewardTransition{Note: note})
+		}
+	}
+}
+
+// BackfillPromotionRewardValues computes the value-pool snapshot for legacy
+// days rewards created before value_minor existed. It processes a small
+// batch per invocation and is safe to call repeatedly.
+func BackfillPromotionRewardValues(c context.Context) {
+	dep := dependency.FromContext(c)
+	rewards, err := dep.VASClient().ListPromotionDaysRewardsMissingValue(c, 25)
+	if err != nil {
+		dep.Logger().Warning("Failed to list legacy promotion rewards: %s", err)
+		return
+	}
+
+	for _, reward := range rewards {
+		if reward.OrderID == nil {
+			continue
+		}
+		payment, err := dep.VASClient().GetPaymentByID(c, *reward.OrderID)
+		if err != nil {
+			dep.Logger().Warning("Failed to load payment %d for reward %d backfill: %s", *reward.OrderID, reward.ID, err)
+			continue
+		}
+		var props paymentProps
+		if len(payment.ProductProps) > 0 {
+			_ = json.Unmarshal(payment.ProductProps, &props)
+		}
+		qyt := int(payment.Qyt)
+		if qyt <= 0 {
+			qyt = 1
+		}
+		baseDays := props.Duration * qyt
+		dayValue := orderDayValue(payment.PriceUnit, baseDays)
+		value := int64(reward.Days) * dayValue
+		if value <= 0 {
+			// No price/duration snapshot available; mark it processed by
+			// writing 1 minor unit so it is not retried forever.
+			value = 1
+		}
+		if err := dep.VASClient().UpdatePromotionRewardValue(c, reward.ID, value); err != nil {
+			dep.Logger().Warning("Failed to backfill value for reward %d: %s", reward.ID, err)
 		}
 	}
 }

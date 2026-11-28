@@ -404,6 +404,7 @@ type (
 		Price    int64  `json:"price"`
 		Points   int64  `json:"points,omitempty"`
 		Discount int    `json:"discount,omitempty"`
+		promotionPercents
 	}
 
 	// durationSpecs carries the optional per-SKU spec configuration shared by
@@ -413,6 +414,14 @@ type (
 		Discount       int           `json:"discount,omitempty"`
 		Specs          []productSpec `json:"specs,omitempty"`
 		PurchaseNotice string        `json:"purchase_notice,omitempty"`
+	}
+
+	// promotionPercents carries the per-SKU commission overrides read by the
+	// referral engine. nil = "not configured" -> falls back to the SKU level
+	// or the global default; an explicit 0 excludes this SKU/spec.
+	promotionPercents struct {
+		PromotionCashPercent *int `json:"promotion_cash_percent,omitempty"`
+		PromotionDaysPercent *int `json:"promotion_days_percent,omitempty"`
 	}
 )
 
@@ -505,6 +514,56 @@ func applyDurationSpec(rp *resolvedProduct, specs durationSpecs, specID string) 
 	return nil
 }
 
+// applyPromotionPercents resolves the effective commission rates for the
+// purchased SKU: a duration spec's own rate wins, otherwise the SKU-level
+// rate applies; leaving both unset means the promotion engine falls back to
+// the global defaults. Resolved values are snapshotted into the payment
+// props so settlement always uses the configuration at purchase time.
+func applyPromotionPercents(rp *resolvedProduct, product promotionPercents, specs durationSpecs) {
+	cash, days := product.PromotionCashPercent, product.PromotionDaysPercent
+	if rp.SpecApplied {
+		var props map[string]any
+		if len(rp.Props) > 0 {
+			_ = json.Unmarshal(rp.Props, &props)
+		}
+		if dur, ok := props["duration"].(float64); ok && dur > 0 {
+			for i := range specs.Specs {
+				if specs.Specs[i].Days != int(dur) {
+					continue
+				}
+				if specs.Specs[i].PromotionCashPercent != nil {
+					cash = specs.Specs[i].PromotionCashPercent
+				}
+				if specs.Specs[i].PromotionDaysPercent != nil {
+					days = specs.Specs[i].PromotionDaysPercent
+				}
+				break
+			}
+		}
+	}
+	if cash == nil && days == nil {
+		return
+	}
+	var props map[string]any
+	if len(rp.Props) > 0 {
+		_ = json.Unmarshal(rp.Props, &props)
+	}
+	if props == nil {
+		props = map[string]any{}
+	}
+	if cash != nil {
+		props["promotion_cash_percent"] = *cash
+	}
+	if days != nil {
+		props["promotion_days_percent"] = *days
+	}
+	updated, err := json.Marshal(props)
+	if err != nil {
+		return
+	}
+	rp.Props = updated
+}
+
 type storageProductConfig struct {
 	ID     string `json:"id"`
 	Name   string `json:"name"`
@@ -514,6 +573,7 @@ type storageProductConfig struct {
 	Points int64  `json:"points"`
 	Chip   string `json:"chip"`
 	durationSpecs
+	promotionPercents
 }
 
 type groupProductConfig struct {
@@ -526,6 +586,7 @@ type groupProductConfig struct {
 	Chip    string   `json:"chip"`
 	Des     []string `json:"des"`
 	durationSpecs
+	promotionPercents
 }
 
 // GetCredit returns the current user's credit balance.
@@ -1780,6 +1841,7 @@ func resolveProduct(c *gin.Context, productType inventory.ProductType, skuID str
 			if err := applyDurationSpec(rp, product.durationSpecs, specID); err != nil {
 				return nil, err
 			}
+			applyPromotionPercents(rp, product.promotionPercents, product.durationSpecs)
 			return rp, nil
 		}
 	case ProductTypeGroup:
@@ -1808,6 +1870,7 @@ func resolveProduct(c *gin.Context, productType inventory.ProductType, skuID str
 			if err := applyDurationSpec(rp, product.durationSpecs, specID); err != nil {
 				return nil, err
 			}
+			applyPromotionPercents(rp, product.promotionPercents, product.durationSpecs)
 			return rp, nil
 		}
 	}

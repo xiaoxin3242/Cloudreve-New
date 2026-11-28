@@ -26,6 +26,9 @@ var (
 	ErrPromotionWithdrawalNotFound     = errors.New("promotion withdrawal not found")
 	ErrPromotionWithdrawalConflict     = errors.New("promotion withdrawal status was changed by another operation")
 	ErrPromotionActiveWithdrawalExists = errors.New("an active promotion withdrawal already exists")
+	ErrPromotionClaimNotFound          = errors.New("promotion claim not found")
+	ErrPromotionClaimConflict          = errors.New("promotion claim status was changed by another operation")
+	ErrPromotionRewardValueConflict    = errors.New("promotion reward value is insufficient")
 )
 
 // Promotion profile lifecycle states.
@@ -67,6 +70,13 @@ const (
 	PromotionWithdrawalStatusPending  = "pending"
 	PromotionWithdrawalStatusApproved = "approved"
 	PromotionWithdrawalStatusRejected = "rejected"
+)
+
+// Promotion claim states. A claim consumes part of a days reward's value and
+// can only be revoked by an admin (value flows back to the reward).
+const (
+	PromotionClaimStatusActive  = "active"
+	PromotionClaimStatusRevoked = "revoked"
 )
 
 type (
@@ -164,6 +174,11 @@ type (
 		SettledAt       *time.Time
 		ReversedAt      *time.Time
 		ReversedReason  string
+		// Days/value pool: ValueMinor is the monetary value the days reward
+		// converts into (round(days * per-day value)); ValueRemaining is what
+		// the promoter can still claim products with. Cash rewards keep both 0.
+		ValueMinor     int64
+		ValueRemaining int64
 	}
 
 	PromotionRewardListArgs struct {
@@ -189,12 +204,51 @@ type (
 		ReversedMinor  int64
 		DaysGranted    int64
 		DaysPending    int64
+		// Value pool: ClaimableValueMinor sums the value the promoter can
+		// still claim products with; PendingValueMinor sums the value frozen
+		// behind unconfirmed orders.
+		ClaimableValueMinor int64
+		PendingValueMinor   int64
 	}
 
 	// PromotionRewardTransition carries extra fields for a status change.
 	PromotionRewardTransition struct {
 		Note    string
 		Settled bool // set settled_at on success
+	}
+
+	// PromotionClaim records one value-pool redemption: a promoter converted
+	// part of a days reward's value into a concrete product (membership or
+	// storage pack).
+	PromotionClaim struct {
+		ID              int
+		CreatedAt       time.Time
+		UpdatedAt       time.Time
+		PromoterID      int
+		RewardID        int
+		OrderID         *int
+		ProductType     string
+		ProductID       string
+		ProductName     string
+		SpecDays        int
+		ValueSpent      int64
+		GroupSwitch     bool
+		PreviousGroupID int
+		ConvertedValue  int64
+		Note            string
+		Status          string
+	}
+
+	PromotionClaimListArgs struct {
+		*PaginationArgs
+		PromoterID int
+		RewardID   int
+		Status     string
+	}
+
+	PromotionClaimListResult struct {
+		*PaginationResults
+		Claims []*PromotionClaim
 	}
 
 	// PromotionOrderConfirm tracks the confirmation state of one referred
@@ -317,6 +371,8 @@ func EnsurePromotionSchema(ctx context.Context, client *ent.Client, l logging.Lo
   ` + "`cash_percent`" + ` int NOT NULL DEFAULT 0,
   ` + "`cash_amount_minor`" + ` bigint NOT NULL DEFAULT 0,
   ` + "`days`" + ` int NOT NULL DEFAULT 0,
+  ` + "`value_minor`" + ` bigint NOT NULL DEFAULT 0,
+  ` + "`value_remaining`" + ` bigint NOT NULL DEFAULT 0,
   ` + "`status`" + ` varchar(32) NOT NULL,
   ` + "`idempotency_key`" + ` varchar(128) NOT NULL,
   ` + "`note`" + ` text NULL,
@@ -363,6 +419,28 @@ func EnsurePromotionSchema(ctx context.Context, client *ent.Client, l logging.Lo
   PRIMARY KEY (` + "`id`" + `),
   KEY ` + "`promotion_withdrawals_promoter_id`" + ` (` + "`promoter_id`" + `, ` + "`id`" + `),
   KEY ` + "`promotion_withdrawals_status`" + ` (` + "`status`" + `)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+			`CREATE TABLE IF NOT EXISTS ` + "`promotion_claims`" + ` (
+  ` + "`id`" + ` bigint NOT NULL AUTO_INCREMENT,
+  ` + "`created_at`" + ` datetime NOT NULL,
+  ` + "`updated_at`" + ` datetime NOT NULL,
+  ` + "`promoter_id`" + ` bigint NOT NULL,
+  ` + "`reward_id`" + ` bigint NOT NULL,
+  ` + "`order_id`" + ` bigint NULL,
+  ` + "`product_type`" + ` varchar(16) NOT NULL,
+  ` + "`product_id`" + ` varchar(64) NOT NULL,
+  ` + "`product_name`" + ` text NULL,
+  ` + "`spec_days`" + ` int NOT NULL DEFAULT 0,
+  ` + "`value_spent`" + ` bigint NOT NULL DEFAULT 0,
+  ` + "`group_switch`" + ` bool NOT NULL DEFAULT false,
+  ` + "`previous_group_id`" + ` int NOT NULL DEFAULT 0,
+  ` + "`converted_value`" + ` bigint NOT NULL DEFAULT 0,
+  ` + "`note`" + ` text NULL,
+  ` + "`status`" + ` varchar(32) NOT NULL DEFAULT 'active',
+  PRIMARY KEY (` + "`id`" + `),
+  KEY ` + "`promotion_claims_promoter_id`" + ` (` + "`promoter_id`" + `, ` + "`id`" + `),
+  KEY ` + "`promotion_claims_reward_id`" + ` (` + "`reward_id`" + `),
+  KEY ` + "`promotion_claims_status`" + ` (` + "`status`" + `)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
 		}
 	case dialect.Postgres:
@@ -421,6 +499,8 @@ func EnsurePromotionSchema(ctx context.Context, client *ent.Client, l logging.Lo
   "cash_percent" int NOT NULL DEFAULT 0,
   "cash_amount_minor" bigint NOT NULL DEFAULT 0,
   "days" int NOT NULL DEFAULT 0,
+  "value_minor" bigint NOT NULL DEFAULT 0,
+  "value_remaining" bigint NOT NULL DEFAULT 0,
   "status" varchar(32) NOT NULL,
   "idempotency_key" varchar(128) NOT NULL,
   "note" text NULL,
@@ -468,6 +548,28 @@ func EnsurePromotionSchema(ctx context.Context, client *ent.Client, l logging.Lo
 )`,
 			`CREATE INDEX IF NOT EXISTS "promotion_withdrawals_promoter_id" ON "promotion_withdrawals" ("promoter_id", "id")`,
 			`CREATE INDEX IF NOT EXISTS "promotion_withdrawals_status" ON "promotion_withdrawals" ("status")`,
+			`CREATE TABLE IF NOT EXISTS "promotion_claims" (
+  "id" bigserial NOT NULL,
+  "created_at" timestamptz NOT NULL,
+  "updated_at" timestamptz NOT NULL,
+  "promoter_id" bigint NOT NULL,
+  "reward_id" bigint NOT NULL,
+  "order_id" bigint NULL,
+  "product_type" varchar(16) NOT NULL,
+  "product_id" varchar(64) NOT NULL,
+  "product_name" text NULL,
+  "spec_days" int NOT NULL DEFAULT 0,
+  "value_spent" bigint NOT NULL DEFAULT 0,
+  "group_switch" bool NOT NULL DEFAULT false,
+  "previous_group_id" int NOT NULL DEFAULT 0,
+  "converted_value" bigint NOT NULL DEFAULT 0,
+  "note" text NULL,
+  "status" varchar(32) NOT NULL DEFAULT 'active',
+  PRIMARY KEY ("id")
+)`,
+			`CREATE INDEX IF NOT EXISTS "promotion_claims_promoter_id" ON "promotion_claims" ("promoter_id", "id")`,
+			`CREATE INDEX IF NOT EXISTS "promotion_claims_reward_id" ON "promotion_claims" ("reward_id")`,
+			`CREATE INDEX IF NOT EXISTS "promotion_claims_status" ON "promotion_claims" ("status")`,
 		}
 	default:
 		statements = []string{
@@ -522,6 +624,8 @@ func EnsurePromotionSchema(ctx context.Context, client *ent.Client, l logging.Lo
   "cash_percent" int NOT NULL DEFAULT 0,
   "cash_amount_minor" bigint NOT NULL DEFAULT 0,
   "days" int NOT NULL DEFAULT 0,
+  "value_minor" bigint NOT NULL DEFAULT 0,
+  "value_remaining" bigint NOT NULL DEFAULT 0,
   "status" varchar(32) NOT NULL,
   "idempotency_key" varchar(128) NOT NULL,
   "note" text NULL,
@@ -566,10 +670,78 @@ func EnsurePromotionSchema(ctx context.Context, client *ent.Client, l logging.Lo
 )`,
 			`CREATE INDEX IF NOT EXISTS "promotion_withdrawals_promoter_id" ON "promotion_withdrawals" ("promoter_id", "id")`,
 			`CREATE INDEX IF NOT EXISTS "promotion_withdrawals_status" ON "promotion_withdrawals" ("status")`,
+			`CREATE TABLE IF NOT EXISTS "promotion_claims" (
+  "id" integer NOT NULL PRIMARY KEY AUTOINCREMENT,
+  "created_at" datetime NOT NULL,
+  "updated_at" datetime NOT NULL,
+  "promoter_id" bigint NOT NULL,
+  "reward_id" bigint NOT NULL,
+  "order_id" bigint NULL,
+  "product_type" varchar(16) NOT NULL,
+  "product_id" varchar(64) NOT NULL,
+  "product_name" text NULL,
+  "spec_days" int NOT NULL DEFAULT 0,
+  "value_spent" bigint NOT NULL DEFAULT 0,
+  "group_switch" bool NOT NULL DEFAULT false,
+  "previous_group_id" int NOT NULL DEFAULT 0,
+  "converted_value" bigint NOT NULL DEFAULT 0,
+  "note" text NULL,
+  "status" varchar(32) NOT NULL DEFAULT 'active'
+)`,
+			`CREATE INDEX IF NOT EXISTS "promotion_claims_promoter_id" ON "promotion_claims" ("promoter_id", "id")`,
+			`CREATE INDEX IF NOT EXISTS "promotion_claims_reward_id" ON "promotion_claims" ("reward_id")`,
+			`CREATE INDEX IF NOT EXISTS "promotion_claims_status" ON "promotion_claims" ("status")`,
 		}
 	}
 
 	return ExecuteStatements(ctx, client, l, statements)
+}
+
+// EnsurePromotionColumns adds value-pool columns that earlier builds created
+// without. The rewards table is created with CREATE TABLE IF NOT EXISTS, which
+// never alters an existing table, so upgraded installations need this pass.
+func EnsurePromotionColumns(ctx context.Context, client *ent.Client, l logging.Logger) error {
+	drv := client.Driver()
+	if drv == nil {
+		return nil
+	}
+
+	type column struct {
+		name  string
+		mysql string
+		pg    string
+		other string
+	}
+
+	for _, col := range []column{
+		{"value_minor", "BIGINT NOT NULL DEFAULT 0", "bigint NOT NULL DEFAULT 0", "bigint NOT NULL DEFAULT 0"},
+		{"value_remaining", "BIGINT NOT NULL DEFAULT 0", "bigint NOT NULL DEFAULT 0", "bigint NOT NULL DEFAULT 0"},
+	} {
+		exists, err := existsColumn(ctx, client, "promotion_rewards", col.name)
+		if err != nil {
+			if l != nil {
+				l.Warning("Failed to inspect promotion_rewards.%s: %s", col.name, err)
+			}
+			continue
+		}
+		if exists {
+			continue
+		}
+
+		var stmt string
+		switch drv.Dialect() {
+		case dialect.MySQL:
+			stmt = "ALTER TABLE `promotion_rewards` ADD COLUMN `" + col.name + "` " + col.mysql
+		case dialect.Postgres:
+			stmt = `ALTER TABLE "promotion_rewards" ADD COLUMN "` + col.name + `" ` + col.pg
+		default:
+			stmt = `ALTER TABLE "promotion_rewards" ADD COLUMN "` + col.name + `" ` + col.other
+		}
+		if err := ExecuteStatements(ctx, client, l, []string{stmt}); err != nil && l != nil {
+			l.Warning("Failed to add column promotion_rewards.%s: %s", col.name, err)
+		}
+	}
+	return nil
 }
 
 func isPromotionDuplicateKeyError(err error) bool {
@@ -1002,7 +1174,8 @@ func (c *vasClient) CountConfirmedInvitees(ctx context.Context, promoterID int) 
 }
 
 const promotionRewardColumns = `id, created_at, updated_at, promoter_id, invitee_id, type, order_id, product_name,
-cash_percent, cash_amount_minor, days, status, idempotency_key, note, settled_at, reversed_at, reversed_reason`
+cash_percent, cash_amount_minor, days, status, idempotency_key, note, settled_at, reversed_at, reversed_reason,
+value_minor, value_remaining`
 
 func scanPromotionReward(rows entsql.ColumnScanner) (*PromotionReward, error) {
 	r := &PromotionReward{}
@@ -1015,7 +1188,8 @@ func scanPromotionReward(rows entsql.ColumnScanner) (*PromotionReward, error) {
 		reason     sql.NullString
 	)
 	if err := rows.Scan(&r.ID, &r.CreatedAt, &r.UpdatedAt, &r.PromoterID, &r.InviteeID, &r.Type, &orderID, &product,
-		&r.CashPercent, &r.CashAmountMinor, &r.Days, &r.Status, &r.IdempotencyKey, &note, &settledAt, &reversedAt, &reason); err != nil {
+		&r.CashPercent, &r.CashAmountMinor, &r.Days, &r.Status, &r.IdempotencyKey, &note, &settledAt, &reversedAt, &reason,
+		&r.ValueMinor, &r.ValueRemaining); err != nil {
 		return nil, fmt.Errorf("failed to scan promotion reward: %w", err)
 	}
 
@@ -1059,10 +1233,10 @@ func (c *vasClient) CreatePromotionReward(ctx context.Context, r *PromotionRewar
 	now := time.Now()
 	query, queryArgs := c.rebind(
 		`INSERT INTO promotion_rewards (created_at, updated_at, promoter_id, invitee_id, type, order_id, product_name,
-cash_percent, cash_amount_minor, days, status, idempotency_key, note)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+cash_percent, cash_amount_minor, days, status, idempotency_key, note, value_minor, value_remaining)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		now, now, r.PromoterID, r.InviteeID, r.Type, r.OrderID, r.ProductName,
-		r.CashPercent, r.CashAmountMinor, r.Days, r.Status, r.IdempotencyKey, r.Note,
+		r.CashPercent, r.CashAmountMinor, r.Days, r.Status, r.IdempotencyKey, r.Note, r.ValueMinor, r.ValueRemaining,
 	)
 	lastID, err := c.insertReturningID(ctx, query, queryArgs...)
 	if err != nil {
@@ -1087,6 +1261,8 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		Status:          r.Status,
 		IdempotencyKey:  r.IdempotencyKey,
 		Note:            r.Note,
+		ValueMinor:      r.ValueMinor,
+		ValueRemaining:  r.ValueRemaining,
 	}, nil
 }
 
@@ -1231,7 +1407,9 @@ COALESCE(SUM(CASE WHEN type = 'cash' AND status = 'locked' THEN cash_amount_mino
 COALESCE(SUM(CASE WHEN type = 'cash' AND status = 'paid' THEN cash_amount_minor ELSE 0 END), 0),
 COALESCE(SUM(CASE WHEN type = 'cash' AND status = 'reversed' THEN cash_amount_minor ELSE 0 END), 0),
 COALESCE(SUM(CASE WHEN type = 'days' AND status = 'granted' THEN days ELSE 0 END), 0),
-COALESCE(SUM(CASE WHEN type = 'days' AND status = 'pending' THEN days ELSE 0 END), 0)
+COALESCE(SUM(CASE WHEN type = 'days' AND status = 'pending' THEN days ELSE 0 END), 0),
+COALESCE(SUM(CASE WHEN type = 'days' AND status = 'available' THEN value_remaining ELSE 0 END), 0),
+COALESCE(SUM(CASE WHEN type = 'days' AND status = 'pending' THEN value_minor ELSE 0 END), 0)
 FROM promotion_rewards WHERE promoter_id = ?`, promoterID,
 	)
 	rows := new(entsql.Rows)
@@ -1245,7 +1423,8 @@ FROM promotion_rewards WHERE promoter_id = ?`, promoterID,
 		return summary, nil
 	}
 	if err := rows.Scan(&summary.AvailableMinor, &summary.FrozenMinor, &summary.LockedMinor, &summary.PaidMinor,
-		&summary.ReversedMinor, &summary.DaysGranted, &summary.DaysPending); err != nil {
+		&summary.ReversedMinor, &summary.DaysGranted, &summary.DaysPending,
+		&summary.ClaimableValueMinor, &summary.PendingValueMinor); err != nil {
 		return nil, fmt.Errorf("failed to scan promotion reward summary: %w", err)
 	}
 	return summary, nil
@@ -1714,4 +1893,264 @@ GROUP BY promoter_id ORDER BY (COALESCE(SUM(CASE WHEN type = 'cash' THEN cash_am
 		res = append(res, entry)
 	}
 	return res, nil
+}
+
+// DeductPromotionRewardValue atomically consumes part of a days reward's
+// remaining value. The conditional UPDATE guarantees the reward still holds
+// enough value and is in one of the expected states, so concurrent claims
+// cannot overspend the pool. Returns false when no row matched.
+func (c *vasClient) DeductPromotionRewardValue(ctx context.Context, rewardID int, statuses []string, amount int64) (bool, error) {
+	if len(statuses) == 0 {
+		return false, nil
+	}
+	now := time.Now()
+	args := []any{amount, now, rewardID}
+	statusClause := ""
+	for _, s := range statuses {
+		statusClause += "?,"
+		args = append(args, s)
+	}
+	query := `UPDATE promotion_rewards SET value_remaining = value_remaining - ?, updated_at = ?
+WHERE id = ? AND status IN (` + strings.TrimSuffix(statusClause, ",") + `) AND value_remaining >= ?`
+	args = append(args, amount)
+	query, finalArgs := c.rebind(query, args...)
+
+	var res sql.Result
+	if err := c.client.Driver().Exec(ctx, query, finalArgs, &res); err != nil {
+		return false, fmt.Errorf("failed to deduct promotion reward value: %w", err)
+	}
+	affected, err := res.RowsAffected()
+	if err != nil {
+		return false, err
+	}
+	return affected > 0, nil
+}
+
+// RestorePromotionRewardValue credits value back to a days reward, e.g. when
+// a claim is revoked or a replaced group's leftover days are converted back
+// into the value pool.
+func (c *vasClient) RestorePromotionRewardValue(ctx context.Context, rewardID int, amount int64) error {
+	if amount <= 0 {
+		return nil
+	}
+	query, args := c.rebind(
+		`UPDATE promotion_rewards SET value_remaining = value_remaining + ?, updated_at = ? WHERE id = ?`,
+		amount, time.Now(), rewardID,
+	)
+	var res sql.Result
+	if err := c.client.Driver().Exec(ctx, query, args, &res); err != nil {
+		return fmt.Errorf("failed to restore promotion reward value: %w", err)
+	}
+	return nil
+}
+
+// ListPromotionDaysRewardsMissingValue returns days rewards that were created
+// before the value pool existed (value_minor = 0) and still need a backfill.
+func (c *vasClient) ListPromotionDaysRewardsMissingValue(ctx context.Context, limit int) ([]*PromotionReward, error) {
+	if limit <= 0 {
+		limit = 100
+	}
+	query, args := c.rebind(
+		`SELECT `+promotionRewardColumns+` FROM promotion_rewards
+WHERE type = 'days' AND status IN ('pending', 'available') AND value_minor <= 0 ORDER BY id LIMIT ?`,
+		limit,
+	)
+	return c.queryPromotionRewards(ctx, query, args)
+}
+
+// UpdatePromotionRewardValue writes the backfilled value snapshot onto a
+// legacy days reward.
+func (c *vasClient) UpdatePromotionRewardValue(ctx context.Context, rewardID int, valueMinor int64) error {
+	query, args := c.rebind(
+		`UPDATE promotion_rewards SET value_minor = ?, value_remaining = ?, updated_at = ? WHERE id = ?`,
+		valueMinor, valueMinor, time.Now(), rewardID,
+	)
+	var res sql.Result
+	if err := c.client.Driver().Exec(ctx, query, args, &res); err != nil {
+		return fmt.Errorf("failed to update promotion reward value: %w", err)
+	}
+	return nil
+}
+
+const promotionClaimColumns = `id, created_at, updated_at, promoter_id, reward_id, order_id, product_type,
+product_id, product_name, spec_days, value_spent, group_switch, previous_group_id, converted_value, note, status`
+
+func scanPromotionClaim(rows entsql.ColumnScanner) (*PromotionClaim, error) {
+	cl := &PromotionClaim{}
+	var (
+		orderID sql.NullInt64
+		product sql.NullString
+		note    sql.NullString
+	)
+	if err := rows.Scan(&cl.ID, &cl.CreatedAt, &cl.UpdatedAt, &cl.PromoterID, &cl.RewardID, &orderID, &cl.ProductType,
+		&cl.ProductID, &product, &cl.SpecDays, &cl.ValueSpent, &cl.GroupSwitch, &cl.PreviousGroupID,
+		&cl.ConvertedValue, &note, &cl.Status); err != nil {
+		return nil, fmt.Errorf("failed to scan promotion claim: %w", err)
+	}
+	if orderID.Valid {
+		id := int(orderID.Int64)
+		cl.OrderID = &id
+	}
+	cl.ProductName = product.String
+	cl.Note = note.String
+	return cl, nil
+}
+
+func (c *vasClient) queryPromotionClaims(ctx context.Context, query string, args []any) ([]*PromotionClaim, error) {
+	rows := new(entsql.Rows)
+	if err := c.client.Driver().Query(ctx, query, args, rows); err != nil {
+		return nil, fmt.Errorf("failed to query promotion claims: %w", err)
+	}
+	defer rows.Close()
+
+	var res []*PromotionClaim
+	for rows.Next() {
+		claim, err := scanPromotionClaim(rows.ColumnScanner)
+		if err != nil {
+			return nil, err
+		}
+		res = append(res, claim)
+	}
+	return res, nil
+}
+
+// CreatePromotionClaim records one value-pool redemption.
+func (c *vasClient) CreatePromotionClaim(ctx context.Context, cl *PromotionClaim) (*PromotionClaim, error) {
+	now := time.Now()
+	query, queryArgs := c.rebind(
+		`INSERT INTO promotion_claims (created_at, updated_at, promoter_id, reward_id, order_id, product_type,
+product_id, product_name, spec_days, value_spent, group_switch, previous_group_id, converted_value, note, status)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		now, now, cl.PromoterID, cl.RewardID, cl.OrderID, cl.ProductType,
+		cl.ProductID, cl.ProductName, cl.SpecDays, cl.ValueSpent, cl.GroupSwitch, cl.PreviousGroupID,
+		cl.ConvertedValue, cl.Note, cl.Status,
+	)
+	lastID, err := c.insertReturningID(ctx, query, queryArgs...)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create promotion claim: %w", err)
+	}
+
+	return &PromotionClaim{
+		ID:              int(lastID),
+		CreatedAt:       now,
+		UpdatedAt:       now,
+		PromoterID:      cl.PromoterID,
+		RewardID:        cl.RewardID,
+		OrderID:         cl.OrderID,
+		ProductType:     cl.ProductType,
+		ProductID:       cl.ProductID,
+		ProductName:     cl.ProductName,
+		SpecDays:        cl.SpecDays,
+		ValueSpent:      cl.ValueSpent,
+		GroupSwitch:     cl.GroupSwitch,
+		PreviousGroupID: cl.PreviousGroupID,
+		ConvertedValue:  cl.ConvertedValue,
+		Note:            cl.Note,
+		Status:          cl.Status,
+	}, nil
+}
+
+// GetPromotionClaimByID looks up one claim.
+func (c *vasClient) GetPromotionClaimByID(ctx context.Context, id int) (*PromotionClaim, error) {
+	query, args := c.rebind(`SELECT `+promotionClaimColumns+` FROM promotion_claims WHERE id = ? LIMIT 1`, id)
+	claims, err := c.queryPromotionClaims(ctx, query, args)
+	if err != nil {
+		return nil, err
+	}
+	if len(claims) == 0 {
+		return nil, ErrPromotionClaimNotFound
+	}
+	return claims[0], nil
+}
+
+// ListPromotionClaims lists claims with filters, newest first.
+func (c *vasClient) ListPromotionClaims(ctx context.Context, args *PromotionClaimListArgs) (*PromotionClaimListResult, error) {
+	if args == nil {
+		args = &PromotionClaimListArgs{}
+	}
+
+	var (
+		where     []string
+		queryArgs []any
+	)
+	if args.PromoterID > 0 {
+		where = append(where, "promoter_id = ?")
+		queryArgs = append(queryArgs, args.PromoterID)
+	}
+	if args.RewardID > 0 {
+		where = append(where, "reward_id = ?")
+		queryArgs = append(queryArgs, args.RewardID)
+	}
+	if args.Status != "" {
+		where = append(where, "status = ?")
+		queryArgs = append(queryArgs, args.Status)
+	}
+	whereSQL := "1=1"
+	if len(where) > 0 {
+		whereSQL = strings.Join(where, " AND ")
+	}
+
+	countQuery, countArgs := c.rebind(`SELECT COUNT(*) FROM promotion_claims WHERE `+whereSQL, queryArgs...)
+	total, err := c.count(ctx, countQuery, countArgs...)
+	if err != nil {
+		return nil, err
+	}
+
+	pageSize := args.PageSize
+	if pageSize <= 0 {
+		pageSize = 20
+	}
+	if pageSize > 100 {
+		pageSize = 100
+	}
+
+	query, finalArgs := c.rebind(
+		`SELECT `+promotionClaimColumns+` FROM promotion_claims WHERE `+whereSQL+` ORDER BY id DESC LIMIT ? OFFSET ?`,
+		append(queryArgs, pageSize, args.Page*pageSize)...,
+	)
+	claims, err := c.queryPromotionClaims(ctx, query, finalArgs)
+	if err != nil {
+		return nil, err
+	}
+	return &PromotionClaimListResult{
+		Claims: claims,
+		PaginationResults: &PaginationResults{
+			TotalItems: total,
+			Page:       args.Page,
+			PageSize:   pageSize,
+		},
+	}, nil
+}
+
+// TransitionPromotionClaim atomically moves a claim between states, e.g.
+// admin revocation (active -> revoked).
+func (c *vasClient) TransitionPromotionClaim(ctx context.Context, id int, from []string, to string, note string) (bool, error) {
+	if len(from) == 0 {
+		return false, nil
+	}
+	now := time.Now()
+	set := []string{"status = ?", "updated_at = ?"}
+	args := []any{to, now}
+	if note != "" {
+		set = append(set, "note = ?")
+		args = append(args, note)
+	}
+	args = append(args, id)
+	for _, f := range from {
+		args = append(args, f)
+	}
+
+	query := `UPDATE promotion_claims SET ` + strings.Join(set, ", ") + ` WHERE id = ? AND status IN (` +
+		strings.TrimSuffix(strings.Repeat("?,", len(from)), ",") + `)`
+	query, finalArgs := c.rebind(query, args...)
+
+	var res sql.Result
+	if err := c.client.Driver().Exec(ctx, query, finalArgs, &res); err != nil {
+		return false, fmt.Errorf("failed to transition promotion claim: %w", err)
+	}
+	affected, err := res.RowsAffected()
+	if err != nil {
+		return false, err
+	}
+	return affected > 0, nil
 }

@@ -1221,6 +1221,12 @@ type PromotionSetting struct {
 	ConfirmDays int `json:"promotion_confirm_days"`
 	// MaskInvitee masks invitee nicknames in the promoter's detail table.
 	MaskInvitee bool `json:"promotion_mask_invitee"`
+	// Blacklist excludes products/specs from the program entirely.
+	Blacklist []PromotionBlacklistEntry `json:"promotion_blacklist"`
+	// BanSilent silences promotion mails and pauses reward settlement while
+	// the promoter's account is banned (manual or system). Rewards stay
+	// frozen/pending and are settled automatically after unban.
+	BanSilent bool `json:"promotion_ban_silent"`
 
 	// Cash mode
 	CashPercent      int      `json:"promotion_cash_percent"`
@@ -1232,6 +1238,13 @@ type PromotionSetting struct {
 	DaysCap            int    `json:"promotion_days_cap"`
 	DaysPermanentMode  string `json:"promotion_days_permanent_mode"`
 	DaysPermanentGroup int    `json:"promotion_days_permanent_group"`
+
+	// ClaimGroupMode decides what happens to the promoter's current group
+	// when they claim a group-product reward whose group differs from their
+	// current one and their current membership is still active:
+	// "convert" turns the leftover days back into value-pool credit,
+	// "discard" abandons them. See ClaimGroupConvert / ClaimGroupDiscard.
+	ClaimGroupMode string `json:"promotion_claim_group_mode"`
 
 	// Custom HTML notices; built-in defaults apply when empty.
 	ConfirmNoticeHTML  string `json:"promotion_confirm_notice_html,omitempty"`
@@ -1252,6 +1265,19 @@ type PromotionSetting struct {
 	PromoTexts []PromotionPromoText `json:"promotion_promo_texts"`
 }
 
+// PromotionBlacklistEntry excludes one product (or selected duration specs)
+// from the referral program entirely: no rewards are created for its orders
+// and it never shows up in previews or the claimable pool.
+type PromotionBlacklistEntry struct {
+	// Type restricts the rule to one product kind; "" matches both.
+	Type string `json:"type,omitempty"` // "group" / "storage"
+	// ProductID is the SKU id from vas_group_products / vas_storage_products.
+	ProductID string `json:"product_id"`
+	// SpecDays lists the duration-spec day counts to exclude; empty = the
+	// whole product.
+	SpecDays []int `json:"spec_days,omitempty"`
+}
+
 // PromotionPromoText is one shareable promotional copy entry.
 type PromotionPromoText struct {
 	ID      string `json:"id"`
@@ -1268,6 +1294,13 @@ const DaysPermanentSkip = "skip"
 // DaysPermanentGroup grants the fallback group for the promoter when their
 // group has no expiry (permanent group).
 const DaysPermanentGroup = "group"
+
+// ClaimGroupConvert converts the leftover days of a replaced group membership
+// back into value-pool credit on the claimed reward.
+const ClaimGroupConvert = "convert"
+
+// ClaimGroupDiscard abandons the leftover days of a replaced group membership.
+const ClaimGroupDiscard = "discard"
 
 // Promotion returns the referral program settings. Never nil.
 func (s *settingProvider) Promotion(ctx context.Context) *PromotionSetting {
@@ -1288,6 +1321,12 @@ func (s *settingProvider) Promotion(ctx context.Context) *PromotionSetting {
 	var promoTexts []PromotionPromoText
 	if err := json.Unmarshal([]byte(promoTextsRaw), &promoTexts); err != nil || promoTexts == nil {
 		promoTexts = []PromotionPromoText{}
+	}
+
+	blacklistRaw := s.getString(ctx, "promotion_blacklist", "[]")
+	var blacklist []PromotionBlacklistEntry
+	if err := json.Unmarshal([]byte(blacklistRaw), &blacklist); err != nil || blacklist == nil {
+		blacklist = []PromotionBlacklistEntry{}
 	}
 
 	// Clamp operator-controlled numbers to safe ranges. Without this an admin
@@ -1326,6 +1365,10 @@ func (s *settingProvider) Promotion(ctx context.Context) *PromotionSetting {
 	if rankDayValue < 0 {
 		rankDayValue = 0
 	}
+	claimGroupMode := s.getString(ctx, "promotion_claim_group_mode", ClaimGroupConvert)
+	if claimGroupMode != ClaimGroupDiscard {
+		claimGroupMode = ClaimGroupConvert
+	}
 	cookieDays := s.getIntCompat(ctx, "promotion_register_cookie_days", "promotion_register_cookie_days", 30)
 	if cookieDays < 1 {
 		cookieDays = 1
@@ -1344,6 +1387,8 @@ func (s *settingProvider) Promotion(ctx context.Context) *PromotionSetting {
 		IntroHTML:          s.getStringCompat(ctx, "promotion_intro_html", "promotion_intro_html", ""),
 		ConfirmDays:        confirmDays,
 		MaskInvitee:        s.getBooleanCompat(ctx, "promotion_mask_invitee", "promotion_mask_invitee", true),
+		BanSilent:          s.getBooleanCompat(ctx, "promotion_ban_silent", "promotion_ban_silent", true),
+		Blacklist:          blacklist,
 		CashPercent:        clampPercent(s.getIntCompat(ctx, "promotion_cash_percent", "promotion_cash_percent", 0)),
 		WithdrawMinMinor:   withdrawMin,
 		WithdrawMethods:    methods,
@@ -1351,6 +1396,7 @@ func (s *settingProvider) Promotion(ctx context.Context) *PromotionSetting {
 		DaysCap:            daysCap,
 		DaysPermanentMode:  permanentMode,
 		DaysPermanentGroup: daysPermanentGroup,
+		ClaimGroupMode:     claimGroupMode,
 		ConfirmNoticeHTML:  s.getStringCompat(ctx, "promotion_confirm_notice_html", "promotion_confirm_notice_html", ""),
 		NoRefundNoticeHTML: s.getStringCompat(ctx, "promotion_no_refund_notice_html", "promotion_no_refund_notice_html", ""),
 		RankEnabled:        s.getBooleanCompat(ctx, "promotion_rank_enabled", "promotion_rank_enabled", false),

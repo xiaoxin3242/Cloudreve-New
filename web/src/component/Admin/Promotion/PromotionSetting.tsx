@@ -12,6 +12,7 @@ import {
   Divider,
   FormControlLabel,
   Grid2,
+  IconButton,
   MenuItem,
   Stack,
   Switch,
@@ -28,21 +29,25 @@ import {
   Typography,
 } from "@mui/material";
 import type * as React from "react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useQueryState } from "nuqs";
 import { getSettings, sendSetSetting } from "../../../api/api";
 import {
+  adminListPromotionClaims,
   adminListPromotionProfiles,
   adminListPromotionRewards,
   adminListPromotionWithdrawals,
   adminResolvePromotionWithdrawal,
   adminReviewPromotionProfile,
   adminReversePromotionReward,
+  adminRevokePromotionClaim,
   adminTogglePromotionProfile,
+  AdminListClaimsResponse,
   AdminPromotionProfile,
   AdminPromotionReward,
   AdminPromotionWithdrawal,
+  PromotionClaim,
 } from "../../../api/promotion";
 import { refundAdminQRCodePreview } from "../../../api/refund";
 import { isTrueVal } from "../../../session/utils";
@@ -74,6 +79,8 @@ const PROMO_SETTING_KEYS = [
   "promotion_intro_html",
   "promotion_confirm_days",
   "promotion_mask_invitee",
+  "promotion_ban_silent",
+  "promotion_blacklist",
   "promotion_cash_percent",
   "promotion_withdraw_min_minor",
   "promotion_withdraw_methods",
@@ -81,6 +88,7 @@ const PROMO_SETTING_KEYS = [
   "promotion_days_cap",
   "promotion_days_permanent_mode",
   "promotion_days_permanent_group",
+  "promotion_claim_group_mode",
   "promotion_confirm_notice_html",
   "promotion_no_refund_notice_html",
   "promotion_rank_enabled",
@@ -115,6 +123,181 @@ const parsePromoTexts = (raw?: string): PromoTextEntry[] => {
   } catch {
     return [];
   }
+};
+
+interface BlacklistEntry {
+  type?: string; // "" = any, "group", "storage"
+  product_id: string;
+  spec_days?: number[];
+}
+
+const parseBlacklist = (raw?: string): BlacklistEntry[] => {
+  if (!raw) return [];
+  try {
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter((e) => e && typeof e.product_id === "string" && e.product_id !== "")
+      .map((e) => ({
+        type: typeof e.type === "string" ? e.type : "",
+        product_id: String(e.product_id),
+        spec_days: Array.isArray(e.spec_days)
+          ? e.spec_days.map((d: unknown) => Number(d)).filter((d: number) => Number.isFinite(d) && d > 0)
+          : [],
+      }));
+  } catch {
+    return [];
+  }
+};
+
+/**
+ * Admin-configurable referral blacklist: excluded SKUs (optionally restricted
+ * to selected duration specs) never earn rewards and never show up in the
+ * reward preview or the claimable pool. Rules render as wrapping cards so the
+ * editor stays usable on narrow screens without stretching a table.
+ */
+const BlacklistEditor = ({ value, onChange }: { value?: string; onChange: (v: string) => void }) => {
+  const { t } = useTranslation("dashboard");
+  const groupProducts = useAppSelector((state) => state.siteConfig.vas?.config?.group_skus) ?? [];
+  const storageProducts = useAppSelector((state) => state.siteConfig.vas?.config?.storage_products) ?? [];
+  const [entries, setEntries] = useState<BlacklistEntry[]>(() => parseBlacklist(value));
+  // Raw spec input drafts: keeps half-typed separators ("3,") visible while
+  // the parsed day list only holds complete numbers. Cleared on blur.
+  const [specDrafts, setSpecDrafts] = useState<Record<number, string>>({});
+
+  useEffect(() => {
+    setEntries(parseBlacklist(value));
+  }, [value]);
+
+  const update = (next: BlacklistEntry[]) => {
+    setEntries(next);
+    // A rule without a product would be interpreted by the backend as
+    // "every product" (no scoping at all); never serialize such drafts.
+    onChange(JSON.stringify(next.filter((e) => e.product_id !== "")));
+  };
+
+  const productOptions = useMemo(() => {
+    const opts: { type: string; id: string; name: string }[] = [];
+    for (const p of groupProducts as { id: string; name?: string }[]) {
+      if (p?.id) opts.push({ type: "group", id: p.id, name: p.name || p.id });
+    }
+    for (const p of storageProducts as { id: string; name?: string }[]) {
+      if (p?.id) opts.push({ type: "storage", id: p.id, name: p.name || p.id });
+    }
+    return opts;
+  }, [groupProducts, storageProducts]);
+
+  return (
+    <Stack spacing={1.5}>
+      <Typography variant="caption" color="text.secondary">
+        {t("promotion.blacklistHint")}
+      </Typography>
+      {entries.length === 0 && (
+        <Typography variant="body2" color="text.secondary">
+          {t("promotion.blacklistEmpty")}
+        </Typography>
+      )}
+      {entries.map((entry, idx) => {
+        const known = productOptions.some((p) => p.id === entry.product_id);
+        const options = [
+          ...productOptions.filter((p) => !entry.type || p.type === entry.type || p.id === entry.product_id),
+          ...(known ? [] : [{ type: entry.type ?? "", id: entry.product_id, name: `${entry.product_id} (${t("promotion.blacklistDeleted")})` }]),
+        ];
+        return (
+          <Box
+            key={idx}
+            sx={{
+              p: 1.25,
+              border: (theme) => `1px solid ${theme.palette.divider}`,
+              borderRadius: 1,
+              display: "flex",
+              flexWrap: "wrap",
+              alignItems: "center",
+              gap: 1,
+              minWidth: 0,
+            }}
+          >
+            <DenseFilledTextField
+              select
+              size="small"
+              label={t("promotion.blacklistType")}
+              value={entry.type ?? ""}
+              onChange={(e) => {
+                const type = e.target.value;
+                const stillValid = productOptions.some((p) => p.id === entry.product_id && (!type || p.type === type));
+                update(
+                  entries.map((en, i) => (i === idx ? { ...en, type, product_id: stillValid ? en.product_id : "" } : en)),
+                );
+              }}
+              sx={{ width: 150, flexShrink: 0 }}
+            >
+              <MenuItem value="">{t("promotion.blacklistTypeAll")}</MenuItem>
+              <MenuItem value="group">{t("promotion.blacklistTypeGroup")}</MenuItem>
+              <MenuItem value="storage">{t("promotion.blacklistTypeStorage")}</MenuItem>
+            </DenseFilledTextField>
+            <DenseFilledTextField
+              select
+              size="small"
+              label={t("promotion.blacklistProduct")}
+              value={entry.product_id}
+              sx={{ minWidth: 200, flex: "1 1 220px" }}
+              onChange={(e) => update(entries.map((en, i) => (i === idx ? { ...en, product_id: e.target.value } : en)))}
+            >
+              <MenuItem value="" disabled>
+                {t("promotion.blacklistProduct")}
+              </MenuItem>
+              {options.map((p) => (
+                <MenuItem key={`${p.type}-${p.id}`} value={p.id}>
+                  {p.name}
+                </MenuItem>
+              ))}
+            </DenseFilledTextField>
+            <DenseFilledTextField
+              size="small"
+              label={t("promotion.blacklistSpecs")}
+              placeholder={t("promotion.blacklistSpecsPlaceholder")}
+              value={specDrafts[idx] ?? (entry.spec_days ?? []).join(",")}
+              onChange={(e) => {
+                const raw = e.target.value;
+                setSpecDrafts({ ...specDrafts, [idx]: raw });
+                const days = raw
+                  .split(/[,，\s]+/)
+                  .map((s) => parseInt(s, 10))
+                  .filter((d) => Number.isFinite(d) && d > 0);
+                update(entries.map((en, i) => (i === idx ? { ...en, spec_days: days } : en)));
+              }}
+              onBlur={() => {
+                const next = { ...specDrafts };
+                delete next[idx];
+                setSpecDrafts(next);
+              }}
+              sx={{ width: 190, flexShrink: 0 }}
+            />
+            <IconButton
+              size="small"
+              onClick={() => {
+                update(entries.filter((_, i) => i !== idx));
+                // Row indices shift after removal; drafts are transient
+                // mid-edit state and are dropped wholesale.
+                setSpecDrafts({});
+              }}
+            >
+              <Delete fontSize="small" />
+            </IconButton>
+          </Box>
+        );
+      })}
+      <Box>
+        <SecondaryButton
+          size="small"
+          startIcon={<Add />}
+          onClick={() => update([...entries, { product_id: "", spec_days: [] }])}
+        >
+          {t("promotion.blacklistAdd")}
+        </SecondaryButton>
+      </Box>
+    </Stack>
+  );
 };
 
 const profileStatusColor = (status: string): "default" | "warning" | "success" | "error" => {
@@ -219,12 +402,14 @@ const PromotionSetting = () => {
           <Tab value="profiles" label={t("promotion.tabProfiles")} />
           <Tab value="withdrawals" label={t("promotion.tabWithdrawals")} />
           <Tab value="rewards" label={t("promotion.tabRewards")} />
+          <Tab value="claims" label={t("promotion.tabClaims")} />
           <Tab value="texts" label={t("promotion.tabTexts")} />
         </Tabs>
         {tab === "settings" && <SettingsTab />}
         {tab === "profiles" && <ProfilesTab />}
         {tab === "withdrawals" && <WithdrawalsTab />}
         {tab === "rewards" && <RewardsTab />}
+        {tab === "claims" && <ClaimsTab />}
         {tab === "texts" && <PromoTextsTab />}
       </Container>
     </PageContainer>
@@ -374,6 +559,19 @@ const SettingsTab = () => {
             fullWidth
           />
         </Grid2>
+        <Grid2 size={{ xs: 12, sm: 6, md: 4 }}>
+          <DenseFilledTextField
+            select
+            label={t("promotion.setClaimGroupMode")}
+            value={settings["promotion_claim_group_mode"] || "convert"}
+            onChange={(e) => setValue("promotion_claim_group_mode", e.target.value)}
+            helperText={t("promotion.setClaimGroupModeHint")}
+            fullWidth
+          >
+            <MenuItem value="convert">{t("promotion.claimGroupConvert")}</MenuItem>
+            <MenuItem value="discard">{t("promotion.claimGroupDiscard")}</MenuItem>
+          </DenseFilledTextField>
+        </Grid2>
       </Grid2>
       <Divider />
       <Typography variant="subtitle2">{t("promotion.sectionConfirm")}</Typography>
@@ -381,6 +579,7 @@ const SettingsTab = () => {
         {numField("promotion_confirm_days", t("promotion.setConfirmDays"), 1, undefined, t("promotion.setConfirmDaysHint"))}
         {numField("promotion_register_cookie_days", t("promotion.setCookieDays"), 1, 365, t("promotion.setCookieDaysHint"))}
         {boolSwitch("promotion_mask_invitee", t("promotion.setMaskInvitee"), t("promotion.setMaskInviteeHint"))}
+        {boolSwitch("promotion_ban_silent", t("promotion.setBanSilent"), t("promotion.setBanSilentHint"))}
       </Grid2>
       <Grid2 container spacing={2}>
         <Grid2 size={{ xs: 12, md: 6 }}>
@@ -427,6 +626,9 @@ const SettingsTab = () => {
         {numField("promotion_rank_top_n", t("promotion.setRankTopN"), 1, 200)}
         {numField("promotion_rank_day_value", t("promotion.setRankDayValue"), 0, undefined, t("promotion.setRankDayValueHint"))}
       </Grid2>
+      <Divider />
+      <Typography variant="subtitle2">{t("promotion.blacklistSection")}</Typography>
+      <BlacklistEditor value={settings["promotion_blacklist"] ?? "[]"} onChange={(v) => setValue("promotion_blacklist", v)} />
       <Stack direction="row" justifyContent="flex-end" alignItems="center" spacing={1}>
         {dirty && (
           <Typography variant="caption" color="warning.main">
@@ -1119,6 +1321,11 @@ const RewardsTab = () => {
                 <NoWrapTableCell sx={{ maxWidth: 160, overflow: "hidden", textOverflow: "ellipsis" }} title={r.product_name || undefined}>{r.product_name || "-"}</NoWrapTableCell>
                 <NoWrapTableCell align="right">
                   {r.type === "cash" ? money(r.cash_amount_minor ?? 0) : t("promotion.daysUnit", { count: r.days ?? 0 })}
+                  {r.type === "days" && (r.value_remaining ?? 0) > 0 && (
+                    <Typography variant="caption" color="text.secondary" sx={{ display: "block" }}>
+                      {t("promotion.rewardValueRemaining", { value: money(r.value_remaining ?? 0) })}
+                    </Typography>
+                  )}
                 </NoWrapTableCell>
                 <NoWrapTableCell>
                   <Chip
@@ -1138,7 +1345,7 @@ const RewardsTab = () => {
                 <NoWrapTableCell sx={{ maxWidth: 180, overflow: "hidden", textOverflow: "ellipsis" }} title={r.reversed_reason || r.note || undefined}>{r.reversed_reason || r.note || "-"}</NoWrapTableCell>
                 <NoWrapTableCell align="right" onClick={(e) => e.stopPropagation()}>
                   {((r.type === "cash" && ["frozen", "available"].includes(r.status)) ||
-                    (r.type === "days" && r.status === "pending")) && (
+                    (r.type === "days" && ["pending", "available"].includes(r.status))) && (
                     <SecondaryButton
                       size="small"
                       color="error"
@@ -1207,7 +1414,7 @@ const RewardsTab = () => {
         actions={
           detail &&
           ((detail.type === "cash" && ["frozen", "available"].includes(detail.status)) ||
-            (detail.type === "days" && detail.status === "pending")) && (
+            (detail.type === "days" && ["pending", "available"].includes(detail.status))) && (
             <>
               <Button onClick={() => setDetail(undefined)}>{t("promotion.cancel")}</Button>
               <LoadingButton
@@ -1239,6 +1446,12 @@ const RewardsTab = () => {
               label={t("promotion.rewardAmount")}
               value={detail.type === "cash" ? money(detail.cash_amount_minor ?? 0) : t("promotion.daysUnit", { count: detail.days ?? 0 })}
             />
+            {detail.type === "days" && (detail.value_minor ?? 0) > 0 && (
+              <>
+                <DetailItem label={t("promotion.detailValueTotal")} value={money(detail.value_minor ?? 0)} />
+                <DetailItem label={t("promotion.detailValueRemaining")} value={money(detail.value_remaining ?? 0)} />
+              </>
+            )}
             <DetailItem label={t("promotion.colPromoter")} value={detail.promoter?.email ? `${userName(detail.promoter)} (${detail.promoter.email})` : userName(detail.promoter)} />
             <DetailItem label={t("promotion.rewardInvitee")} value={detail.invitee?.email ? `${userName(detail.invitee)} (${detail.invitee.email})` : userName(detail.invitee)} />
             <DetailItem label={t("promotion.rewardProduct")} value={detail.product_name} />
@@ -1259,6 +1472,138 @@ const RewardsTab = () => {
           </>
         )}
       </DetailDialog>
+    </Stack>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// Value-pool claims tab
+// ---------------------------------------------------------------------------
+const ClaimsTab = () => {
+  const { t } = useTranslation("dashboard");
+  const money = useFmtMinor();
+  const dispatch = useAppDispatch();
+  const [claims, setClaims] = useState<PromotionClaim[]>([]);
+  const [total, setTotal] = useState(0);
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(20);
+  const [loading, setLoading] = useState(false);
+  const [revoking, setRevoking] = useState<PromotionClaim>();
+  const [submitting, setSubmitting] = useState(false);
+
+  const load = useCallback(() => {
+    setLoading(true);
+    dispatch(adminListPromotionClaims(page, pageSize, ""))
+      .then((res: AdminListClaimsResponse) => {
+        setClaims(res?.claims ?? []);
+        setTotal(res?.total ?? 0);
+      })
+      .catch(() => undefined)
+      .finally(() => setLoading(false));
+  }, [dispatch, page, pageSize]);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  const submit = () => {
+    if (!revoking) return;
+    setSubmitting(true);
+    dispatch(adminRevokePromotionClaim(revoking.id))
+      .then(() => {
+        setRevoking(undefined);
+        load();
+      })
+      .catch(() => undefined)
+      .finally(() => setSubmitting(false));
+  };
+
+  return (
+    <Stack spacing={1}>
+      <Alert severity="info" sx={{ mb: 1 }}>
+        {t("promotion.claimsAdminHint")}
+      </Alert>
+      <TableContainer component={StyledTableContainerPaper} variant="outlined">
+        <Table size="small" sx={{ minWidth: 900 }}>
+          <TableHead>
+            <TableRow>
+              <NoWrapTableCell>{t("promotion.claimTime")}</NoWrapTableCell>
+              <NoWrapTableCell>{t("promotion.claimRewardId")}</NoWrapTableCell>
+              <NoWrapTableCell>{t("promotion.claimProduct")}</NoWrapTableCell>
+              <NoWrapTableCell align="right">{t("promotion.claimCost")}</NoWrapTableCell>
+              <NoWrapTableCell align="right">{t("promotion.claimConverted")}</NoWrapTableCell>
+              <NoWrapTableCell>{t("promotion.colStatus")}</NoWrapTableCell>
+              <NoWrapTableCell>{t("promotion.colNote")}</NoWrapTableCell>
+              <NoWrapTableCell align="right">{t("promotion.colActions")}</NoWrapTableCell>
+            </TableRow>
+          </TableHead>
+          <TableBody>
+            {claims.map((cl) => (
+              <TableRow key={cl.id} hover>
+                <NoWrapTableCell>{fmtTime(cl.created_at)}</NoWrapTableCell>
+                <NoWrapTableCell>{cl.reward_id}</NoWrapTableCell>
+                <NoWrapTableCell sx={{ maxWidth: 180, overflow: "hidden", textOverflow: "ellipsis" }} title={cl.product_name || cl.product_id}>
+                  {cl.product_name || cl.product_id}
+                  {cl.spec_days > 0 && (
+                    <Typography variant="caption" color="text.secondary" sx={{ ml: 0.5 }}>
+                      {`${cl.spec_days}d`}
+                    </Typography>
+                  )}
+                </NoWrapTableCell>
+                <NoWrapTableCell align="right">{money(cl.value_spent)}</NoWrapTableCell>
+                <NoWrapTableCell align="right">{cl.converted_value > 0 ? money(cl.converted_value) : "-"}</NoWrapTableCell>
+                <NoWrapTableCell>
+                  <Chip size="small" color={cl.status === "active" ? "success" : "default"} label={t(`promotion.claim_${cl.status}`)} />
+                </NoWrapTableCell>
+                <NoWrapTableCell sx={{ maxWidth: 160, overflow: "hidden", textOverflow: "ellipsis" }} title={cl.note || undefined}>
+                  {cl.note || "-"}
+                </NoWrapTableCell>
+                <NoWrapTableCell align="right">
+                  {cl.status === "active" && (
+                    <SecondaryButton size="small" color="error" onClick={() => setRevoking(cl)}>
+                      {t("promotion.claimRevoke")}
+                    </SecondaryButton>
+                  )}
+                </NoWrapTableCell>
+              </TableRow>
+            ))}
+            {claims.length === 0 && !loading && (
+              <TableRow>
+                <TableCell colSpan={8} align="center">
+                  <Typography variant="body2" color="text.secondary">
+                    {t("promotion.emptyRows")}
+                  </Typography>
+                </TableCell>
+              </TableRow>
+            )}
+          </TableBody>
+        </Table>
+      </TableContainer>
+      <TablePagination
+        page={page}
+        rowsPerPage={pageSize}
+        totalItems={total}
+        onRowsPerPageChange={(v) => {
+          setPageSize(v);
+          setPage(1);
+        }}
+        onChange={(_, v) => setPage(v)}
+      />
+
+      <Dialog open={!!revoking} onClose={() => setRevoking(undefined)} maxWidth="xs" fullWidth>
+        <DialogTitle>{t("promotion.claimRevoke")}</DialogTitle>
+        <DialogContent>
+          <Stack spacing={2} sx={{ pt: 0.5 }}>
+            <Alert severity="warning">{t("promotion.claimRevokeWarning")}</Alert>
+          </Stack>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setRevoking(undefined)}>{t("promotion.cancel")}</Button>
+          <LoadingButton variant="contained" color="error" loading={submitting} onClick={submit}>
+            {t("promotion.confirmAction")}
+          </LoadingButton>
+        </DialogActions>
+      </Dialog>
     </Stack>
   );
 };

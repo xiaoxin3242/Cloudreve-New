@@ -362,6 +362,25 @@ type (
 		// SumMonthlyPromotionRewards aggregates rewards per promoter in a
 		// month window for the leaderboard, ranked by cash + days*dayValue.
 		SumMonthlyPromotionRewards(ctx context.Context, monthStart, monthEnd time.Time, dayValueMinor int64, limit int) ([]*PromotionRankEntry, error)
+		// DeductPromotionRewardValue atomically consumes part of a days
+		// reward's remaining value for a claim.
+		DeductPromotionRewardValue(ctx context.Context, rewardID int, statuses []string, amount int64) (bool, error)
+		// RestorePromotionRewardValue credits value back to a days reward.
+		RestorePromotionRewardValue(ctx context.Context, rewardID int, amount int64) error
+		// ListPromotionDaysRewardsMissingValue finds legacy days rewards that
+		// need a value backfill.
+		ListPromotionDaysRewardsMissingValue(ctx context.Context, limit int) ([]*PromotionReward, error)
+		// UpdatePromotionRewardValue writes a backfilled value snapshot.
+		UpdatePromotionRewardValue(ctx context.Context, rewardID int, valueMinor int64) error
+
+		// CreatePromotionClaim records one value-pool redemption.
+		CreatePromotionClaim(ctx context.Context, cl *PromotionClaim) (*PromotionClaim, error)
+		// GetPromotionClaimByID looks up one claim.
+		GetPromotionClaimByID(ctx context.Context, id int) (*PromotionClaim, error)
+		// ListPromotionClaims lists claims with filters.
+		ListPromotionClaims(ctx context.Context, args *PromotionClaimListArgs) (*PromotionClaimListResult, error)
+		// TransitionPromotionClaim atomically moves a claim between states.
+		TransitionPromotionClaim(ctx context.Context, id int, from []string, to string, note string) (bool, error)
 
 		// CreatePromotionOrderConfirm tracks the confirmation of a referred order.
 		CreatePromotionOrderConfirm(ctx context.Context, cf *PromotionOrderConfirm) (*PromotionOrderConfirm, error)
