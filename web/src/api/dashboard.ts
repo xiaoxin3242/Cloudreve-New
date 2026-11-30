@@ -703,6 +703,12 @@ export interface ListFileResponse {
   pagination: PaginationResults;
 }
 
+export interface AdminFolderChildrenResponse {
+  folder?: File;
+  children: File[];
+  pagination?: PaginationResults;
+}
+
 export interface UpsertFileService {
   file: File;
 }

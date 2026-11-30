@@ -1,4 +1,4 @@
-import { Box, Grid2 as Grid, Link, Skeleton, styled, Typography, useMediaQuery, useTheme } from "@mui/material";
+import { Box, Grid2 as Grid, Link, Skeleton, styled, Tooltip, Typography, useMediaQuery, useTheme } from "@mui/material";
 import { useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { Link as RouterLink } from "react-router-dom";
@@ -16,6 +16,7 @@ import UserDialog from "../../User/UserDialog/UserDialog";
 import { FileDialogContext } from "./FileDialog";
 import FileDirectLinks from "./FileDirectLinks";
 import FileEntity from "./FileEntity";
+import FileFolderBrowser from "./FileFolderBrowser";
 import FileMetadata from "./FileMetadata";
 
 const StyledFileBadge = styled(FileBadge)(({ theme }) => ({
@@ -33,6 +34,7 @@ const FileForm = () => {
   const [userDialogID, setUserDialogID] = useState<number>(0);
   const [fileParentLoading, setFileParentLoading] = useState(true);
   const [fileParent, setFileParent] = useState<string | null>(null);
+  const [folderBrowserOpen, setFolderBrowserOpen] = useState(false);
 
   useEffect(() => {
     setFileParentLoading(true);
@@ -69,6 +71,11 @@ const FileForm = () => {
   return (
     <>
       <UserDialog open={userDialogOpen} onClose={() => setUserDialogOpen(false)} userID={userDialogID} />
+      <FileFolderBrowser
+        open={folderBrowserOpen}
+        onClose={() => setFolderBrowserOpen(false)}
+        folderID={values.file_children}
+      />
       <Box component={"form"} ref={formRef} onSubmit={(e) => e.preventDefault()}>
         <Grid container spacing={isMobile ? 2 : 3} alignItems={"stretch"}>
           <SettingForm title={t("file.id")} noContainer lgWidth={2}>
@@ -134,7 +141,16 @@ const FileForm = () => {
             {!fileParentLoading && (
               <>
                 {fileParent && (
-                  <StyledFileBadge variant={"outlined"} simplifiedFile={{ path: fileParent, type: FileType.folder }} />
+                  <Tooltip title={t("file.browseParentFolder")}>
+                    <span>
+                      <StyledFileBadge
+                        variant={"outlined"}
+                        simplifiedFile={{ path: fileParent, type: FileType.folder }}
+                        onClick={values.file_children ? () => setFolderBrowserOpen(true) : undefined}
+                        sx={values.file_children ? { cursor: "pointer" } : undefined}
+                      />
+                    </span>
+                  </Tooltip>
                 )}
                 {!fileParent && "-"}
               </>

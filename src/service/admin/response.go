@@ -52,6 +52,14 @@ type ListFileResponse struct {
 	Files      []GetFileResponse            `json:"files"`
 }
 
+// FolderChildrenResponse carries one folder (the browsed directory itself) plus
+// its paginated direct children for the admin folder browser dialog.
+type FolderChildrenResponse struct {
+	Folder     *ent.File                    `json:"folder,omitempty"`
+	Children   []GetFileResponse            `json:"children"`
+	Pagination *inventory.PaginationResults `json:"pagination"`
+}
+
 type GetFileResponse struct {
 	*ent.File
 	UserHashID    string         `json:"user_hash_id,omitempty"`

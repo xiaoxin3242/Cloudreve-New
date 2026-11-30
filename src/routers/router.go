@@ -1864,6 +1864,12 @@ func initMasterRouter(dep dependency.Dep) *gin.Engine {
 						controllers.FromUri[adminsvc.SingleFileService](adminsvc.SingleFileParamCtx{}),
 						controllers.AdminGetFileUrl,
 					)
+					// 列出文件夹直属子项（文件夹优先，用于详情弹窗浏览所在目录）
+					file.GET("children/:id",
+						controllers.FromUri[adminsvc.SingleFileService](adminsvc.SingleFileParamCtx{}),
+						controllers.FromQuery[adminsvc.ListFolderChildrenQuery](adminsvc.ListFolderChildrenParamCtx{}),
+						controllers.AdminListFolderChildren,
+					)
 					// 批量删除文件
 					file.POST("batch/delete",
 						middleware.RequiredScopes(types.ScopeAdminWrite),

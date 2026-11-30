@@ -60,6 +60,9 @@ type (
 		HasMetadata     string
 		Shared          bool
 		HasDirectLink   bool
+		// ParentFolderID, when positive, restricts results to the direct children of the
+		// given folder (both folders and files, folders first) instead of all files.
+		ParentFolderID int
 	}
 
 	MetadataFilter struct {
@@ -1246,7 +1249,12 @@ func (f *fileClient) GetByIDs(ctx context.Context, ids []int, page int) ([]*ent.
 }
 
 func (f *fileClient) FlattenListFiles(ctx context.Context, args *FlattenListFileParameters) (*ListFileResult, error) {
-	query := f.client.File.Query().Where(file.Type(int(types.FileTypeFile)), file.IsSymbolic(false))
+	query := f.client.File.Query()
+	if args.ParentFolderID > 0 {
+		query = query.Where(file.FileChildren(args.ParentFolderID))
+	} else {
+		query = query.Where(file.Type(int(types.FileTypeFile)), file.IsSymbolic(false))
+	}
 
 	if args.UserID > 0 {
 		query = query.Where(file.OwnerID(args.UserID))
@@ -1272,9 +1280,14 @@ func (f *fileClient) FlattenListFiles(ctx context.Context, args *FlattenListFile
 		query = query.Where(file.HasDirectLinksWith(directlink.DeletedAtIsNil()))
 	}
 
-	query.Order(getFileOrderOption(&ListFileParameters{
-		PaginationArgs: args.PaginationArgs,
-	})...)
+	if args.ParentFolderID > 0 {
+		// Folder browsing: folders first, then files, both sorted by name.
+		query.Order(file.ByType(sql.OrderDesc()), file.ByName(sql.OrderAsc()))
+	} else {
+		query.Order(getFileOrderOption(&ListFileParameters{
+			PaginationArgs: args.PaginationArgs,
+		})...)
+	}
 
 	// Count total items
 	total, err := query.Clone().Count(ctx)

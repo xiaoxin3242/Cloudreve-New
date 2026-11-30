@@ -243,6 +243,69 @@ type (
 	SingleFileParamCtx struct{}
 )
 
+// ListFolderChildrenQuery paginates the direct children of one folder (folders
+// first, then files), backing the "browse containing folder" dialog opened
+// from the admin file detail.
+type (
+	ListFolderChildrenQuery struct {
+		Page     int `form:"page" json:"page"`
+		PageSize int `form:"page_size" json:"page_size"`
+	}
+	ListFolderChildrenParamCtx struct{}
+)
+
+func (service *ListFolderChildrenQuery) List(c *gin.Context, folderID int) (*FolderChildrenResponse, error) {
+	dep := dependency.FromContext(c)
+	hasher := dep.HashIDEncoder()
+	fileClient := dep.FileClient()
+
+	ctx := context.WithValue(c, inventory.LoadFileUser{}, true)
+
+	if folderID <= 0 {
+		return nil, serializer.NewError(serializer.CodeParamErr, "Invalid folder ID", nil)
+	}
+
+	folder, err := fileClient.GetByID(ctx, folderID)
+	if err != nil {
+		return nil, serializer.NewError(serializer.CodeNotFound, "Folder not found", err)
+	}
+
+	page := service.Page
+	if page <= 0 {
+		page = 1
+	}
+	pageSize := service.PageSize
+	if pageSize <= 0 {
+		pageSize = 50
+	}
+	if pageSize > 200 {
+		pageSize = 200
+	}
+
+	res, err := fileClient.FlattenListFiles(ctx, &inventory.FlattenListFileParameters{
+		PaginationArgs: &inventory.PaginationArgs{
+			Page:     page - 1,
+			PageSize: pageSize,
+		},
+		ParentFolderID: folderID,
+	})
+	if err != nil {
+		return nil, serializer.NewError(serializer.CodeDBError, "Failed to list folder children", err)
+	}
+
+	return &FolderChildrenResponse{
+		Folder:     folder,
+		Pagination: res.PaginationResults,
+		Children: lo.Map(res.Files, func(f *ent.File, _ int) GetFileResponse {
+			return GetFileResponse{
+				File:       f,
+				UserHashID: hashid.EncodeUserID(hasher, f.OwnerID),
+				FileHashID: hashid.EncodeFileID(hasher, f.ID),
+			}
+		}),
+	}, nil
+}
+
 func (service *SingleFileService) Get(c *gin.Context) (*GetFileResponse, error) {
 	dep := dependency.FromContext(c)
 	hasher := dep.HashIDEncoder()

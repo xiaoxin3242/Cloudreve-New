@@ -596,6 +596,17 @@ func AdminGetFile(c *gin.Context) {
 	c.JSON(200, serializer.Response{Data: res})
 }
 
+func AdminListFolderChildren(c *gin.Context) {
+	uri := ParametersFromContext[*admin.SingleFileService](c, admin.SingleFileParamCtx{})
+	query := ParametersFromContext[*admin.ListFolderChildrenQuery](c, admin.ListFolderChildrenParamCtx{})
+	res, err := query.List(c, uri.ID)
+	if err != nil {
+		c.JSON(200, serializer.Err(c, err))
+		return
+	}
+	c.JSON(200, serializer.Response{Data: res})
+}
+
 func AdminUpdateFile(c *gin.Context) {
 	service := ParametersFromContext[*admin.UpsertFileService](c, admin.UpsertFileParamCtx{})
 	res, err := service.Update(c)

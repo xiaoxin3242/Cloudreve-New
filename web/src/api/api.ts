@@ -3,6 +3,7 @@ import { EncryptedBlob } from "../component/Uploader/core/uploader/encrypt/blob.
 import i18n from "../i18n.ts";
 import {
   AdminListGroupResponse,
+  AdminFolderChildrenResponse,
   AdminListService,
   ListShareResponse as AdminListShareResponse,
   ListAbuseReportResponse,
@@ -2167,6 +2168,24 @@ export function getFileDetail(id: number): ThunkResponse<FileEnt> {
       send(
         `/admin/file/${id}`,
         { method: "GET" },
+        {
+          ...defaultOpts,
+        },
+      ),
+    );
+  };
+}
+
+export function getAdminFolderChildren(
+  id: number,
+  page: number,
+  pageSize: number,
+): ThunkResponse<AdminFolderChildrenResponse> {
+  return async (dispatch, _getState) => {
+    return await dispatch(
+      send(
+        `/admin/file/children/${id}`,
+        { method: "GET", params: { page, page_size: pageSize } },
         {
           ...defaultOpts,
         },
