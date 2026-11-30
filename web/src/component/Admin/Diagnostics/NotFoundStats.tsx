@@ -5,6 +5,10 @@ import {
   Checkbox,
   Chip,
   CircularProgress,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogTitle,
   Divider,
   IconButton,
   Link,
@@ -27,6 +31,7 @@ import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useAppDispatch } from "../../../redux/hooks.ts";
 import {
+  clearRedirectRules,
   deleteRedirectRules,
   listNotFoundPaths,
   NotFoundPath,
@@ -64,6 +69,10 @@ const NotFoundStats = () => {
   const [dialogSources, setDialogSources] = useState<string[]>([]);
   const [dialogTarget, setDialogTarget] = useState("");
   const [statusBusy, setStatusBusy] = useState(false);
+  // Pending destructive action behind the confirm dialog: either the whole
+  // rule table ("all") or a specific id set from the selection.
+  const [pendingDelete, setPendingDelete] = useState<{ kind: "all" } | { kind: "ids"; ids: number[] } | null>(null);
+  const [deleteBusy, setDeleteBusy] = useState(false);
 
   const load = () => {
     setLoading(true);
@@ -138,12 +147,31 @@ const NotFoundStats = () => {
     if (!id) {
       return;
     }
-    dispatch(deleteRedirectRules([id]))
+    // Single-row delete goes through the same confirm dialog as the batch
+    // actions: dropping a live 302 silently would surprise operators who
+    // clicked the wrong row.
+    setPendingDelete({ kind: "ids", ids: [id] });
+  };
+
+  const runPendingDelete = () => {
+    if (!pendingDelete) {
+      return;
+    }
+    setDeleteBusy(true);
+    setError("");
+    const request =
+      pendingDelete.kind === "all"
+        ? dispatch(clearRedirectRules())
+        : dispatch(deleteRedirectRules(pendingDelete.ids));
+    request
       .then((resp) => {
-        setNotice(t("diagnostics.redirectDeleted", { count: resp?.deleted ?? 1 }));
+        setNotice(t("diagnostics.redirectDeleted", { count: resp?.deleted ?? 0 }));
+        setPendingDelete(null);
+        setSelected([]);
         load();
       })
-      .catch((e) => setError(e instanceof Error ? e.message : t("diagnostics.redirectDeleteFailed")));
+      .catch((e) => setError(e instanceof Error ? e.message : t("diagnostics.redirectDeleteFailed")))
+      .finally(() => setDeleteBusy(false));
   };
 
   // Only selected rows that already own a rule can be switched; the rest have
@@ -215,6 +243,15 @@ const NotFoundStats = () => {
         >
           {t("diagnostics.enableAll")}
         </Button>
+        <Button
+          variant="text"
+          color="error"
+          startIcon={<LinkOff />}
+          disabled={statusBusy || deleteBusy}
+          onClick={() => setPendingDelete({ kind: "all" })}
+        >
+          {t("diagnostics.clearAllRedirects")}
+        </Button>
         <Tooltip title={t("diagnostics.refresh")}>
           <span>
             <IconButton onClick={load} disabled={loading}>
@@ -252,6 +289,15 @@ const NotFoundStats = () => {
             disabled={selectedRuleIds.length === 0 || statusBusy}
           >
             {t("diagnostics.batchDisable")}
+          </Button>
+          <Button
+            size="small"
+            color="error"
+            startIcon={<LinkOff />}
+            onClick={() => setPendingDelete({ kind: "ids", ids: selectedRuleIds })}
+            disabled={selectedRuleIds.length === 0 || deleteBusy}
+          >
+            {t("diagnostics.batchDeleteRules")}
           </Button>
         </Stack>
       )}
@@ -455,6 +501,27 @@ const NotFoundStats = () => {
           load();
         }}
       />
+
+      {/* Deleting redirect rules turns live 302s back into 404s, so both the
+      one-click clear-all and the batch/row delete land here for a confirm. */}
+      <Dialog open={pendingDelete !== null} onClose={() => (deleteBusy ? undefined : setPendingDelete(null))} maxWidth="xs" fullWidth>
+        <DialogTitle>{t("diagnostics.deleteRulesTitle")}</DialogTitle>
+        <DialogContent>
+          <Typography variant="body2">
+            {pendingDelete?.kind === "all"
+              ? t("diagnostics.clearAllRedirectsConfirm")
+              : t("diagnostics.deleteRulesConfirm", { count: pendingDelete?.kind === "ids" ? pendingDelete.ids.length : 0 })}
+          </Typography>
+        </DialogContent>
+        <DialogActions>
+          <Button disabled={deleteBusy} onClick={() => setPendingDelete(null)}>
+            {t("diagnostics.close")}
+          </Button>
+          <Button color="error" variant="contained" disabled={deleteBusy} onClick={runPendingDelete}>
+            {deleteBusy ? <CircularProgress size={18} /> : t("diagnostics.confirmDeleteRules")}
+          </Button>
+        </DialogActions>
+      </Dialog>
     </Stack>
   );
 };

@@ -1358,6 +1358,10 @@ func initMasterRouter(dep dependency.Dep) *gin.Engine {
 						controllers.FromQuery[promotionsvc.AdminListProfilesService](promotionsvc.AdminListProfilesParamCtx{}),
 						controllers.PromotionAdminListProfiles,
 					)
+					adminPromotion.GET("registrations",
+						controllers.FromQuery[promotionsvc.AdminListPromoterRegistrationsService](promotionsvc.AdminListPromoterRegsParamCtx{}),
+						controllers.PromotionAdminListRegistrations,
+					)
 					adminPromotion.POST("profiles/review",
 						middleware.RequiredScopes(types.ScopeAdminWrite),
 						controllers.FromJSON[promotionsvc.AdminReviewProfileService](promotionsvc.AdminReviewProfileParamCtx{}),
@@ -1436,6 +1440,10 @@ func initMasterRouter(dep dependency.Dep) *gin.Engine {
 					diagnostics.POST("redirects/delete",
 						middleware.RequiredScopes(types.ScopeAdminWrite),
 						controllers.AdminDiagnosticRedirectDelete,
+					)
+					diagnostics.POST("redirects/clear",
+						middleware.RequiredScopes(types.ScopeAdminWrite),
+						controllers.AdminDiagnosticRedirectClear,
 					)
 					diagnostics.POST("redirects/status",
 						middleware.RequiredScopes(types.ScopeAdminWrite),

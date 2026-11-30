@@ -278,3 +278,20 @@ export function setRedirectRulesEnabled(ids: number[], enabled: boolean): ThunkR
     );
   };
 }
+
+/** Removes every redirect rule at once (the one-click "clear all" action). */
+export function clearRedirectRules(): ThunkResponse<{ deleted: number }> {
+  return async (dispatch, _getState) => {
+    return await dispatch(
+      send(
+        "/admin/diagnostics/redirects/clear",
+        {
+          method: "POST",
+        },
+        {
+          ...defaultOpts,
+        },
+      ),
+    );
+  };
+}

@@ -5,6 +5,7 @@ import {
   Box,
   Button,
   Chip,
+  CircularProgress,
   Container,
   Dialog,
   DialogActions,
@@ -14,6 +15,7 @@ import {
   FormControlLabel,
   Grid2,
   IconButton,
+  Link,
   MenuItem,
   Stack,
   Switch,
@@ -36,6 +38,7 @@ import { useQueryState } from "nuqs";
 import { getSettings, sendSetSetting } from "../../../api/api";
 import {
   adminListPromotionClaims,
+  adminListPromoterRegistrations,
   adminListPromotionProfiles,
   adminListPromotionRewards,
   adminListPromotionWithdrawals,
@@ -46,6 +49,7 @@ import {
   adminTogglePromotionProfile,
   AdminListClaimsResponse,
   AdminPromotionProfile,
+  AdminPromotionRegistration,
   AdminPromotionReward,
   AdminPromotionWithdrawal,
   PromotionClaim,
@@ -954,6 +958,33 @@ const ProfilesTab = () => {
   const [toggleLoading, setToggleLoading] = useState(false);
   const [detail, setDetail] = useState<AdminPromotionProfile>();
 
+  // Registrations dialog: the invitees bound to the profile being inspected.
+  const [regsProfile, setRegsProfile] = useState<AdminPromotionProfile>();
+  const [regs, setRegs] = useState<AdminPromotionRegistration[]>([]);
+  const [regsTotal, setRegsTotal] = useState(0);
+  const [regsPage, setRegsPage] = useState(1);
+  const [regsLoading, setRegsLoading] = useState(false);
+
+  const loadRegs = useCallback(
+    (profileId: number, page: number) => {
+      setRegsLoading(true);
+      dispatch(adminListPromoterRegistrations(profileId, page, 20))
+        .then((res) => {
+          setRegs(res?.registrations ?? []);
+          setRegsTotal(res?.total ?? 0);
+        })
+        .catch(() => undefined)
+        .finally(() => setRegsLoading(false));
+    },
+    [dispatch],
+  );
+
+  useEffect(() => {
+    if (regsProfile) {
+      loadRegs(regsProfile.id, regsPage);
+    }
+  }, [regsProfile, regsPage, loadRegs]);
+
   const load = useCallback(() => {
     setLoading(true);
     dispatch(adminListPromotionProfiles(page, pageSize, ""))
@@ -1254,7 +1285,31 @@ const ProfilesTab = () => {
               <DetailItem label={detail.status === "rejected" ? t("promotion.rejectReasonLabel") : t("promotion.disableReasonLabel")} value={detail.disabled_reason} />
             )}
             <DetailItem label={t("promotion.colUV")} value={`${detail.uv ?? 0} / ${detail.pv ?? 0}`} />
-            <DetailItem label={t("promotion.colRegs")} value={detail.registrations ?? 0} />
+            <DetailItem
+              label={t("promotion.colRegs")}
+              value={
+                // Registrations are one of the two "who exactly" questions an
+                // admin asks about a promoter; make the count clickable when
+                // there is something to show.
+                (detail.registrations ?? 0) > 0 ? (
+                  <Link
+                    component="button"
+                    variant="body2"
+                    underline="hover"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setRegsPage(1);
+                      setRegsProfile(detail);
+                    }}
+                    sx={{ color: "primary.main", textAlign: "left" }}
+                  >
+                    {detail.registrations} · {t("promotion.viewRegistrations")}
+                  </Link>
+                ) : (
+                  0
+                )
+              }
+            />
             <DetailItem label={t("promotion.colPaid")} value={detail.paid ?? 0} />
             <DetailItem label={t("promotion.colAvailable")} value={money(detail.summary?.available_minor ?? 0)} />
             <DetailItem label={t("promotion.summaryLocked")} value={money(detail.summary?.locked_minor ?? 0)} />
@@ -1264,6 +1319,93 @@ const ProfilesTab = () => {
           </>
         )}
       </DetailDialog>
+
+      {/* Registrations dialog: every invitee bound to the inspected promoter,
+      newest first. Bound forever by design, so the list is read-only. */}
+      <Dialog
+        open={!!regsProfile}
+        onClose={() => setRegsProfile(undefined)}
+        fullWidth
+        maxWidth="sm"
+      >
+        <DialogTitle>{t("promotion.regsDialogTitle")}</DialogTitle>
+        <DialogContent dividers>
+          {regsProfile && (
+            <Typography variant="caption" color="text.secondary" sx={{ display: "block", mb: 1 }}>
+              {t("promotion.regsDialogHint", {
+                name: regsProfile.user?.email ? `${userName(regsProfile.user)} (${regsProfile.user.email})` : userName(regsProfile.user),
+              })}
+            </Typography>
+          )}
+          <TableContainer sx={{ maxHeight: 420 }}>
+            <Table size="small" stickyHeader>
+              <TableHead>
+                <TableRow>
+                  <TableCell>{t("promotion.regsColTime")}</TableCell>
+                  <TableCell>{t("promotion.regsColUser")}</TableCell>
+                  <TableCell>{t("promotion.regsColMark")}</TableCell>
+                </TableRow>
+              </TableHead>
+              <TableBody>
+                {regsLoading ? (
+                  <TableRow>
+                    <TableCell colSpan={3} align="center" sx={{ py: 5 }}>
+                      <CircularProgress size={22} />
+                    </TableCell>
+                  </TableRow>
+                ) : regs.length === 0 ? (
+                  <TableRow>
+                    <TableCell colSpan={3} align="center" sx={{ py: 5 }}>
+                      <Typography variant="body2" color="text.secondary">
+                        {t("promotion.regsEmpty")}
+                      </Typography>
+                    </TableCell>
+                  </TableRow>
+                ) : (
+                  regs.map((reg) => (
+                    <TableRow key={reg.id} sx={{ "&:last-child td": { borderBottom: 0 } }}>
+                      <TableCell sx={{ whiteSpace: "nowrap" }}>
+                        <Typography variant="body2" fontFamily="monospace" color="text.secondary">
+                          {fmtTime(reg.created_at)}
+                        </Typography>
+                      </TableCell>
+                      <TableCell sx={{ maxWidth: 0 }}>
+                        <Typography variant="body2" noWrap title={reg.user?.email}>
+                          {userName(reg.user)}
+                        </Typography>
+                        {reg.user?.email && (
+                          <Typography variant="caption" color="text.secondary" noWrap sx={{ display: "block" }}>
+                            {reg.user.email}
+                          </Typography>
+                        )}
+                      </TableCell>
+                      <TableCell>
+                        {reg.suspicious ? (
+                          <Chip size="small" color="warning" variant="outlined" label={t("promotion.regsSuspicious")} />
+                        ) : (
+                          <Typography variant="body2" color="text.disabled">
+                            -
+                          </Typography>
+                        )}
+                      </TableCell>
+                    </TableRow>
+                  ))
+                )}
+              </TableBody>
+            </Table>
+          </TableContainer>
+        </DialogContent>
+        <DialogActions sx={{ justifyContent: "space-between", px: 2 }}>
+          <TablePagination
+            page={regsPage}
+            rowsPerPage={20}
+            totalItems={regsTotal}
+            onChange={(_, value) => setRegsPage(value)}
+            rowsPerPageOptions={[20]}
+          />
+          <Button onClick={() => setRegsProfile(undefined)}>{t("promotion.close")}</Button>
+        </DialogActions>
+      </Dialog>
     </Stack>
   );
 };

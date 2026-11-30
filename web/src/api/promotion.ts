@@ -423,6 +423,22 @@ export interface AdminListWithdrawalsResponse {
   total: number;
 }
 
+/** One invitee bound to a promoter, shown in the profile detail dialog. */
+export interface AdminPromotionRegistration {
+  id: number;
+  created_at: string;
+  user: { id: string; email?: string; name: string; banned?: boolean };
+  code_used: string;
+  suspicious: boolean;
+}
+
+export interface AdminListRegistrationsResponse {
+  registrations: AdminPromotionRegistration[];
+  page: number;
+  page_size: number;
+  total: number;
+}
+
 export function adminListPromotionProfiles(
   page: number,
   pageSize: number,
@@ -449,6 +465,29 @@ export function adminTogglePromotionProfile(id: number, disable: boolean, reason
   return async (dispatch, _getState) => {
     return await dispatch(
       send(`/admin/promotion/profiles/toggle`, { method: "POST", data: { id, disable, reason } }, { ...defaultOpts }),
+    );
+  };
+}
+
+/**
+ * Lists the invitees bound to one promoter, paginated. Backs the
+ * "registrations" dialog opened from the profile detail. Takes the profile
+ * id: the wire format hashes user ids, so the server resolves the promoter
+ * from the profile itself.
+ */
+export function adminListPromoterRegistrations(
+  profileId: number,
+  page: number,
+  pageSize: number,
+): ThunkResponse<AdminListRegistrationsResponse> {
+  return async (dispatch, _getState) => {
+    const params = new URLSearchParams({
+      profile_id: `${profileId}`,
+      page: `${Math.max(0, page - 1)}`,
+      page_size: `${pageSize}`,
+    });
+    return await dispatch(
+      send(`/admin/promotion/registrations?${params.toString()}`, { method: "GET" }, { ...defaultOpts }),
     );
   };
 }

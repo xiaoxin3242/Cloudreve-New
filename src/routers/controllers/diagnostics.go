@@ -300,3 +300,14 @@ func AdminDiagnosticRedirectDelete(c *gin.Context) {
 	}
 	diagnosticRespond(c, gin.H{"deleted": deleted}, nil)
 }
+
+// AdminDiagnosticRedirectClear removes every redirect rule at once.
+func AdminDiagnosticRedirectClear(c *gin.Context) {
+	dep := dependency.FromContext(c)
+	deleted, err := diag.ClearRedirects(c.Request.Context(), dep)
+	if err != nil {
+		diagnosticRespond(c, nil, serializer.NewError(serializer.CodeDBError, "清空 302 跳转规则失败", err))
+		return
+	}
+	diagnosticRespond(c, gin.H{"deleted": deleted}, nil)
+}

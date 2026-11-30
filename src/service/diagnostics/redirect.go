@@ -251,6 +251,25 @@ func DeleteRedirects(ctx context.Context, dep dependency.Dep, ids []int) (int64,
 	return affected, nil
 }
 
+// ClearRedirects removes every redirect rule in one statement, backing the
+// one-click "clear all" action. The result also feeds the confirmation
+// dialog, so the operator sees how many live 302s they are about to drop.
+func ClearRedirects(ctx context.Context, dep dependency.Dep) (int64, error) {
+	drv := dep.DBClient().Driver()
+	if drv == nil {
+		return 0, fmt.Errorf("database driver is unavailable")
+	}
+
+	query := rebind(drv.Dialect(), `DELETE FROM redirect_rules`)
+	var res sql.Result
+	if err := drv.Exec(ctx, query, []any{}, &res); err != nil {
+		return 0, fmt.Errorf("failed to clear redirect rules: %w", err)
+	}
+	affected, _ := res.RowsAffected()
+	invalidateRedirectCache()
+	return affected, nil
+}
+
 // SetRedirectEnabled flips the switch on the given rules, or on every rule when
 // ids is empty, which backs the one-click "enable all" action.
 func SetRedirectEnabled(ctx context.Context, dep dependency.Dep, ids []int, enabled bool) (int64, error) {

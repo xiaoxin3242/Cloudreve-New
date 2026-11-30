@@ -433,6 +433,7 @@ type (
 	PayoutQRCodePreviewParamCtx    struct{}
 	DeletePayoutQRCodeParamCtx     struct{}
 	AdminListProfilesParamCtx      struct{}
+	AdminListPromoterRegsParamCtx  struct{}
 	AdminReviewProfileParamCtx     struct{}
 	AdminToggleProfileParamCtx     struct{}
 	AdminListRewardsParamCtx       struct{}

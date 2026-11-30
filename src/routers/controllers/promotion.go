@@ -109,6 +109,13 @@ func PromotionAdminListProfiles(c *gin.Context) {
 	c.JSON(http.StatusOK, res)
 }
 
+// PromotionAdminListRegistrations paginates the invitees bound to one promoter.
+func PromotionAdminListRegistrations(c *gin.Context) {
+	service := ParametersFromContext[*promotion.AdminListPromoterRegistrationsService](c, promotion.AdminListPromoterRegsParamCtx{})
+	res := service.List(c)
+	c.JSON(http.StatusOK, res)
+}
+
 // PromotionAdminReviewProfile approves/rejects a pending application.
 func PromotionAdminReviewProfile(c *gin.Context) {
 	service := ParametersFromContext[*promotion.AdminReviewProfileService](c, promotion.AdminReviewProfileParamCtx{})

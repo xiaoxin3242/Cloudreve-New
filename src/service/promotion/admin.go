@@ -72,6 +72,50 @@ func (s *AdminListProfilesService) List(c *gin.Context) serializer.Response {
 	}}
 }
 
+// AdminListPromoterRegistrationsService paginates the invitees bound to one
+// promoter, backing the "who registered through me" dialog opened from the
+// profile detail. The dialog only knows the profile id (the user id columns
+// are hashed on the wire), so the promoter is resolved from the profile first.
+type AdminListPromoterRegistrationsService struct {
+	ProfileID int `form:"profile_id" json:"profile_id" binding:"required"`
+	Page      int `form:"page" json:"page"`
+	PageSize  int `form:"page_size" json:"page_size"`
+}
+
+func (s *AdminListPromoterRegistrationsService) List(c *gin.Context) serializer.Response {
+	dep := dependency.FromContext(c)
+	profile, err := dep.VASClient().GetPromotionProfileByID(c, s.ProfileID)
+	if err != nil || profile == nil {
+		return serviceError(err, "Promotion profile not found")
+	}
+
+	result, err := dep.VASClient().ListPromotionRegistrations(c, &inventory.PromotionRegistrationListArgs{
+		PaginationArgs: &inventory.PaginationArgs{Page: s.Page, PageSize: s.PageSize},
+		PromoterID:     profile.UserID,
+	})
+	if err != nil {
+		return serviceError(err, "Failed to list promoter registrations")
+	}
+
+	views := make([]map[string]any, 0, len(result.Registrations))
+	for _, reg := range result.Registrations {
+		views = append(views, map[string]any{
+			"id":         reg.ID,
+			"created_at": reg.CreatedAt.UTC().Format(timeRFC3339),
+			"user":       describeUser(c, dep, reg.UserID),
+			"code_used":  reg.CodeUsed,
+			"suspicious": reg.Suspicious,
+		})
+	}
+
+	return serializer.Response{Data: map[string]any{
+		"registrations": views,
+		"page":          result.Page,
+		"page_size":     result.PageSize,
+		"total":         result.TotalItems,
+	}}
+}
+
 // AdminReviewProfileService approves or rejects a pending application.
 type AdminReviewProfileService struct {
 	ID      int    `json:"id" binding:"required"`
