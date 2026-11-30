@@ -17,6 +17,7 @@ import { useTranslation } from "react-i18next";
 import { adminGetPayment } from "../../../api/api";
 import { Payment, PaymentStatus, ProductType } from "../../../api/dashboard";
 import { useAppDispatch, useAppSelector } from "../../../redux/hooks";
+import { loadSiteConfig } from "../../../redux/thunks/site";
 import { formatPrice } from "../../../util";
 import TimeBadge from "../../Common/TimeBadge";
 import UserAvatar from "../../Common/User/UserAvatar";
@@ -70,6 +71,7 @@ const PaymentDetailDialog = ({ open, onClose, payment, paymentID, onOpenUser }: 
   const labels = usePaymentLabels();
   // 分/元换算单位来自站点支付配置，非人民币站点可能不是 100。
   const currencyUnit = useAppSelector((state) => state.siteConfig.vas.config?.payment?.currency_unit) ?? 100;
+  const providers = useAppSelector((state) => state.siteConfig.vas.config?.payment?.providers ?? []);
   const [fetched, setFetched] = useState<Payment>();
   const [loading, setLoading] = useState(false);
 
@@ -77,6 +79,9 @@ const PaymentDetailDialog = ({ open, onClose, payment, paymentID, onOpenUser }: 
     if (!open) {
       return;
     }
+    // The payment method list lives in the vas site config; the dialog can be
+    // opened from pages (e.g. promotion rewards) that never loaded it.
+    dispatch(loadSiteConfig("vas"));
     if (payment) {
       setFetched(payment);
       return;
@@ -123,7 +128,16 @@ const PaymentDetailDialog = ({ open, onClose, payment, paymentID, onOpenUser }: 
             <DetailField label={t("vas.orderName")} value={p.name} />
             <DetailField label={t("vas.product")} value={labels.product[p.product_type ?? ProductType.points]} />
             <DetailField label={t("payment.tradeNo")} value={p.trade_no} />
-            <DetailField label={t("payment.providerID")} value={p.provider_id || "-"} />
+            <DetailField
+              label={t("payment.providerID")}
+              value={
+                p.provider_id
+                  ? // Resolve the payment method display name from site config;
+                    // fall back to the raw ID if the provider was removed.
+                    providers.find((item) => item.id === p.provider_id)?.name || p.provider_id
+                  : "-"
+              }
+            />
             <DetailField
               label={t("payment.detailUnitPrice")}
               value={
