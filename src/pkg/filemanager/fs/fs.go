@@ -78,7 +78,7 @@ type (
 		// Rename renames a file.
 		Rename(ctx context.Context, path *URI, newName string) (File, *IndexDiff, error)
 		// Move moves files to dst.
-		MoveOrCopy(ctx context.Context, path []*URI, dst *URI, isCopy bool) (*IndexDiff, error)
+		MoveOrCopy(ctx context.Context, path []*URI, dst *URI, isCopy bool, opts ...Option) (*IndexDiff, error)
 		// Delete performs hard-delete for given paths, return newly generated stale entities in this delete operation.
 		Delete(ctx context.Context, path []*URI, opts ...Option) ([]Entity, *IndexDiff, error)
 		// GetEntitiesFromFileID returns all entities of a given file.
@@ -331,6 +331,12 @@ type (
 		Node            StatelessUploadManager
 		StatelessUserID int
 		NoCache         bool
+		// CopyNameOverrides renames the first-layer copied files: keyed by the
+		// source URI string, value is the new name for the copy. Used by the
+		// WebDAV COPY handler, which must create the copy directly under the
+		// destination name (copy-then-rename collides with the UNIQUE
+		// (file_children, name) constraint for same-directory copies).
+		CopyNameOverrides map[string]string
 	}
 
 	// Option 发送请求的额外设置
@@ -381,6 +387,37 @@ type (
 	StatelessPrepareUploadResponse struct {
 		Session *UploadSession
 		Req     *UploadRequest
+	}
+
+	// StatelessDavAuthService WebDAV 网关从机 → 主站的凭据校验请求。
+	// 主站复用 WebDAVAuth 的完整检查链（凭据、组权限、实名、审计），并
+	// 额外校验发起节点在该用户组的 WebDAV 节点池内。
+	StatelessDavAuthService struct {
+		Username string `json:"username" binding:"required"`
+		Password string `json:"password" binding:"required"`
+	}
+	StatelessDavAuthResponse struct {
+		UserID     int    `json:"user_id"`
+		GroupID    int    `json:"group_id"`
+		AccountID  int    `json:"account_id"`
+		AccountURI string `json:"account_uri"`
+		ReadOnly   bool   `json:"read_only"`
+	}
+
+	// StatelessDavPrepareService WebDAV 网关 PUT 前置检查与上传会话创建。
+	// 主站执行锁冲突验证 + 文件审计拦截（与主站 handlePut 行为一致），
+	// 通过后创建上传会话；本地执行分支同时创建写意图标记消除 TOCTOU。
+	StatelessDavPrepareService struct {
+		UserID    int    `json:"user_id"`
+		AccountID int    `json:"account_id"` //DavAccount ID，用于解析账户 URI 前缀
+		DavPath   string `json:"dav_path"`   // 原始 WebDAV 请求路径，如 /dav/<uri>/a/b.txt
+		IfHeader  string `json:"if_header"`  // 原始 If 头，用于锁冲突验证
+		Size      int64  `json:"size"`
+	}
+	StatelessDavPrepareResponse struct {
+		Session          *UploadSession
+		Req              *UploadRequest
+		FallbackToMaster bool // 为 true 时从机应将 PUT 透传主站处理
 	}
 
 	PrepareRelocateRes struct {
@@ -441,6 +478,14 @@ func (f OptionFunc) Apply(o any) {
 func WithUploadSession(s *UploadSession) Option {
 	return OptionFunc(func(o *FsOption) {
 		o.UploadSession = s
+	})
+}
+
+// WithCopyNameOverrides renames first-layer files created by MoveOrCopy with
+// isCopy enabled: keyed by the source URI string, value is the copy's name.
+func WithCopyNameOverrides(m map[string]string) Option {
+	return OptionFunc(func(o *FsOption) {
+		o.CopyNameOverrides = m
 	})
 }
 
@@ -681,6 +726,10 @@ func (file *UploadRequest) Seekable() bool {
 func init() {
 	gob.Register(UploadSession{})
 	gob.Register(FolderSummary{})
+	// Cached on the slave WebDAV gateway via KV (see service/davgateway);
+	// the KV driver gob-encodes values inside an interface field, so the
+	// concrete type must be registered or Set silently fails on Redis.
+	gob.Register(&StatelessDavAuthResponse{})
 }
 
 type ApplicationType string

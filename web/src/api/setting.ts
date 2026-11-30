@@ -25,6 +25,21 @@ export const DavAccountOption = {
   disable_sys_files: 2,
 };
 
+// WebDAV 从机网关
+export interface DavGatewayNode {
+  id: string;
+  name: string;
+  server_url: string;
+  weight: number;
+  preferred: boolean;
+  available: boolean;
+}
+
+export interface DavGatewaySettings {
+  enabled: boolean;
+  nodes: DavGatewayNode[];
+}
+
 export interface CreateDavAccountService {
   name: string;
   uri: string;

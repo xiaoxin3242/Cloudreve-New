@@ -332,6 +332,84 @@ func (s *AdminReverseRewardService) Reverse(c *gin.Context) serializer.Response 
 	return serializer.Response{Data: map[string]any{"reversed": true}}
 }
 
+// AdminUndoReverseRewardService restores a reward that was wrongly ruled
+// invalid (or cancelled before confirmation), e.g. a misjudged violation.
+// The restore target follows the order's confirmation state so the normal
+// settlement / claim-choice flow resumes exactly where it stopped:
+//
+//	reversed  -> available (confirmed order) or frozen / pending (unconfirmed)
+//	cancelled -> available (days value pool, confirmed) or pending
+//
+// Paid rewards are untouched: the transition simply fails to match.
+type AdminUndoReverseRewardService struct {
+	ID int `json:"id" binding:"required"`
+}
+
+func (s *AdminUndoReverseRewardService) Undo(c *gin.Context) serializer.Response {
+	dep := dependency.FromContext(c)
+
+	reward, err := dep.VASClient().GetPromotionRewardByID(c, s.ID)
+	if err != nil {
+		return serviceError(err, "Reward not found")
+	}
+
+	// Follow the attached order's confirmation state. Orders without a
+	// confirm record are treated as confirmed: legacy rewards predate the
+	// confirmation window and the settle cron no longer tracks them.
+	confirmed := true
+	if reward.OrderID != nil {
+		if cf, cfErr := dep.VASClient().GetPromotionOrderConfirmByOrder(c, *reward.OrderID); cfErr == nil && cf != nil && cf.ConfirmedAt == nil {
+			confirmed = false
+		}
+	}
+
+	extra := &inventory.PromotionRewardTransition{Note: "admin undid the reversal", ClearReversal: true}
+	switch reward.Status {
+	case inventory.PromotionRewardStatusReversed:
+		// Cash rewards were frozen or available when reversed; days pools
+		// were available. Unconfirmed orders go back to their held state
+		// so confirmation (manual, cron or claim choice) can proceed.
+		to := inventory.PromotionRewardStatusAvailable
+		if !confirmed {
+			if reward.Type == inventory.PromotionRewardTypeCash {
+				to = inventory.PromotionRewardStatusFrozen
+			} else {
+				to = inventory.PromotionRewardStatusPending
+			}
+		}
+		ok, err := dep.VASClient().TransitionPromotionReward(c, reward.ID,
+			[]string{inventory.PromotionRewardStatusReversed}, to, extra)
+		if err != nil {
+			return serviceError(err, "Failed to restore reward")
+		}
+		if !ok {
+			return serviceError(ErrRewardNotReversible, "Reward state changed; refresh and retry")
+		}
+	case inventory.PromotionRewardStatusCancelled:
+		// Only days rewards cancel pre-confirmation; cash pending does not
+		// exist. Restore the value pool behind its confirmation gate.
+		if reward.Type != inventory.PromotionRewardTypeDays {
+			return serviceError(ErrRewardNotReversible, "Cash rewards are never cancelled pre-confirmation")
+		}
+		to := inventory.PromotionRewardStatusPending
+		if confirmed {
+			to = inventory.PromotionRewardStatusAvailable
+		}
+		ok, err := dep.VASClient().TransitionPromotionReward(c, reward.ID,
+			[]string{inventory.PromotionRewardStatusCancelled}, to, extra)
+		if err != nil {
+			return serviceError(err, "Failed to restore reward")
+		}
+		if !ok {
+			return serviceError(ErrRewardNotReversible, "Reward state changed; refresh and retry")
+		}
+	default:
+		return serviceError(ErrRewardNotReversible, "Reward is not in a reversed / cancelled state")
+	}
+
+	return serializer.Response{Data: map[string]any{"restored": true}}
+}
+
 type AdminListWithdrawalsService struct {
 	Page     int    `form:"page" json:"page"`
 	PageSize int    `form:"page_size" json:"page_size"`
@@ -504,6 +582,10 @@ func (s *AdminResolveWithdrawalService) Resolve(c *gin.Context) serializer.Respo
 func describeUser(c *gin.Context, dep dependency.Dep, userID int) map[string]any {
 	view := map[string]any{
 		"id": hashUserID(dep, userID),
+		// Raw numeric id: the admin user/realname dialogs key off numeric ids,
+		// and this endpoint is admin-scoped (the payment edges.user.id is
+		// already exposed the same way).
+		"user_id": userID,
 	}
 	user, err := dep.UserClient().GetByID(c, userID)
 	if err != nil {

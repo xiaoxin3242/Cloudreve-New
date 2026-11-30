@@ -31,7 +31,10 @@ const (
 	SiteIDHeader      = constants.CrHeaderPrefix + "Site-Id"
 	SlaveNodeIDHeader = constants.CrHeaderPrefix + "Node-Id"
 	ClientIDHeader    = constants.CrHeaderPrefix + "Client-Id"
-	LocalIP           = "localhost"
+	// DavGatewayHeader marks requests relayed by a slave WebDAV gateway.
+	// Value: "<nodeID>:<HMAC signature>", signed with the node's SlaveKey.
+	DavGatewayHeader = constants.CrHeaderPrefix + "Dav-Gateway"
+	LocalIP          = "localhost"
 )
 
 // Response 请求的响应或错误信息

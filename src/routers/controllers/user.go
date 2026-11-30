@@ -262,6 +262,31 @@ func UserAvailableNodes(c *gin.Context) {
 	c.JSON(200, serializer.Response{Data: resp})
 }
 
+// UserDavGatewayNodes lists WebDAV slave gateway nodes for the personal
+// WebDAV page, including the persisted preferred node.
+func UserDavGatewayNodes(c *gin.Context) {
+	resp, err := user.GetDavGatewayNodes(c)
+	if err != nil {
+		c.JSON(200, serializer.Err(c, err))
+		c.Abort()
+		return
+	}
+
+	c.JSON(200, serializer.Response{Data: resp})
+}
+
+// UserSetDavGatewayPreferred persists the user's manual gateway node choice.
+func UserSetDavGatewayPreferred(c *gin.Context) {
+	service := ParametersFromContext[*user.SetDavGatewayPreferredService](c, user.SetDavGatewayPreferredParamCtx{})
+	if err := user.SetDavGatewayPreferred(service, c); err != nil {
+		c.JSON(200, serializer.Err(c, err))
+		c.Abort()
+		return
+	}
+
+	c.JSON(200, serializer.Response{})
+}
+
 // UploadAvatar 从文件上传头像
 func UploadAvatar(c *gin.Context) {
 	if err := user.UpdateUserAvatar(c); err != nil {

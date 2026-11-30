@@ -1248,7 +1248,11 @@
     "hostHeaderHint": "Wenn ein Signatur-Fehler auftritt, überprüfen Sie bitte, ob der Reverse-Proxy vor dem Knoten den <0>Host</0>-Header weitergibt.",
     "features": "Aktivierte Funktionen",
     "remoteDownload": "Remote-Download",
-    "refresh": "Aktualisieren"
+    "refresh": "Aktualisieren",
+    "webdavGateway": "WebDAV-Gateway-Knoten",
+    "webdavGatewayDes": "Wenn aktiviert, kann dieser Slave als WebDAV-Gateway dienen und direkt verbundene PUT-Uploads verarbeiten, wodurch die Bandbreite des Hauptservers entlastet wird.",
+    "webdavPublicUrl": "WebDAV-Öffentliche URL",
+    "webdavPublicUrlDes": "Öffentlicher Einstieg (mit Protokoll) des WebDAV-Gateways dieses Knotens, z. B. https://dav.example.com . Bleibt das Feld leer, wird die Kommunikationsadresse des Knotens verwendet."
   },
   "group": {
     "countUser": "Anzahl",
@@ -1334,7 +1338,9 @@
     "notCopy": "Nicht kopieren",
     "confirmDelete": "Sind Sie sicher, dass Sie die Gruppe {{group}} löschen möchten?",
     "new": "Neue Gruppe",
-    "editGroup": "{{group}} bearbeiten"
+    "editGroup": "{{group}} bearbeiten",
+    "webdavNodePool": "WebDAV-Knotenpool",
+    "webdavNodePoolDes": "Gibt die für diese Gruppe verfügbaren WebDAV-Gateway-Slave-Knoten an (nur Knoten mit aktivierter WebDAV-Fähigkeit werden aufgelistet). Leer lassen, um WebDAV nur über den Hauptserver zu leiten; bei genau einem Knoten werden Benutzer dieser Gruppe fest zugewiesen; bei mehreren Knoten können Benutzer frei wählen oder werden nach Gewicht zugewiesen. Bei lokalen Speicherrichtlinien des Hauptservers bringt das Gateway keinen Bandbreitenvorteil."
   },
   "user": {
     "createdAt": "Erstellt am",
@@ -2005,5 +2011,19 @@
     "previewGroupsMoveUp": "Nach oben",
     "previewGroupsMoveDown": "Nach unten",
     "previewGroupsDelete": "Gruppe löschen"
+  },
+  "davGateway": {
+    "title": "WebDAV-Gateway-Knoten",
+    "description": "Wenn Ihrer Gruppe WebDAV-Gateway-Slave-Knoten zugewiesen sind, können Sie die Mount-Adresse auf einen Knoten umstellen. Upload-Traffic wird dann direkt vom Knoten verarbeitet und verbraucht nicht die Bandbreite des Hauptservers. Metadaten-Operationen laufen weiterhin über den Hauptserver.",
+    "nodeName": "Knoten",
+    "mountUrl": "Mount-URL",
+    "status": "Status",
+    "actions": "Aktionen",
+    "preferred": "Standard",
+    "currentPreferred": "Aktueller Standardknoten",
+    "useThisNode": "Diesen Knoten verwenden",
+    "preferredSaved": "Standardknoten aktualisiert",
+    "online": "Online",
+    "offline": "Nicht erreichbar"
   }
 }

@@ -194,6 +194,17 @@ func AdminFulfillPayment(c *gin.Context) {
 	c.JSON(200, serializer.Response{Data: res})
 }
 
+// AdminGetPayment returns one order for the admin detail dialog.
+func AdminGetPayment(c *gin.Context) {
+	service := ParametersFromContext[*vas.AdminGetPaymentService](c, vas.AdminGetPaymentParamCtx{})
+	res, err := service.Get(c)
+	if err != nil {
+		c.JSON(200, serializer.Err(c, err))
+		return
+	}
+	c.JSON(200, serializer.Response{Data: res})
+}
+
 // AdminDeletePayments deletes orders in batch.
 func AdminDeletePayments(c *gin.Context) {
 	service := ParametersFromContext[*vas.AdminDeletePaymentsService](c, vas.AdminDeletePaymentsParamCtx{})

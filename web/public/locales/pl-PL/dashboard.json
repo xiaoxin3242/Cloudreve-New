@@ -1236,7 +1236,11 @@
     "hostHeaderHint": "Jeśli wystąpi błąd podpisu, sprawdź, czy odwrotny serwer proxy przed węzłem przekazuje nagłówek <0>Host</0>.",
     "features": "Włączone funkcje",
     "remoteDownload": "Zdalne pobieranie",
-    "refresh": "Odśwież"
+    "refresh": "Odśwież",
+    "webdavGateway": "Węzeł bramy WebDAV",
+    "webdavGatewayDes": "Po włączeniu ten slave może pełnić rolę bramy WebDAV i obsługiwać bezpośrednie przesyłanie PUT użytkowników, odciążając łącze serwera głównego.",
+    "webdavPublicUrl": "Publiczny adres URL WebDAV",
+    "webdavPublicUrlDes": "Publiczny punkt wejścia (z protokołem) bramy WebDAV tego węzła, np. https://dav.example.com . Jeśli puste, zostanie użyty adres komunikacyjny węzła."
   },
   "group": {
     "countUser": "Liczba",
@@ -1323,7 +1327,9 @@
     "notCopy": "Nie kopiuj",
     "confirmDelete": "Czy na pewno chcesz usunąć grupę {{group}}?",
     "new": "Nowa grupa",
-    "editGroup": "Edytuj {{group}}"
+    "editGroup": "Edytuj {{group}}",
+    "webdavNodePool": "Pula węzłów WebDAV",
+    "webdavNodePoolDes": "Określa węzły slave bramy WebDAV dostępne dla tej grupy (wymieniane są tylko węzły z włączoną funkcją WebDAV). Puste oznacza, że WebDAV przechodzi tylko przez serwer główny; przy wyborze dokładnie jednego węzła użytkownicy grupy są do niego przypisani na stałe; przy wielu węzłach użytkownicy mogą wybierać samodzielnie lub są przydzielani według wagi. Przy politykach przechowywania na lokalnym dysku serwera głównego brama nie przynosi korzyści dla łącza."
   },
   "user": {
     "createdAt": "Utworzono",
@@ -2009,5 +2015,19 @@
     "previewGroupsMoveUp": "W górę",
     "previewGroupsMoveDown": "W dół",
     "previewGroupsDelete": "Usuń grupę"
+  },
+  "davGateway": {
+    "title": "Węzły bramy WebDAV",
+    "description": "Jeśli Twojej grupie przydzielono węzły slave bramy WebDAV, możesz zmienić adres montowania na adres węzła. Ruch przesyłania będzie obsługiwany bezpośrednio przez węzeł, bez zużywania łącza serwera głównego. Operacje na metadanych nadal przechodzą przez serwer główny.",
+    "nodeName": "Węzeł",
+    "mountUrl": "Adres montowania",
+    "status": "Stan",
+    "actions": "Akcje",
+    "preferred": "Domyślny",
+    "currentPreferred": "Aktualny węzeł domyślny",
+    "useThisNode": "Użyj tego węzła",
+    "preferredSaved": "Zaktualizowano węzeł domyślny",
+    "online": "Online",
+    "offline": "Nieosiągalny"
   }
 }

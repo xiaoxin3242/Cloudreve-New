@@ -96,7 +96,7 @@ const DavAccountList = ({ creatAccountDialog, setCreateAccountDialog }: DavAccou
         onClose={() => setAccountInfoTarget(undefined)}
       />
       <TableContainer sx={{ mt: 1 }}>
-        <Table sx={{ width: "100%", tableLayout: "fixed" }} size="small">
+        <Table sx={{ width: "100%", minWidth: 920, tableLayout: "fixed" }} size="small">
           <TableHead>
             <TableRow>
               <NoWrapTableCell width={200}>{t("setting.annotation")}</NoWrapTableCell>

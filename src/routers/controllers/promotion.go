@@ -144,6 +144,13 @@ func PromotionAdminReverseReward(c *gin.Context) {
 	c.JSON(http.StatusOK, res)
 }
 
+// PromotionAdminUndoReverseReward restores a wrongly reversed / cancelled reward.
+func PromotionAdminUndoReverseReward(c *gin.Context) {
+	service := ParametersFromContext[*promotion.AdminUndoReverseRewardService](c, promotion.AdminUndoReverseRewardParamCtx{})
+	res := service.Undo(c)
+	c.JSON(http.StatusOK, res)
+}
+
 // PromotionAdminListWithdrawals lists payout requests.
 func PromotionAdminListWithdrawals(c *gin.Context) {
 	service := ParametersFromContext[*promotion.AdminListWithdrawalsService](c, promotion.AdminListWithdrawalsParamCtx{})

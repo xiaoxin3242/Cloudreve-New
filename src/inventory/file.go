@@ -157,6 +157,10 @@ type (
 		Files                []*ent.File
 		DstMap               map[int][]*ent.File
 		ExcludedMetadataKeys []string
+		// NameOverrides renames the copied file rows: keyed by the source
+		// file ID, value is the copy's name. Empty map/nil preserves the
+		// source name (default behaviour).
+		NameOverrides map[int]string
 	}
 )
 
@@ -629,9 +633,13 @@ func (f *fileClient) Copy(ctx context.Context, args *CopyParameter) (map[int][]*
 	pageSize := capPageSize(f.maxSQlParam, intsets.MaxInt, 10)
 	// 1. Copy files and metadata
 	copyFileStm := lo.Map(files, func(file *ent.File, index int) *ent.FileCreate {
+		copyName := file.Name
+		if override, ok := args.NameOverrides[file.ID]; ok {
+			copyName = override
+		}
 
 		stm := f.client.File.Create().
-			SetName(file.Name).
+			SetName(copyName).
 			SetOwnerID(dstMap[file.FileChildren][0].OwnerID).
 			SetSize(file.Size).
 			SetType(file.Type).

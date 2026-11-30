@@ -45,12 +45,14 @@ import {
   adminResolvePromotionWithdrawal,
   adminReviewPromotionProfile,
   adminReversePromotionReward,
+  adminUndoReversePromotionReward,
   adminRevokePromotionClaim,
   adminTogglePromotionProfile,
   AdminListClaimsResponse,
   AdminPromotionProfile,
   AdminPromotionRegistration,
   AdminPromotionReward,
+  AdminPromotionUser,
   AdminPromotionWithdrawal,
   PromotionClaim,
 } from "../../../api/promotion";
@@ -70,6 +72,9 @@ import QRCodePreview from "../../Common/QRCodePreview";
 import PageContainer from "../../Pages/PageContainer";
 import PageHeader from "../../Pages/PageHeader";
 import TablePagination from "../Common/TablePagination";
+import UserDialog from "../User/UserDialog/UserDialog";
+import { UserRealnameDialog } from "../Realname/RealnameSetting";
+import PaymentDetailDialog from "../Payment/PaymentDetailDialog";
 import Add from "../../Icons/Add";
 import Delete from "../../Icons/Delete";
 import Edit from "../../Icons/Edit";
@@ -653,6 +658,41 @@ const DetailDialog = ({
   </Dialog>
 );
 
+/** Clickable user identity that opens the admin user dialog when the raw
+ * numeric id (user_id, admin-scoped) is available; falls back to plain text. */
+const UserLink = ({
+  user,
+  onOpen,
+}: {
+  user?: AdminPromotionUser;
+  onOpen: (id: number) => void;
+}) => {
+  const { t } = useTranslation("dashboard");
+  if (!user) {
+    return <Typography variant="body2">-</Typography>;
+  }
+  const label = user.email ? `${userName(user)} (${user.email})` : userName(user);
+  if (!user.user_id) {
+    return <Typography variant="body2">{label}</Typography>;
+  }
+  return (
+    <Tooltip title={t("promotion.viewUser")}>
+      <Link
+        component="button"
+        variant="body2"
+        underline="hover"
+        onClick={(e) => {
+          e.stopPropagation();
+          onOpen(user.user_id!);
+        }}
+        sx={{ color: "primary.main", textAlign: "left", wordBreak: "break-all" }}
+      >
+        {label}
+      </Link>
+    </Tooltip>
+  );
+};
+
 const PromotionSetting = () => {
   const { t } = useTranslation("dashboard");
   const [tab, setTab] = useQueryState(PromotionTabQuery, { defaultValue: "settings" });
@@ -957,6 +997,11 @@ const ProfilesTab = () => {
   const [toggleReason, setToggleReason] = useState("");
   const [toggleLoading, setToggleLoading] = useState(false);
   const [detail, setDetail] = useState<AdminPromotionProfile>();
+
+  // Cross-drill dialogs: the profile user, the realname archive of that user,
+  // and any user appearing in the registrations list.
+  const [detailUserID, setDetailUserID] = useState<number>();
+  const [realnameUserID, setRealnameUserID] = useState<number>();
 
   // Registrations dialog: the invitees bound to the profile being inspected.
   const [regsProfile, setRegsProfile] = useState<AdminPromotionProfile>();
@@ -1275,9 +1320,36 @@ const ProfilesTab = () => {
           <>
             <DetailItem label="ID" value={detail.id} />
             <DetailItem label={t("promotion.colStatus")} value={<Chip size="small" color={profileStatusColor(detail.status)} label={t(`promotion.pst_${detail.status}`)} />} />
-            <DetailItem label={t("promotion.colUser")} value={detail.user?.email ? `${userName(detail.user)} (${detail.user.email})` : userName(detail.user)} />
+            <DetailItem
+              label={t("promotion.colUser")}
+              value={<UserLink user={detail.user} onOpen={setDetailUserID} />}
+            />
             <DetailItem label={t("promotion.colCode")} value={detail.referral_code} />
-            <DetailItem label={t("promotion.realnameStatus")} value={detail.realname ? t("promotion.realnameYes") : t("promotion.realnameNo")} />
+            <DetailItem
+              label={t("promotion.realnameStatus")}
+              value={
+                detail.user?.user_id ? (
+                  <Tooltip title={t("promotion.viewRealname")}>
+                    <Link
+                      component="button"
+                      variant="body2"
+                      underline="hover"
+                      sx={{ color: detail.realname ? "success.main" : "text.secondary", textAlign: "left" }}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setRealnameUserID(detail.user.user_id!);
+                      }}
+                    >
+                      {detail.realname ? t("promotion.realnameYes") : t("promotion.realnameNo")}
+                    </Link>
+                  </Tooltip>
+                ) : detail.realname ? (
+                  t("promotion.realnameYes")
+                ) : (
+                  t("promotion.realnameNo")
+                )
+              }
+            />
             <DetailItem label={t("promotion.appliedAt")} value={fmtTime(detail.applied_at)} />
             <DetailItem label={t("promotion.reviewedAt")} value={fmtTime(detail.reviewed_at)} />
             <DetailItem label={t("promotion.createdAt")} value={fmtTime(detail.created_at)} />
@@ -1370,14 +1442,7 @@ const ProfilesTab = () => {
                         </Typography>
                       </TableCell>
                       <TableCell sx={{ maxWidth: 0 }}>
-                        <Typography variant="body2" noWrap title={reg.user?.email}>
-                          {userName(reg.user)}
-                        </Typography>
-                        {reg.user?.email && (
-                          <Typography variant="caption" color="text.secondary" noWrap sx={{ display: "block" }}>
-                            {reg.user.email}
-                          </Typography>
-                        )}
+                        <UserLink user={reg.user} onOpen={setDetailUserID} />
                       </TableCell>
                       <TableCell>
                         {reg.suspicious ? (
@@ -1406,6 +1471,16 @@ const ProfilesTab = () => {
           <Button onClick={() => setRegsProfile(undefined)}>{t("promotion.close")}</Button>
         </DialogActions>
       </Dialog>
+
+      {/* User / realname detail dialogs opened from profile & registrations. */}
+      <UserDialog
+        open={detailUserID !== undefined}
+        onClose={() => setDetailUserID(undefined)}
+        userID={detailUserID}
+      />
+      {realnameUserID !== undefined && (
+        <UserRealnameDialog userId={realnameUserID} onClose={() => setRealnameUserID(undefined)} />
+      )}
     </Stack>
   );
 };
@@ -1428,6 +1503,8 @@ const WithdrawalsTab = () => {
   const [note, setNote] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [detail, setDetail] = useState<AdminPromotionWithdrawal>();
+  // Drilling into the promoter's user dialog from the detail dialog.
+  const [detailUserID, setDetailUserID] = useState<number>();
 
   const load = useCallback(() => {
     setLoading(true);
@@ -1649,7 +1726,10 @@ const WithdrawalsTab = () => {
                 />
               }
             />
-            <DetailItem label={t("promotion.colUser")} value={detail.promoter?.email ? `${userName(detail.promoter)} (${detail.promoter.email})` : userName(detail.promoter)} />
+            <DetailItem
+              label={t("promotion.colUser")}
+              value={<UserLink user={detail.promoter} onOpen={setDetailUserID} />}
+            />
             <DetailItem label={t("promotion.withdrawAmount")} value={money(detail.amount_minor)} />
             <DetailItem label={t("promotion.withdrawMethod")} value={detail.method} />
             <DetailItem label={t("promotion.withdrawAccount")} value={detail.account} />
@@ -1674,6 +1754,12 @@ const WithdrawalsTab = () => {
           </>
         )}
       </DetailDialog>
+
+      <UserDialog
+        open={detailUserID !== undefined}
+        onClose={() => setDetailUserID(undefined)}
+        userID={detailUserID}
+      />
     </Stack>
   );
 };
@@ -1693,7 +1779,12 @@ const RewardsTab = () => {
   const [reversing, setReversing] = useState<AdminPromotionReward>();
   const [reason, setReason] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [undoing, setUndoing] = useState<AdminPromotionReward>();
+  const [undoSubmitting, setUndoSubmitting] = useState(false);
   const [detail, setDetail] = useState<AdminPromotionReward>();
+  // Cross-drill dialogs: promoter/invitee user dialog and the referred order.
+  const [detailUserID, setDetailUserID] = useState<number>();
+  const [detailOrderID, setDetailOrderID] = useState<number>();
 
   const load = useCallback(() => {
     setLoading(true);
@@ -1720,6 +1811,20 @@ const RewardsTab = () => {
       })
       .catch(() => undefined)
       .finally(() => setSubmitting(false));
+  };
+
+  // Undo a reversal / pre-confirmation cancel (misjudged violation etc.).
+  const submitUndo = () => {
+    if (!undoing) return;
+    setUndoSubmitting(true);
+    dispatch(adminUndoReversePromotionReward(undoing.id))
+      .then(() => {
+        setUndoing(undefined);
+        setDetail(undefined);
+        load();
+      })
+      .catch(() => undefined)
+      .finally(() => setUndoSubmitting(false));
   };
 
   return (
@@ -1837,28 +1942,48 @@ const RewardsTab = () => {
         </DialogActions>
       </Dialog>
 
+      {/* Undo-reversal confirmation */}
+      <Dialog open={!!undoing} onClose={() => setUndoing(undefined)} maxWidth="xs" fullWidth>
+        <DialogTitle>{t("promotion.undoReverse")}</DialogTitle>
+        <DialogContent>
+          <Alert severity="info">{t("promotion.undoReverseConfirm")}</Alert>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setUndoing(undefined)}>{t("promotion.cancel")}</Button>
+          <LoadingButton variant="contained" loading={undoSubmitting} onClick={submitUndo}>
+            {t("promotion.confirmAction")}
+          </LoadingButton>
+        </DialogActions>
+      </Dialog>
+
       {/* Reward detail dialog */}
       <DetailDialog
         open={!!detail}
         onClose={() => setDetail(undefined)}
         title={t("promotion.detailTitle")}
         actions={
-          detail &&
-          ((detail.type === "cash" && ["frozen", "available"].includes(detail.status)) ||
-            (detail.type === "days" && ["pending", "available"].includes(detail.status))) && (
+          detail && (
             <>
               <Button onClick={() => setDetail(undefined)}>{t("promotion.cancel")}</Button>
-              <LoadingButton
-                variant="contained"
-                color="error"
-                onClick={() => {
-                  setDetail(undefined);
-                  setReversing(detail);
-                  setReason("");
-                }}
-              >
-                {t("promotion.reverse")}
-              </LoadingButton>
+              {((detail.type === "cash" && ["frozen", "available"].includes(detail.status)) ||
+                (detail.type === "days" && ["pending", "available"].includes(detail.status))) && (
+                <LoadingButton
+                  variant="contained"
+                  color="error"
+                  onClick={() => {
+                    setDetail(undefined);
+                    setReversing(detail);
+                    setReason("");
+                  }}
+                >
+                  {t("promotion.reverse")}
+                </LoadingButton>
+              )}
+              {(detail.status === "reversed" || detail.status === "cancelled") && (
+                <LoadingButton variant="contained" onClick={() => setUndoing(detail)}>
+                  {t("promotion.undoReverse")}
+                </LoadingButton>
+              )}
             </>
           )
         }
@@ -1883,10 +2008,32 @@ const RewardsTab = () => {
                 <DetailItem label={t("promotion.detailValueRemaining")} value={money(detail.value_remaining ?? 0)} />
               </>
             )}
-            <DetailItem label={t("promotion.colPromoter")} value={detail.promoter?.email ? `${userName(detail.promoter)} (${detail.promoter.email})` : userName(detail.promoter)} />
-            <DetailItem label={t("promotion.rewardInvitee")} value={detail.invitee?.email ? `${userName(detail.invitee)} (${detail.invitee.email})` : userName(detail.invitee)} />
+            <DetailItem label={t("promotion.colPromoter")} value={<UserLink user={detail.promoter} onOpen={setDetailUserID} />} />
+            <DetailItem label={t("promotion.rewardInvitee")} value={<UserLink user={detail.invitee} onOpen={setDetailUserID} />} />
             <DetailItem label={t("promotion.rewardProduct")} value={detail.product_name} />
-            <DetailItem label={t("promotion.colOrderId")} value={detail.order_id} />
+            <DetailItem
+              label={t("promotion.colOrderId")}
+              value={
+                detail.order_id ? (
+                  <Tooltip title={t("promotion.viewOrder")}>
+                    <Link
+                      component="button"
+                      variant="body2"
+                      underline="hover"
+                      sx={{ color: "primary.main", textAlign: "left" }}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setDetailOrderID(detail.order_id!);
+                      }}
+                    >
+                      #{detail.order_id}
+                    </Link>
+                  </Tooltip>
+                ) : (
+                  "-"
+                )
+              }
+            />
             {detail.type === "cash" && detail.cash_percent !== undefined && (
               <DetailItem label={t("promotion.colCashPercent")} value={`${detail.cash_percent}%`} />
             )}
@@ -1903,6 +2050,19 @@ const RewardsTab = () => {
           </>
         )}
       </DetailDialog>
+
+      {/* Order / user dialogs opened from the reward detail. */}
+      <PaymentDetailDialog
+        open={detailOrderID !== undefined}
+        onClose={() => setDetailOrderID(undefined)}
+        paymentID={detailOrderID}
+        onOpenUser={setDetailUserID}
+      />
+      <UserDialog
+        open={detailUserID !== undefined}
+        onClose={() => setDetailUserID(undefined)}
+        userID={detailUserID}
+      />
     </Stack>
   );
 };

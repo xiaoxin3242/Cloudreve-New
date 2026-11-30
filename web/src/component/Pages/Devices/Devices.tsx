@@ -16,6 +16,7 @@ import { GroupPermission } from "../../../api/user.ts";
 import AppPromotion from "./AppPromotion.tsx";
 import DesktopAppPromotion from "./DesktopAppPromotion.tsx";
 import PageContainer from "../PageContainer.tsx";
+import DavGatewayNodesCard from "./DavGatewayNodesCard.tsx";
 
 export enum DevicePageTab {
   Dav = "dav",
@@ -88,7 +89,10 @@ const Devices = () => {
         />
         <ResponsiveTabs value={tab} onChange={(_e, newValue) => setTab(newValue)} tabs={tabs} />
         {tab == DevicePageTab.Dav && webDavEnabled && (
-          <DavAccountList creatAccountDialog={creatAccountDialog} setCreateAccountDialog={setCreateAccountDialog} />
+          <>
+            <DavGatewayNodesCard />
+            <DavAccountList creatAccountDialog={creatAccountDialog} setCreateAccountDialog={setCreateAccountDialog} />
+          </>
         )}
         {tab == DevicePageTab.App && appPromotion && <AppPromotion />}
         {tab == DevicePageTab.DesktopApp && desktopAppPromotion && <DesktopAppPromotion />}

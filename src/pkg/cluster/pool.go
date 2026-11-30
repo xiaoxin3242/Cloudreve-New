@@ -20,7 +20,7 @@ type NodePool interface {
 	Upsert(ctx context.Context, node *ent.Node)
 	// Get returns a node with the given capability and preferred node id. `allowed` is a list of allowed node ids.
 	// If `allowed` is empty, all nodes with the capability are considered.
-	Get(ctx context.Context, capability types.NodeCapability, preferred int) (Node, error)
+	Get(ctx context.Context, capability types.NodeCapability, preferred int, allowed []int) (Node, error)
 }
 
 type (
@@ -48,6 +48,7 @@ var (
 		types.NodeCapabilityCreateArchive,
 		types.NodeCapabilityExtractArchive,
 		types.NodeCapabilityRemoteDownload,
+		types.NodeCapabilityWebDAV,
 	}
 )
 
@@ -85,7 +86,7 @@ func NewNodePool(ctx context.Context, l logging.Logger, config conf.ConfigProvid
 	return pool, nil
 }
 
-func (p *weightedNodePool) Get(ctx context.Context, capability types.NodeCapability, preferred int) (Node, error) {
+func (p *weightedNodePool) Get(ctx context.Context, capability types.NodeCapability, preferred int, allowed []int) (Node, error) {
 	l := logging.FromContext(ctx)
 	p.lock.Lock()
 	defer p.lock.Unlock()
@@ -93,6 +94,25 @@ func (p *weightedNodePool) Get(ctx context.Context, capability types.NodeCapabil
 	nodes, ok := p.nodes[capability]
 	if !ok || len(nodes) == 0 {
 		return nil, fmt.Errorf("no node found with capability %d: %w", capability, ErrNoAvailableNode)
+	}
+
+	// Restrict candidates to the allowed node ids if specified (e.g. a user
+	// group's WebDAV node pool).
+	if len(allowed) > 0 {
+		allowedSet := make(map[int]struct{}, len(allowed))
+		for _, id := range allowed {
+			allowedSet[id] = struct{}{}
+		}
+		filtered := make([]*nodeItem, 0, len(allowed))
+		for _, n := range nodes {
+			if _, ok := allowedSet[n.node.ID()]; ok {
+				filtered = append(filtered, n)
+			}
+		}
+		if len(filtered) == 0 {
+			return nil, fmt.Errorf("no node found with capability %d in allowed set: %w", capability, ErrNoAvailableNode)
+		}
+		nodes = filtered
 	}
 
 	var selected *nodeItem
@@ -198,6 +218,6 @@ func NewSlaveDummyNodePool(ctx context.Context, config conf.ConfigProvider, sett
 func (s *slaveDummyNodePool) Upsert(ctx context.Context, node *ent.Node) {
 }
 
-func (s *slaveDummyNodePool) Get(ctx context.Context, capability types.NodeCapability, preferred int) (Node, error) {
+func (s *slaveDummyNodePool) Get(ctx context.Context, capability types.NodeCapability, preferred int, allowed []int) (Node, error) {
 	return s.masterNode, nil
 }

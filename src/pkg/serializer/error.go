@@ -272,6 +272,8 @@ const (
 	CodeAnonymouseAccessDenied = 40088
 	// CodeInsufficientScope OAuth token scope insufficient
 	CodeInsufficientScope = 40089
+	// CodeTooManyAttempts 请求过于频繁（WebDAV 网关鉴权限流等）
+	CodeTooManyAttempts = 40091
 	// CodeDBError 数据库操作失败
 	CodeDBError = 50001
 	// CodeEncryptError 加密失败

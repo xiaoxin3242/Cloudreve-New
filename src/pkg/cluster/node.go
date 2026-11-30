@@ -45,6 +45,12 @@ type (
 		CreateDownloader(ctx context.Context, c request.Client, settings setting.Provider) (downloader.Downloader, error)
 		// Settings returns the settings of the node.
 		Settings(ctx context.Context) *types.NodeSetting
+		// DavAuth validates a WebDAV Basic credential against master. Only
+		// implemented on master node (used by slave WebDAV gateway).
+		DavAuth(ctx context.Context, args *fs.StatelessDavAuthService) (*fs.StatelessDavAuthResponse, error)
+		// DavPrepare runs lock/audit checks and creates an upload session on master
+		// for a slave WebDAV gateway PUT. Only implemented on master node.
+		DavPrepare(ctx context.Context, args *fs.StatelessDavPrepareService) (*fs.StatelessDavPrepareResponse, error)
 	}
 
 	// Request body for creating tasks on slave node
@@ -69,6 +75,11 @@ type (
 	MasterSiteVersionCtx struct{}
 	MasterSiteIDCtx      struct{}
 	SlaveNodeIDCtx       struct{}
+	// DavGatewayCtx carries a bool marking requests relayed by a trusted
+	// slave WebDAV gateway (signature verified). Read by the master WebDAV
+	// handler to skip account-level proxy enforcement (avoiding the
+	// master→slave→client three-hop).
+	DavGatewayCtx struct{}
 	masterNode           struct {
 		nodeBase
 		client request.Client
@@ -156,6 +167,66 @@ func (b *masterNode) CompleteUpload(ctx context.Context, args *fs.StatelessCompl
 	}
 
 	return nil
+}
+
+func (b *masterNode) DavAuth(ctx context.Context, args *fs.StatelessDavAuthService) (*fs.StatelessDavAuthResponse, error) {
+	reqBody, err := json.Marshal(args)
+	if err != nil {
+		return nil, fmt.Errorf("failed to marshal request body: %w", err)
+	}
+
+	requestDst := routes.MasterDavGatewayUrl(MasterSiteUrlFromContext(ctx), "auth")
+	resp, err := b.client.Request(
+		"POST",
+		requestDst.String(),
+		bytes.NewReader(reqBody),
+		request.WithContext(ctx),
+		request.WithSlaveMeta(NodeIdFromContext(ctx)),
+		request.WithLogger(logging.FromContext(ctx)),
+	).CheckHTTPResponse(200).DecodeResponse()
+	if err != nil {
+		return nil, err
+	}
+
+	// 处理列取结果
+	if resp.Code != 0 {
+		return nil, serializer.NewErrorFromResponse(resp)
+	}
+
+	res := &fs.StatelessDavAuthResponse{}
+	resp.GobDecode(res)
+
+	return res, nil
+}
+
+func (b *masterNode) DavPrepare(ctx context.Context, args *fs.StatelessDavPrepareService) (*fs.StatelessDavPrepareResponse, error) {
+	reqBody, err := json.Marshal(args)
+	if err != nil {
+		return nil, fmt.Errorf("failed to marshal request body: %w", err)
+	}
+
+	requestDst := routes.MasterDavGatewayUrl(MasterSiteUrlFromContext(ctx), "prepare")
+	resp, err := b.client.Request(
+		"PUT",
+		requestDst.String(),
+		bytes.NewReader(reqBody),
+		request.WithContext(ctx),
+		request.WithSlaveMeta(NodeIdFromContext(ctx)),
+		request.WithLogger(logging.FromContext(ctx)),
+	).CheckHTTPResponse(200).DecodeResponse()
+	if err != nil {
+		return nil, err
+	}
+
+	// 处理列取结果
+	if resp.Code != 0 {
+		return nil, serializer.NewErrorFromResponse(resp)
+	}
+
+	res := &fs.StatelessDavPrepareResponse{}
+	resp.GobDecode(res)
+
+	return res, nil
 }
 
 func (b *masterNode) OnUploadFailed(ctx context.Context, args *fs.StatelessOnUploadFailedService) error {
@@ -386,6 +457,14 @@ func (b *nodeBase) CreateFile(ctx context.Context, args *fs.StatelessCreateFileS
 	return errors.New("not implemented")
 }
 
+func (b *nodeBase) DavAuth(ctx context.Context, args *fs.StatelessDavAuthService) (*fs.StatelessDavAuthResponse, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (b *nodeBase) DavPrepare(ctx context.Context, args *fs.StatelessDavPrepareService) (*fs.StatelessDavPrepareResponse, error) {
+	return nil, errors.New("not implemented")
+}
+
 func (b *nodeBase) CreateDownloader(ctx context.Context, c request.Client, settings setting.Provider) (downloader.Downloader, error) {
 	return nil, errors.New("not implemented")
 }
@@ -410,4 +489,13 @@ func MasterSiteUrlFromContext(ctx context.Context) string {
 	}
 
 	return ""
+}
+
+// DavGatewayFromContext reports whether the request was relayed by a verified
+// slave WebDAV gateway. Takes a *gin.Context or context.Context.
+func DavGatewayFromContext(ctx context.Context) bool {
+	if v, ok := ctx.Value(DavGatewayCtx{}).(bool); ok {
+		return v
+	}
+	return false
 }

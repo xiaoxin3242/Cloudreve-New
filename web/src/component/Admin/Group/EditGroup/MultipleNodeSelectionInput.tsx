@@ -1,18 +1,22 @@
 import { Box, CircularProgress, ListItemText, Typography } from "@mui/material";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { getNodeList } from "../../../../api/api";
 import { Node } from "../../../../api/dashboard";
+import { NodeCapability } from "../../../../api/workflow";
 import { useAppDispatch } from "../../../../redux/hooks";
+import Boolset from "../../../../util/boolset";
 import { DenseSelect, SquareChip } from "../../../Common/StyledComponents";
 import { SquareMenuItem } from "../../../FileManager/ContextMenu/ContextMenu";
 
 export interface MultipleNodeSelectionInputProps {
   value: number[];
   onChange: (value: number[]) => void;
+  /** Optional node capability filter (e.g. WebDAV node pool). */
+  capability?: number;
 }
 
-const MultipleNodeSelectionInput = ({ value, onChange }: MultipleNodeSelectionInputProps) => {
+const MultipleNodeSelectionInput = ({ value, onChange, capability }: MultipleNodeSelectionInputProps) => {
   const { t } = useTranslation("dashboard");
   const dispatch = useAppDispatch();
   const [nodes, setNodes] = useState<Node[]>([]);
@@ -33,6 +37,13 @@ const MultipleNodeSelectionInput = ({ value, onChange }: MultipleNodeSelectionIn
       .finally(() => setLoading(false));
   }, [dispatch]);
 
+  const filteredNodes = useMemo(() => {
+    if (capability === undefined) {
+      return nodes;
+    }
+    return nodes.filter((n) => n.type === "slave" && new Boolset(n.capabilities ?? "").enabled(capability));
+  }, [nodes, capability]);
+
   const nodeMap = nodes.reduce<Record<number, Node>>((acc, node) => {
     acc[node.id] = node;
     return acc;
@@ -46,7 +57,7 @@ const MultipleNodeSelectionInput = ({ value, onChange }: MultipleNodeSelectionIn
       value={value}
       onChange={(e) => {
         const selected = e.target.value;
-        onChange(typeof selected === "string" ? [] : selected);
+        onChange(typeof selected === "string" ? [] : (selected as number[]));
       }}
       sx={{
         minHeight: 39,
@@ -62,10 +73,11 @@ const MultipleNodeSelectionInput = ({ value, onChange }: MultipleNodeSelectionIn
         },
       }}
       renderValue={(selected) => {
+        const ids = selected as number[];
         if (loading) {
           return <CircularProgress size={20} sx={{ mt: "1px" }} />;
         }
-        if (selected.length === 0) {
+        if (ids.length === 0) {
           return (
             <ListItemText
               primary={<em>{t("group.allNodes")}</em>}
@@ -77,7 +89,7 @@ const MultipleNodeSelectionInput = ({ value, onChange }: MultipleNodeSelectionIn
         }
         return (
           <Box sx={{ display: "flex", flexWrap: "wrap", gap: 0.5 }}>
-            {selected.map((id) => (
+            {ids.map((id) => (
               <SquareChip
                 key={id}
                 size="small"
@@ -88,7 +100,7 @@ const MultipleNodeSelectionInput = ({ value, onChange }: MultipleNodeSelectionIn
         );
       }}
     >
-      {nodes.map((node) => (
+      {filteredNodes.map((node) => (
         <SquareMenuItem key={node.id} value={node.id}>
           <Box sx={{ display: "flex", flexDirection: "column" }}>
             <Typography variant="body2" fontWeight={600}>
@@ -101,7 +113,7 @@ const MultipleNodeSelectionInput = ({ value, onChange }: MultipleNodeSelectionIn
         </SquareMenuItem>
       ))}
       {value
-        .filter((id) => !nodes.find((node) => node.id === id))
+        .filter((id) => !filteredNodes.find((node) => node.id === id))
         .map((id) => (
           <SquareMenuItem key={id} value={id}>
             <Typography variant="body2" fontWeight={600} color="textSecondary">

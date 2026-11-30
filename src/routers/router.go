@@ -124,6 +124,13 @@ func initSlaveRouter(dep dependency.Dep) *gin.Engine {
 	r := newGinEngine(dep)
 	// 跨域相关
 	initCORS(dep.Logger(), dep.ConfigProvider(), r)
+
+	// WebDAV 从机网关：客户端直连入口，Basic 认证由网关内部处理，
+	// 不使用从机 RPC 签名鉴权。
+	// 注意：gin 的 Any() 不覆盖 PROPFIND/LOCK/COPY 等 WebDAV 扩展方法，
+	// 必须像主站 initWebDAV 一样显式逐方法注册。
+	initSlaveDavGateway(r.Group("dav", middleware.CacheControl()))
+
 	v4 := r.Group(constants.APIPrefix + "/slave")
 	// 鉴权中间件
 	v4.Use(middleware.SignRequired(dep.GeneralAuth()))
@@ -142,7 +149,6 @@ func initSlaveRouter(dep dependency.Dep) *gin.Engine {
 		// // 测试 Aria2 RPC 连接
 		// v4.POST("ping/aria2", controllers.AdminTestAria2)
 		initSlaveFileRouter(v4)
-
 		// 离线下载
 		download := v4.Group("download")
 		{
@@ -572,6 +578,19 @@ func initMasterRouter(dep dependency.Dep) *gin.Engine {
 				statelessUpload.POST("create",
 					controllers.FromJSON[fs.StatelessCreateFileService](node.StatelessCreateFileParamCtx{}),
 					controllers.StatelessCreateFile)
+			}
+
+			// WebDAV slave gateway RPC endpoints
+			davGateway := slave.Group("dav")
+			{
+				// Validate WebDAV Basic credentials
+				davGateway.POST("auth",
+					controllers.FromJSON[fs.StatelessDavAuthService](node.StatelessDavAuthParamCtx{}),
+					controllers.StatelessDavAuth)
+				// PUT pre-flight checks + upload session creation
+				davGateway.PUT("prepare",
+					controllers.FromJSON[fs.StatelessDavPrepareService](node.StatelessDavPrepareParamCtx{}),
+					controllers.StatelessDavPrepare)
 			}
 		}
 
@@ -1381,6 +1400,11 @@ func initMasterRouter(dep dependency.Dep) *gin.Engine {
 						controllers.FromJSON[promotionsvc.AdminReverseRewardService](promotionsvc.AdminReverseRewardParamCtx{}),
 						controllers.PromotionAdminReverseReward,
 					)
+					adminPromotion.POST("rewards/undo-reverse",
+						middleware.RequiredScopes(types.ScopeAdminWrite),
+						controllers.FromJSON[promotionsvc.AdminUndoReverseRewardService](promotionsvc.AdminUndoReverseRewardParamCtx{}),
+						controllers.PromotionAdminUndoReverseReward,
+					)
 					adminPromotion.GET("withdrawals",
 						controllers.FromQuery[promotionsvc.AdminListWithdrawalsService](promotionsvc.AdminListWithdrawalsParamCtx{}),
 						controllers.PromotionAdminListWithdrawals,
@@ -2048,6 +2072,11 @@ func initMasterRouter(dep dependency.Dep) *gin.Engine {
 						controllers.FromUri[vasvc.AdminFulfillPaymentService](vasvc.AdminFulfillPaymentParamCtx{}),
 						controllers.AdminFulfillPayment,
 					)
+					// 获取单个订单详情
+					payment.GET(":id",
+						controllers.FromUri[vasvc.AdminGetPaymentService](vasvc.AdminGetPaymentParamCtx{}),
+						controllers.AdminGetPayment,
+					)
 					payment.POST("batch/delete",
 						middleware.RequiredScopes(types.ScopeAdminWrite),
 						controllers.FromJSON[vasvc.AdminDeletePaymentsService](vasvc.AdminDeletePaymentsParamCtx{}),
@@ -2204,6 +2233,14 @@ func initMasterRouter(dep dependency.Dep) *gin.Engine {
 						middleware.HashID(hashid.DavAccountID),
 						controllers.DeleteDAVAccounts,
 					)
+					// WebDAV 从机网关节点列表与默认节点
+					dav.GET("gateway/nodes", controllers.UserDavGatewayNodes)
+					// 手动切换默认网关节点
+					dav.PUT("gateway/preferred",
+						middleware.RequiredScopes(types.ScopeDavAccountWrite),
+						controllers.FromJSON[usersvc.SetDavGatewayPreferredService](usersvc.SetDavGatewayPreferredParamCtx{}),
+						controllers.UserSetDavGatewayPreferred,
+					)
 				}
 				//// 获取账号信息
 				//devices.GET("dav", controllers.GetWebDAVAccounts)
@@ -2227,10 +2264,26 @@ func initMasterRouter(dep dependency.Dep) *gin.Engine {
 	return r
 }
 
+// initSlaveDavGateway 初始化从机 WebDAV 网关路由（客户端直连入口）。
+// gin 的 Any() 只覆盖标准 HTTP 方法，不包含 PROPFIND/LOCK/COPY 等
+// WebDAV 扩展方法，必须像主站 initWebDAV 一样显式逐方法注册。
+func initSlaveDavGateway(group *gin.RouterGroup) {
+	group.Any("/*path", controllers.DavGateway)
+	group.Any("", controllers.DavGateway)
+	group.Handle("PROPFIND", "/*path", controllers.DavGateway)
+	group.Handle("PROPFIND", "", controllers.DavGateway)
+	group.Handle("MKCOL", "/*path", controllers.DavGateway)
+	group.Handle("LOCK", "/*path", controllers.DavGateway)
+	group.Handle("UNLOCK", "/*path", controllers.DavGateway)
+	group.Handle("PROPPATCH", "/*path", controllers.DavGateway)
+	group.Handle("COPY", "/*path", controllers.DavGateway)
+	group.Handle("MOVE", "/*path", controllers.DavGateway)
+}
+
 // initWebDAV 初始化WebDAV相关路由
 func initWebDAV(group *gin.RouterGroup) {
 	{
-		group.Use(middleware.CacheControl(), middleware.WebDAVAuth())
+		group.Use(middleware.CacheControl(), middleware.DavGatewayVerify(), middleware.WebDAVAuth())
 		group.Any("/*path", webdav.ServeHTTP)
 		group.Any("", webdav.ServeHTTP)
 		group.Handle("PROPFIND", "/*path", webdav.ServeHTTP)

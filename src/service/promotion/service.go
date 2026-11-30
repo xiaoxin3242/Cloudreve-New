@@ -438,6 +438,7 @@ type (
 	AdminToggleProfileParamCtx     struct{}
 	AdminListRewardsParamCtx       struct{}
 	AdminReverseRewardParamCtx     struct{}
+	AdminUndoReverseRewardParamCtx struct{}
 	AdminListWithdrawalsParamCtx   struct{}
 	AdminResolveWithdrawalParamCtx struct{}
 	AdminListClaimsParamCtx        struct{}

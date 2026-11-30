@@ -15,6 +15,7 @@ import { Trans, useTranslation } from "react-i18next";
 import { Link as RouterLink } from "react-router-dom";
 import { GroupEnt } from "../../../../api/dashboard";
 import { GroupPermission } from "../../../../api/user";
+import { NodeCapability } from "../../../../api/workflow";
 import Boolset from "../../../../util/boolset";
 import SizeInput from "../../../Common/SizeInput";
 import { DenseFilledTextField } from "../../../Common/StyledComponents";
@@ -172,6 +173,16 @@ const FileManagementSection = () => {
     [setGroup],
   );
 
+  const onWebdavNodesChange = useCallback(
+    (nodes: number[]) => {
+      setGroup((p: GroupEnt) => ({
+        ...p,
+        settings: { ...p.settings, webdav_nodes: nodes.length ? nodes : undefined },
+      }));
+    },
+    [setGroup],
+  );
+
   const onAllowSelectNodeChange = useCallback(
     (e: React.ChangeEvent<HTMLInputElement>) => {
       setGroup((p: GroupEnt) => ({
@@ -202,20 +213,34 @@ const FileManagementSection = () => {
               </FormControl>
             </SettingForm>
             <Collapse in={permission.enabled(GroupPermission.webdav)} unmountOnExit>
-              <SettingForm lgWidth={5}>
-                <FormControl fullWidth>
-                  <FormControlLabel
-                    control={
-                      <Switch
-                        checked={permission.enabled(GroupPermission.webdav_proxy)}
-                        onChange={onAllowWabDAVProxyChange}
+              <Stack spacing={3}>
+                <SettingForm lgWidth={5}>
+                  <FormControl fullWidth>
+                    <FormControlLabel
+                      control={
+                        <Switch
+                          checked={permission.enabled(GroupPermission.webdav_proxy)}
+                          onChange={onAllowWabDAVProxyChange}
+                        />
+                      }
+                      label={t("group.allowWabDAVProxy")}
+                    />
+                    <NoMarginHelperText>{t("group.allowWabDAVProxyDes")}</NoMarginHelperText>
+                  </FormControl>
+                </SettingForm>
+                <SettingForm title={t("group.webdavNodePool")} lgWidth={5}>
+                  <FormControl fullWidth>
+                    <Suspense fallback={<CircularProgress />}>
+                      <MultipleNodeSelectionInput
+                        value={values.settings?.webdav_nodes ?? []}
+                        onChange={onWebdavNodesChange}
+                        capability={NodeCapability.webdav}
                       />
-                    }
-                    label={t("group.allowWabDAVProxy")}
-                  />
-                  <NoMarginHelperText>{t("group.allowWabDAVProxyDes")}</NoMarginHelperText>
-                </FormControl>
-              </SettingForm>
+                    </Suspense>
+                    <NoMarginHelperText>{t("group.webdavNodePoolDes")}</NoMarginHelperText>
+                  </FormControl>
+                </SettingForm>
+              </Stack>
             </Collapse>
             <SettingForm lgWidth={5}>
               <FormControl fullWidth>

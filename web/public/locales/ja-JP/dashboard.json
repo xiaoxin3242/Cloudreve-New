@@ -1243,7 +1243,11 @@
     "hostHeaderHint": "署名エラーがある場合は、従属ノードの前置リバースプロキシが<0>Host</0>ヘッダーを送信しているか確認してください。",
     "features": "有効な機能",
     "remoteDownload": "オフラインダウンロード",
-    "refresh": "更新"
+    "refresh": "更新",
+    "webdavGateway": "WebDAV ゲートウェイノード",
+    "webdavGatewayDes": "有効にすると、このスレーブは WebDAV ゲートウェイとしてユーザーの直接接続による PUT アップロードを処理し、マスターの帯域幅負荷を軽減します。",
+    "webdavPublicUrl": "WebDAV 公開 URL",
+    "webdavPublicUrlDes": "このノードの WebDAV ゲートウェイへの公開エントリ（プロトコル含む）。例：https://dav.example.com 。空欄の場合はノード通信アドレスを使用します。"
   },
   "group": {
     "countUser": "統計",
@@ -1330,7 +1334,9 @@
     "notCopy": "複製しない",
     "confirmDelete": "ユーザーグループ「{{group}}」を削除しますか？",
     "new": "ユーザーグループの新規作成",
-    "editGroup": "「{{group}}」の編集"
+    "editGroup": "「{{group}}」の編集",
+    "webdavNodePool": "WebDAV ノードプール",
+    "webdavNodePoolDes": "このユーザーグループが利用できる WebDAV ゲートウェイスレーブノードを指定します（WebDAV 能力が有効なノードのみ表示）。空欄の場合は WebDAV はマスターのみ経由します。ノードを 1 つだけ選択した場合、このグループのユーザーはそのノードに固定割り当てされます。複数ノードの場合、ユーザーは自由に選択するか重量に応じて自動割り当てされます。マスターのローカルディスクストレージポリシーではゲートウェイによる帯域幅の利点は得られません。"
   },
   "user": {
     "createdAt": "作成日",
@@ -2017,5 +2023,19 @@
     "previewGroupsMoveUp": "上へ移動",
     "previewGroupsMoveDown": "下へ移動",
     "previewGroupsDelete": "グループを削除"
+  },
+  "davGateway": {
+    "title": "WebDAV ゲートウェイノード",
+    "description": "グループに WebDAV ゲートウェイスレーブノードが割り当てられている場合、マウントアドレスをノードのアドレスに切り替えると、アップロードトラフィックはスレーブが直接処理し、マスターの帯域幅を消費しません。メタデータ操作は引き続きマスター経由で行われます。",
+    "nodeName": "ノード",
+    "mountUrl": "マウント URL",
+    "status": "状態",
+    "actions": "操作",
+    "preferred": "デフォルト",
+    "currentPreferred": "現在のデフォルトノード",
+    "useThisNode": "このノードを使用",
+    "preferredSaved": "デフォルトノードを更新しました",
+    "online": "オンライン",
+    "offline": "到達不能"
   }
 }

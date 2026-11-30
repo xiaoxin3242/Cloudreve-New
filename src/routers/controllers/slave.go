@@ -11,6 +11,7 @@ import (
 	"github.com/cloudreve/Cloudreve/v4/pkg/request"
 	"github.com/cloudreve/Cloudreve/v4/pkg/serializer"
 	"github.com/cloudreve/Cloudreve/v4/service/admin"
+	"github.com/cloudreve/Cloudreve/v4/service/davgateway"
 	"github.com/cloudreve/Cloudreve/v4/service/explorer"
 	"github.com/cloudreve/Cloudreve/v4/service/node"
 	"github.com/gin-gonic/gin"
@@ -287,6 +288,38 @@ func StatelessOnUploadFailed(c *gin.Context) {
 	}
 
 	c.JSON(200, serializer.Response{})
+}
+
+// DavGateway is the slave WebDAV gateway entry: Basic auth via master,
+// PUT handled locally, everything else relayed to master.
+func DavGateway(c *gin.Context) {
+	davgateway.Handler(c)
+}
+
+// StatelessDavAuth validates WebDAV credentials for slave gateway requests.
+func StatelessDavAuth(c *gin.Context) {
+	service := ParametersFromContext[*fs.StatelessDavAuthService](c, node.StatelessDavAuthParamCtx{})
+	res, err := node.StatelessDavAuth(service, c)
+	if err != nil {
+		c.JSON(200, serializer.Err(c, err))
+		c.Abort()
+		return
+	}
+
+	c.JSON(200, serializer.NewResponseWithGobData(c, res))
+}
+
+// StatelessDavPrepare runs the master-side WebDAV PUT pre-flight checks.
+func StatelessDavPrepare(c *gin.Context) {
+	service := ParametersFromContext[*fs.StatelessDavPrepareService](c, node.StatelessDavPrepareParamCtx{})
+	res, err := node.StatelessDavPrepare(service, c)
+	if err != nil {
+		c.JSON(200, serializer.Err(c, err))
+		c.Abort()
+		return
+	}
+
+	c.JSON(200, serializer.NewResponseWithGobData(c, res))
 }
 
 func StatelessCreateFile(c *gin.Context) {

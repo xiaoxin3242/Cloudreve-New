@@ -214,8 +214,9 @@ type (
 
 	// PromotionRewardTransition carries extra fields for a status change.
 	PromotionRewardTransition struct {
-		Note    string
-		Settled bool // set settled_at on success
+		Note          string
+		Settled       bool // set settled_at on success
+		ClearReversal bool // clear reversed_at / reversed_reason (undo path)
 	}
 
 	// PromotionClaim records one value-pool redemption: a promoter converted
@@ -1369,6 +1370,9 @@ func (c *vasClient) TransitionPromotionReward(ctx context.Context, id int, from 
 	if extra.Settled {
 		set = append(set, "settled_at = ?")
 		args = append(args, now)
+	}
+	if extra.ClearReversal {
+		set = append(set, "reversed_at = NULL", "reversed_reason = ''")
 	}
 	if extra.Note != "" {
 		set = append(set, "note = ?")

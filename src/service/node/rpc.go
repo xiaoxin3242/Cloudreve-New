@@ -77,7 +77,13 @@ func StatelessCompleteUpload(s *fs.StatelessCompleteUploadService, c *gin.Contex
 
 	util.WithValue(c, inventory.UserCtx{}, user)
 	fm := manager.NewFileManager(dep, user)
-	return fm.CompleteUpload(c, s.UploadSession)
+	res, err := fm.CompleteUpload(c, s.UploadSession)
+	if err == nil {
+		// Release the WebDAV gateway write-intent marker (no-op for
+		// non-gateway uploads).
+		releaseDavWriteIntent(c, s.UploadSession)
+	}
+	return res, err
 }
 
 type (
@@ -95,6 +101,7 @@ func StatelessOnUploadFailed(s *fs.StatelessOnUploadFailedService, c *gin.Contex
 	util.WithValue(c, inventory.UserCtx{}, user)
 	fm := manager.NewFileManager(dep, user)
 	fm.OnUploadFailed(c, s.UploadSession)
+	releaseDavWriteIntent(c, s.UploadSession)
 	return nil
 }
 

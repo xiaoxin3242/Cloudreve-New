@@ -58,6 +58,14 @@ const CreateDAVAccountDialog = ({
       setReadonly(options.enabled(DavAccountOption.readonly));
       setBlockSysFilesUpload(options.enabled(DavAccountOption.disable_sys_files));
       setProxy(options.enabled(DavAccountOption.proxy));
+    } else if (open) {
+      // Fresh create: reset leftover state from a previous create/edit run,
+      // otherwise the dialog reopens pre-filled with stale values.
+      setName("");
+      setPath(defaultPath);
+      setReadonly(false);
+      setBlockSysFilesUpload(false);
+      setProxy(false);
     }
   }, [open]);
 

@@ -361,6 +361,14 @@ type (
 	}
 	AdminFulfillPaymentParamCtx struct{}
 
+	// AdminGetPaymentService returns one order with its user edge, backing the
+	// admin order detail dialog (also used when drilling in from promotion
+	// rewards by order id).
+	AdminGetPaymentService struct {
+		ID int `uri:"id" binding:"required"`
+	}
+	AdminGetPaymentParamCtx struct{}
+
 	// AdminDeletePaymentsService deletes orders.
 	AdminDeletePaymentsService struct {
 		IDs []int `json:"ids" binding:"required"`
@@ -1571,9 +1579,25 @@ func (s *AdminListPaymentsService) AdminList(c *gin.Context) (*ListPaymentsRespo
 	}, nil
 }
 
-// Fulfill marks an order as fulfilled and applies its product.
-func (s *AdminFulfillPaymentService) Fulfill(c *gin.Context) (*PaymentResponse, error) {
+// Get returns one order (with its user edge) for the admin detail dialog.
+func (s *AdminGetPaymentService) Get(c *gin.Context) (*PaymentResponse, error) {
 	dep := dependency.FromContext(c)
+	payment, err := dep.VASClient().GetPaymentByID(c, s.ID)
+	if err != nil {
+		if errors.Is(err, inventory.ErrPaymentNotFound) {
+			return nil, serializer.NewError(serializer.CodeNotFound, "Payment not found", err)
+		}
+		return nil, serializer.NewError(serializer.CodeDBError, "Failed to get payment", err)
+	}
+
+	res := buildPaymentResponse(payment, dep)
+	payments := []PaymentResponse{res}
+	enrichPaymentUsers(c, dep, payments)
+	return &payments[0], nil
+}
+
+// Fulfill marks an order as fulfilled and applies its product.
+func (s *AdminFulfillPaymentService) Fulfill(c *gin.Context) (*PaymentResponse, error) {	dep := dependency.FromContext(c)
 	payment, err := dep.VASClient().GetPaymentByID(c, s.ID)
 	if err != nil {
 		if errors.Is(err, inventory.ErrPaymentNotFound) {

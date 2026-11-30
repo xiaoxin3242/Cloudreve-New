@@ -19,6 +19,7 @@ import (
 	"github.com/cloudreve/Cloudreve/v4/ent"
 	"github.com/cloudreve/Cloudreve/v4/inventory"
 	"github.com/cloudreve/Cloudreve/v4/inventory/types"
+	"github.com/cloudreve/Cloudreve/v4/pkg/cluster"
 	"github.com/cloudreve/Cloudreve/v4/pkg/filemanager/fs"
 	"github.com/cloudreve/Cloudreve/v4/pkg/filemanager/fs/dbfs"
 	"github.com/cloudreve/Cloudreve/v4/pkg/filemanager/lock"
@@ -379,8 +380,13 @@ func handleGetHeadPost(c *gin.Context, user *ent.User, fm manager.FileManager) (
 	defer es.Close()
 
 	es.Apply(entitysource.WithSpeedLimit(int64(user.Edges.Group.SpeedLimit)))
+	// Requests relayed by a trusted slave gateway skip the account-level
+	// proxy branch: the user opted into the gateway to save master bandwidth,
+	// and proxying would turn the download into a master→slave→client detour.
+	// Encryption / driver-required internal proxy still applies.
 	if es.ShouldInternalProxy() ||
-		(user.Edges.DavAccounts[0].Options.Enabled(int(types.DavAccountProxy)) &&
+		(!cluster.DavGatewayFromContext(c) &&
+			user.Edges.DavAccounts[0].Options.Enabled(int(types.DavAccountProxy)) &&
 			user.Edges.Group.Permissions.Enabled(int(types.GroupPermissionWebDAVProxy))) {
 		es.Serve(c.Writer, c.Request)
 	} else {
@@ -633,7 +639,10 @@ func handleCopyMove(c *gin.Context, user *ent.User, fm manager.FileManager) (sta
 	if err != nil {
 		return http.StatusBadRequest, errInvalidDestination
 	}
-	if u.Host != "" && u.Host != c.Request.Host {
+	if u.Host != "" && u.Host != c.Request.Host &&
+		// A trusted slave gateway relays MOVE/COPY with the client's original
+		// Destination header, which points at the slave host instead of ours.
+		!cluster.DavGatewayFromContext(c.Request.Context()) {
 		return http.StatusBadGateway, errInvalidDestination
 	}
 
@@ -721,8 +730,21 @@ func handleCopyMove(c *gin.Context, user *ent.User, fm manager.FileManager) (sta
 
 type copyMoveOperations interface {
 	Delete(ctx context.Context, path []*fs.URI, opts ...fs.Option) error
-	MoveOrCopy(ctx context.Context, src []*fs.URI, dst *fs.URI, isCopy bool) error
+	MoveOrCopy(ctx context.Context, src []*fs.URI, dst *fs.URI, isCopy bool, opts ...fs.Option) error
 	Rename(ctx context.Context, path *fs.URI, newName string) (fs.File, error)
+}
+
+// performCopyMoveOpts builds the fs options for a copy operation: when the
+// destination name differs from the source name, the copy must be created
+// directly under the destination name (copy-then-rename collides with the
+// UNIQUE (file_children, name) constraint for same-directory copies).
+func performCopyMoveOpts(isCopy bool, srcUri, dstUri *fs.URI) []fs.Option {
+	if !isCopy || dstUri.Name() == srcUri.Name() {
+		return nil
+	}
+	return []fs.Option{fs.WithCopyNameOverrides(map[string]string{
+		srcUri.String(): dstUri.Name(),
+	})}
 }
 
 func parseOverwrite(value string) (bool, error) {
@@ -751,11 +773,14 @@ func performCopyMove(
 		}
 	}
 
-	if err := fm.MoveOrCopy(ctx, []*fs.URI{srcUri}, dstFolderUri, isCopy); err != nil {
+	if err := fm.MoveOrCopy(ctx, []*fs.URI{srcUri}, dstFolderUri, isCopy, performCopyMoveOpts(isCopy, srcUri, dstUri)...); err != nil {
 		return purposeStatusCodeFromError(err), err
 	}
 
-	if dstUri.Name() != srcUri.Name() {
+	// For COPY with a rename override the copy is already created under the
+	// destination name; renaming again would fail. MOVE keeps the
+	// move-then-rename flow (renaming a moved file never collides).
+	if !isCopy && dstUri.Name() != srcUri.Name() {
 		if _, err := fm.Rename(ctx, dstFolderUri.Join(srcUri.Name()), dstUri.Name()); err != nil {
 			return purposeStatusCodeFromError(err), err
 		}

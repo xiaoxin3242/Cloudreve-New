@@ -16,6 +16,7 @@ import (
 	"github.com/cloudreve/Cloudreve/v4/pkg/request"
 	"github.com/cloudreve/Cloudreve/v4/pkg/serializer"
 	"github.com/cloudreve/Cloudreve/v4/pkg/util"
+	"github.com/cloudreve/Cloudreve/v4/service/davgateway"
 	"github.com/gin-contrib/cors"
 	"github.com/gin-gonic/gin"
 	"github.com/gofrs/uuid"
@@ -133,6 +134,30 @@ func InitializeHandlingSlave() gin.HandlerFunc {
 		ctx := context.WithValue(c.Request.Context(), cluster.MasterSiteIDCtx{}, c.GetHeader(request.SiteIDHeader))
 		ctx = context.WithValue(ctx, cluster.MasterSiteUrlCtx{}, c.GetHeader(request.SiteURLHeader))
 		ctx = context.WithValue(ctx, cluster.MasterSiteVersionCtx{}, c.GetHeader(request.SiteVersionHeader))
+
+		// Cache the slave's own node ID and master site URL for slave-initiated
+		// RPCs (e.g. the WebDAV gateway), which do not originate from a
+		// master-relayed request.
+		if nodeID := c.GetHeader(request.SlaveNodeIDHeader); nodeID != "" || c.GetHeader(request.SiteURLHeader) != "" {
+			dep := dependency.FromContext(c)
+			var meta map[string]string
+			if raw, ok := dep.KV().Get(davgateway.MetaCacheKey); ok {
+				if m, ok := raw.(map[string]string); ok {
+					meta = m
+				}
+			}
+			if meta == nil {
+				meta = map[string]string{}
+			}
+			if nodeID != "" {
+				meta["node_id"] = nodeID
+			}
+			if url := c.GetHeader(request.SiteURLHeader); url != "" {
+				meta["master_url"] = url
+			}
+			_ = dep.KV().Set(davgateway.MetaCacheKey, meta, 0)
+		}
+
 		c.Request = c.Request.WithContext(ctx)
 		c.Next()
 	}

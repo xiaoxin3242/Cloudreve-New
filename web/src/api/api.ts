@@ -104,7 +104,7 @@ import {
   ViewerSessionResponse,
 } from "./explorer.ts";
 import { AppError, Code, CrHeaders, defaultOpts, isRequestAbortedError, send, ThunkResponse } from "./request.ts";
-import { CreateDavAccountService, DavAccount, ListDavAccountsResponse, ListDavAccountsService } from "./setting.ts";
+import { CreateDavAccountService, DavAccount, ListDavAccountsResponse, ListDavAccountsService, DavGatewaySettings } from "./setting.ts";
 import { ListShareResponse, ListShareService, ShareACL } from "./share.ts";
 import { CaptchaResponse, SiteConfig } from "./site.ts";
 import {
@@ -1291,6 +1291,39 @@ export function sendDeleteDavAccount(id: string): ThunkResponse {
         `/devices/dav/${id}`,
         {
           method: "DELETE",
+        },
+        {
+          ...defaultOpts,
+        },
+      ),
+    );
+  };
+}
+
+export function getDavGatewayNodes(): ThunkResponse<DavGatewaySettings> {
+  return async (dispatch, _getState) => {
+    return await dispatch(
+      send(
+        "/devices/dav/gateway/nodes",
+        {
+          method: "GET",
+        },
+        {
+          ...defaultOpts,
+        },
+      ),
+    );
+  };
+}
+
+export function sendSetDavGatewayPreferred(nodeId: string): ThunkResponse {
+  return async (dispatch, _getState) => {
+    return await dispatch(
+      send(
+        "/devices/dav/gateway/preferred",
+        {
+          method: "PUT",
+          data: { node_id: nodeId },
         },
         {
           ...defaultOpts,
@@ -3055,6 +3088,20 @@ export function adminListPayments(args: AdminListService): ThunkResponse<ListPay
           method: "POST",
           data: args,
         },
+        {
+          ...defaultOpts,
+        },
+      ),
+    );
+  };
+}
+
+export function adminGetPayment(id: number): ThunkResponse<Payment> {
+  return async (dispatch, _getState) => {
+    return await dispatch(
+      send(
+        `/admin/payment/${id}`,
+        { method: "GET" },
         {
           ...defaultOpts,
         },

@@ -1760,7 +1760,11 @@
     "hostHeaderHint": "If there is a signature error, please check if the reverse proxy in front of the node is passing the <0>Host</0> header.",
     "features": "Enabled features",
     "remoteDownload": "Remote download",
-    "refresh": "Refresh"
+    "refresh": "Refresh",
+    "webdavGateway": "WebDAV Gateway Node",
+    "webdavGatewayDes": "When enabled, this slave can act as a WebDAV gateway to serve user-direct PUT upload traffic, reducing master bandwidth usage.",
+    "webdavPublicUrl": "WebDAV Public URL",
+    "webdavPublicUrlDes": "Public entry (with protocol) of this node's WebDAV gateway, e.g. https://dav.example.com . Falls back to the node communication address if left empty."
   },
   "group": {
     "countUser": "Count",
@@ -1847,7 +1851,9 @@
     "notCopy": "Not copy",
     "confirmDelete": "Are you sure you want to delete group {{group}}?",
     "new": "New group",
-    "editGroup": "Edit {{group}}"
+    "editGroup": "Edit {{group}}",
+    "webdavNodePool": "WebDAV Node Pool",
+    "webdavNodePoolDes": "Specify the WebDAV gateway slave nodes available to this group (only nodes with the WebDAV capability are listed). Leave empty to route WebDAV through the master only; selecting exactly one node pins this group's users to it; with multiple nodes users can choose freely or be allocated by weight. Gateway brings no bandwidth benefit for master local-disk storage policies."
   },
   "user": {
     "createdAt": "Created at",
@@ -2124,7 +2130,15 @@
     "productType": "Product type",
     "providerID": "Provider ID",
     "status": "Status",
-    "deleteXPayments": "Delete {{num}} payments"
+    "deleteXPayments": "Delete {{num}} payments",
+    "detailTitle": "Order details",
+    "detailUnitPrice": "Unit price",
+    "detailQuantity": "Quantity",
+    "detailProviderRef": "Provider reference",
+    "detailAnonymous": "Anonymous buyer email",
+    "detailPromotionConfirm": "Promotion confirm",
+    "detailPromotionPending": "Pending",
+    "detailPromotionConfirmed": "Confirmed"
   },
   "customProps": {
     "add": "Add",
@@ -2555,6 +2569,8 @@
     "detailTitle": "Audit detail: {{name}}",
     "detailFileID": "File #{{id}}",
     "detailOwner": "Owner: {{owner}}",
+    "viewFile": "View file details",
+    "viewUser": "View user details",
     "statusHeader": "Audit Status",
     "reasonHeader": "Violation Reason",
     "statusViolation": "Violating",
@@ -2685,6 +2701,9 @@
     "colUV": "Visits UV/PV",
     "colRegs": "Registrations",
     "viewRegistrations": "View registrants",
+    "viewUser": "View user details",
+    "viewOrder": "View order details",
+    "viewRealname": "View real-name details",
     "regsDialogTitle": "Referral registrations",
     "regsDialogHint": "Invitees bound to {{name}} (attribution is permanent)",
     "regsColTime": "Registered at",
@@ -2729,6 +2748,8 @@
     "reverse": "Reverse (fraud)",
     "reverseWarning": "Reversing pulls the reward back immediately. Rewards already in a payout need offline recovery.",
     "reverseReasonLabel": "Reversal reason (required)",
+    "undoReverse": "Undo reversal",
+    "undoReverseConfirm": "Restore this reward to its pre-reversal state? Confirmed orders become claimable again; unconfirmed orders return to their held state and settle as usual. Paid rewards are not affected.",
     "rewardTime": "Time",
     "rewardInvitee": "Invitee",
     "rewardProduct": "Product",
@@ -2841,5 +2862,19 @@
     "previewGroupsMoveUp": "Move up",
     "previewGroupsMoveDown": "Move down",
     "previewGroupsDelete": "Delete group"
+  },
+  "davGateway": {
+    "title": "WebDAV Gateway Nodes",
+    "description": "If your group has WebDAV gateway nodes assigned, you can switch the mount address to a node. Upload traffic will be handled by the node directly instead of consuming the master's bandwidth. Metadata operations still go through the master.",
+    "nodeName": "Node",
+    "mountUrl": "Mount URL",
+    "status": "Status",
+    "actions": "Actions",
+    "preferred": "Default",
+    "currentPreferred": "Current default node",
+    "useThisNode": "Use this node",
+    "preferredSaved": "Default node updated",
+    "online": "Online",
+    "offline": "Unreachable"
   }
 }

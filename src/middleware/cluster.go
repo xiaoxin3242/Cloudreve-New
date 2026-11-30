@@ -1,10 +1,14 @@
 package middleware
 
 import (
+	"context"
+	"strconv"
+	"strings"
 	"sync"
 
 	"github.com/cloudreve/Cloudreve/v4/application/dependency"
 	"github.com/cloudreve/Cloudreve/v4/inventory/types"
+	"github.com/cloudreve/Cloudreve/v4/pkg/auth"
 	"github.com/cloudreve/Cloudreve/v4/pkg/cluster"
 	"github.com/cloudreve/Cloudreve/v4/pkg/downloader"
 	"github.com/cloudreve/Cloudreve/v4/pkg/request"
@@ -63,7 +67,7 @@ func SlaveRPCSignRequired() gin.HandlerFunc {
 			return
 		}
 
-		slaveNode, err := np.Get(c, types.NodeCapabilityNone, nodeId)
+		slaveNode, err := np.Get(c, types.NodeCapabilityNone, nodeId, nil)
 		if slaveNode == nil || slaveNode.IsMaster() {
 			c.JSON(200, serializer.ParamErr(c, "Unknown node ID", err))
 			c.Abort()
@@ -71,5 +75,53 @@ func SlaveRPCSignRequired() gin.HandlerFunc {
 		}
 
 		SignRequired(slaveNode.AuthInstance())(c)
+	}
+}
+
+// DavGatewayVerify verifies the optional X-Cr-Dav-Gateway marker header on
+// master-side WebDAV requests. Requests carrying a valid signature are marked
+// as gateway-relayed in the request context so the WebDAV handler can skip
+// account-level proxy enforcement (avoiding a master→slave→client detour).
+// Header value: "<nodeID>:<HMAC signature>" signed with the node's SlaveKey.
+func DavGatewayVerify() gin.HandlerFunc {
+	return func(c *gin.Context) {
+		h := c.GetHeader(request.DavGatewayHeader)
+		if h == "" {
+			c.Next()
+			return
+		}
+
+		idx := strings.Index(h, ":")
+		if idx <= 0 {
+			c.Next()
+			return
+		}
+
+		nodeId, err := strconv.Atoi(h[:idx])
+		if err != nil || nodeId == 0 {
+			c.Next()
+			return
+		}
+
+		np, err := dependency.FromContext(c).NodePool(c)
+		if err != nil {
+			c.Next()
+			return
+		}
+
+		slaveNode, err := np.Get(c, types.NodeCapabilityNone, nodeId, nil)
+		if err != nil || slaveNode == nil || slaveNode.IsMaster() {
+			c.Next()
+			return
+		}
+
+		if hmacAuth, ok := slaveNode.AuthInstance().(auth.HMACAuth); ok {
+			if verifyErr := hmacAuth.Check("dav-gateway", h[idx+1:]); verifyErr == nil {
+				ctx := context.WithValue(c.Request.Context(), cluster.DavGatewayCtx{}, true)
+				c.Request = c.Request.WithContext(ctx)
+			}
+		}
+
+		c.Next()
 	}
 }

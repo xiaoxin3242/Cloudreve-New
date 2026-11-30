@@ -338,6 +338,16 @@ export function promotionChooseRewardType(body: {
 // Admin-side APIs
 // ---------------------------------------------------------------------------
 
+/** Compact user identity from admin endpoints. user_id is the raw numeric id
+ * (admin-scoped) used to drill into the user/realname detail dialogs. */
+export interface AdminPromotionUser {
+  id: string;
+  user_id?: number;
+  email?: string;
+  name: string;
+  banned?: boolean;
+}
+
 export interface AdminPromotionProfile {
   id: number;
   created_at: string;
@@ -358,7 +368,7 @@ export interface AdminPromotionProfile {
     reversed_minor: number;
     days_granted: number;
   };
-  user: { id: string; email?: string; name: string };
+  user: AdminPromotionUser;
 }
 
 export interface AdminListProfilesResponse {
@@ -389,8 +399,8 @@ export interface AdminPromotionReward {
   confirm_source?: "manual" | "auto";
   confirmed_at?: string;
   confirm_expires?: string;
-  promoter: { id: string; email?: string; name: string };
-  invitee: { id: string; email?: string; name: string };
+  promoter: AdminPromotionUser;
+  invitee: AdminPromotionUser;
 }
 
 export interface AdminListRewardsResponse {
@@ -413,7 +423,7 @@ export interface AdminPromotionWithdrawal {
   qrcode?: { id: number; path: string; mime?: string };
   // banned is set when the promoter's account has been suspended; the payout
   // dialog shows a warning so the reviewer knows before approving.
-  promoter: { id: string; email?: string; name: string; banned?: boolean };
+  promoter: AdminPromotionUser;
 }
 
 export interface AdminListWithdrawalsResponse {
@@ -427,7 +437,7 @@ export interface AdminListWithdrawalsResponse {
 export interface AdminPromotionRegistration {
   id: number;
   created_at: string;
-  user: { id: string; email?: string; name: string; banned?: boolean };
+  user: AdminPromotionUser;
   code_used: string;
   suspicious: boolean;
 }
@@ -510,6 +520,15 @@ export function adminReversePromotionReward(id: number, reason: string): ThunkRe
   return async (dispatch, _getState) => {
     return await dispatch(
       send(`/admin/promotion/rewards/reverse`, { method: "POST", data: { id, reason } }, { ...defaultOpts }),
+    );
+  };
+}
+
+/** Restore a wrongly reversed / cancelled reward to its pre-reversal state. */
+export function adminUndoReversePromotionReward(id: number): ThunkResponse<unknown> {
+  return async (dispatch, _getState) => {
+    return await dispatch(
+      send(`/admin/promotion/rewards/undo-reverse`, { method: "POST", data: { id } }, { ...defaultOpts }),
     );
   };
 }

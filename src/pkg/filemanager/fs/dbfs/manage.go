@@ -537,7 +537,11 @@ func (f *DBFS) Restore(ctx context.Context, path ...*fs.URI) error {
 
 }
 
-func (f *DBFS) MoveOrCopy(ctx context.Context, path []*fs.URI, dst *fs.URI, isCopy bool) (*fs.IndexDiff, error) {
+func (f *DBFS) MoveOrCopy(ctx context.Context, path []*fs.URI, dst *fs.URI, isCopy bool, opts ...fs.Option) (*fs.IndexDiff, error) {
+	o := newDbfsOption()
+	for _, opt := range opts {
+		o.apply(opt)
+	}
 	targets := make([]*File, 0, len(path))
 	dstNavigator, err := f.getNavigator(ctx, dst, NavigatorCapabilityLockFile)
 	if err != nil {
@@ -562,6 +566,7 @@ func (f *DBFS) MoveOrCopy(ctx context.Context, path []*fs.URI, dst *fs.URI, isCo
 	ae := serializer.NewAggregateError()
 	fileNavGroup := make(map[Navigator][]*File)
 	dstRootPath := destination.Uri(true)
+	var copyRename map[int]string
 	ctx = context.WithValue(ctx, inventory.LoadFileEntity{}, true)
 	ctx = context.WithValue(ctx, inventory.LoadFileMetadata{}, true)
 
@@ -584,6 +589,17 @@ func (f *DBFS) MoveOrCopy(ctx context.Context, path []*fs.URI, dst *fs.URI, isCo
 		if err != nil {
 			ae.Add(p.String(), fmt.Errorf("failed to get file: %w", err))
 			continue
+		}
+
+		// Translate caller-provided URI-keyed copy rename overrides (see
+		// fs.WithCopyNameOverrides) into source-file-ID keys.
+		if len(o.CopyNameOverrides) > 0 {
+			if newName, ok := o.CopyNameOverrides[p.String()]; ok {
+				if copyRename == nil {
+					copyRename = make(map[int]string, len(path))
+				}
+				copyRename[target.ID()] = newName
+			}
 		}
 
 		if _, ok := ctx.Value(ByPassOwnerCheckCtxKey{}).(bool); !ok && target.Owner().ID != f.user.ID {
@@ -656,7 +672,7 @@ func (f *DBFS) MoveOrCopy(ctx context.Context, path []*fs.URI, dst *fs.URI, isCo
 			indexDiffBatch      *fs.IndexDiff
 		)
 		if isCopy {
-			copiedNewTargetsMap, storageDiff, indexDiffBatch, err = f.copyFiles(ctx, fileNavGroup, destination, fc)
+			copiedNewTargetsMap, storageDiff, indexDiffBatch, err = f.copyFiles(ctx, fileNavGroup, destination, fc, copyRename)
 		} else {
 			storageDiff, indexDiffBatch, err = f.moveFiles(ctx, targets, destination, fc, dstNavigator)
 		}
@@ -879,7 +895,7 @@ func (f *DBFS) deleteFiles(ctx context.Context, targets map[Navigator][]*File, f
 	return allStaleEntities, storageDiff, indexToDelete, nil
 }
 
-func (f *DBFS) copyFiles(ctx context.Context, targets map[Navigator][]*File, destination *File, fc inventory.FileClient) (map[int]*ent.File, inventory.StorageDiff, *fs.IndexDiff, error) {
+func (f *DBFS) copyFiles(ctx context.Context, targets map[Navigator][]*File, destination *File, fc inventory.FileClient, nameOverrides map[int]string) (map[int]*ent.File, inventory.StorageDiff, *fs.IndexDiff, error) {
 	if f.user.Edges.Group == nil {
 		return nil, nil, nil, fmt.Errorf("user group not loaded")
 	}
@@ -902,6 +918,16 @@ func (f *DBFS) copyFiles(ctx context.Context, targets map[Navigator][]*File, des
 		initialDstMap := make(map[int][]*ent.File)
 		for _, file := range files {
 			initialDstMap[file.Model.FileChildren] = dstAncestors
+		}
+
+		// First-layer rename overrides: WebDAV COPY must create the copy
+		// directly under the destination name, otherwise a same-directory
+		// copy collides with the UNIQUE (file_children, name) constraint.
+		copyNameOverrides := make(map[int]string, len(files))
+		for _, file := range files {
+			if newName, ok := nameOverrides[file.ID()]; ok {
+				copyNameOverrides[file.ID()] = newName
+			}
 		}
 
 		firstLayer := true
@@ -931,6 +957,7 @@ func (f *DBFS) copyFiles(ctx context.Context, targets map[Navigator][]*File, des
 				}),
 				ExcludedMetadataKeys: []string{FullTextIndexKey},
 				DstMap:               initialDstMap,
+				NameOverrides:        copyNameOverrides,
 			})
 			if err != nil {
 				if ent.IsConstraintError(err) {
@@ -950,10 +977,15 @@ func (f *DBFS) copyFiles(ctx context.Context, targets map[Navigator][]*File, des
 			for _, file := range targets {
 				if _, ok := file.Metadata()[FullTextIndexKey]; ok {
 					copiedFile := newTargetsMap[file.ID()]
+					// Use the effective copy name (rename override may apply).
+					copyName := file.Name()
+					if newName, ok := copyNameOverrides[file.ID()]; ok {
+						copyName = newName
+					}
 					indexToCopy = append(indexToCopy, fs.IndexDiffCopyDetails{
 						OriginalFileID: file.ID(),
 						FileID:         copiedFile.ID,
-						Uri:            *destination.Uri(false).Join(file.Name()),
+						Uri:            *destination.Uri(false).Join(copyName),
 						EntityID:       copiedFile.PrimaryEntity,
 						OwnerID:        destination.OwnerID(),
 					})

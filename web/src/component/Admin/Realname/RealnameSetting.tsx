@@ -940,7 +940,7 @@ const VerificationDetailDialog = ({ id, onClose }: { id: number; onClose: () => 
   );
 };
 
-const UserRealnameDialog = ({ userId, onClose }: { userId: number; onClose: () => void }) => {
+export const UserRealnameDialog = ({ userId, onClose }: { userId: number; onClose: () => void }) => {
   const dispatch = useAppDispatch();
   const { t } = useTranslation("dashboard");
   const [detail, setDetail] = useState<AdminUserRealnameDetail>();

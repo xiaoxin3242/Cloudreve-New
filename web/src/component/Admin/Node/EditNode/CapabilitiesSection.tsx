@@ -52,6 +52,21 @@ const CapabilitiesSection = () => {
     return capabilities.enabled(NodeCapability.remote_download);
   }, [capabilities]);
 
+  const hasWebdav = useMemo(() => {
+    return capabilities.enabled(NodeCapability.webdav);
+  }, [capabilities]);
+
+  const onWebdavPublicUrlChange = useCallback(
+    (e: React.ChangeEvent<HTMLInputElement>) => {
+      const value = e.target.value;
+      setNode((p: Node) => ({
+        ...p,
+        settings: { ...p.settings, webdav_public_url: value },
+      }));
+    },
+    [setNode],
+  );
+
   useEffect(() => {
     setEditedConfigAria2(
       values.settings?.aria2?.options ? JSON.stringify(values.settings?.aria2?.options, null, 2) : "",
@@ -401,6 +416,22 @@ const CapabilitiesSection = () => {
                 <FormControlLabel
                   control={
                     <Switch
+                      checked={capabilities.enabled(NodeCapability.webdav)}
+                      onChange={onCapabilityChange(NodeCapability.webdav)}
+                    />
+                  }
+                  label={t("node.webdavGateway")}
+                />
+                <NoMarginHelperText>{t("node.webdavGatewayDes")}</NoMarginHelperText>
+              </FormControl>
+            </SettingForm>
+          )}
+          {values.type === NodeType.slave && (
+            <SettingForm lgWidth={5}>
+              <FormControl fullWidth>
+                <FormControlLabel
+                  control={
+                    <Switch
                       onChange={onStoreFilesClick}
                       disabled={(values.edges?.storage_policy?.length ?? 0) > 0}
                       checked={(values.edges?.storage_policy?.length ?? 0) > 0}
@@ -414,6 +445,26 @@ const CapabilitiesSection = () => {
           )}
         </SettingSectionContent>
       </SettingSection>
+
+      <Collapse in={hasWebdav} unmountOnExit>
+        <SettingSection>
+          <Typography variant="h6" gutterBottom>
+            {t("node.webdavGateway")}
+          </Typography>
+          <SettingSectionContent>
+            <SettingForm title={t("node.webdavPublicUrl")} lgWidth={8}>
+              <FormControl fullWidth>
+                <DenseFilledTextField
+                  value={values.settings?.webdav_public_url ?? ""}
+                  onChange={onWebdavPublicUrlChange}
+                  placeholder={values.server ?? ""}
+                />
+                <NoMarginHelperText>{t("node.webdavPublicUrlDes")}</NoMarginHelperText>
+              </FormControl>
+            </SettingForm>
+          </SettingSectionContent>
+        </SettingSection>
+      </Collapse>
 
       <Collapse in={hasRemoteDownload} unmountOnExit>
         <SettingSection>

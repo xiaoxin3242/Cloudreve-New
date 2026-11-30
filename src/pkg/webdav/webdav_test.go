@@ -22,7 +22,7 @@ func (s *copyMoveOperationsStub) Delete(context.Context, []*fs.URI, ...fs.Option
 	return s.deleteErr
 }
 
-func (s *copyMoveOperationsStub) MoveOrCopy(_ context.Context, _ []*fs.URI, _ *fs.URI, isCopy bool) error {
+func (s *copyMoveOperationsStub) MoveOrCopy(_ context.Context, _ []*fs.URI, _ *fs.URI, isCopy bool, _ ...fs.Option) error {
 	s.calls = append(s.calls, "move")
 	s.moveIsCopy = isCopy
 	return s.moveErr
@@ -94,7 +94,10 @@ func TestPerformCopyMove(t *testing.T) {
 		if err != nil || status != http.StatusCreated {
 			t.Fatalf("unexpected result: status=%d err=%v", status, err)
 		}
-		if got := operations.calls; len(got) != 2 || got[0] != "move" || got[1] != "rename" {
+		// The copy must be created directly under the destination name via a
+		// rename override; a copy-then-rename flow collides with the UNIQUE
+		// (file_children, name) constraint for same-directory copies.
+		if got := operations.calls; len(got) != 1 || got[0] != "move" {
 			t.Fatalf("unexpected operation order: %v", got)
 		}
 		if !operations.moveIsCopy {

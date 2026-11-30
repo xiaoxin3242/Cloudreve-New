@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"github.com/cloudreve/Cloudreve/v4/ent"
 	"github.com/cloudreve/Cloudreve/v4/ent/davaccount"
+	"github.com/cloudreve/Cloudreve/v4/inventory/types"
 	"github.com/cloudreve/Cloudreve/v4/pkg/boolset"
 	"github.com/cloudreve/Cloudreve/v4/pkg/conf"
 	"github.com/cloudreve/Cloudreve/v4/pkg/hashid"
@@ -21,6 +22,8 @@ type (
 		Create(ctx context.Context, params *CreateDavAccountParams) (*ent.DavAccount, error)
 		// Update updates a dav account.
 		Update(ctx context.Context, id int, params *CreateDavAccountParams) (*ent.DavAccount, error)
+		// UpdateProps updates the props of a dav account.
+		UpdateProps(ctx context.Context, id int, props *types.DavAccountProps) (*ent.DavAccount, error)
 		// GetByIDAndUserID returns the dav account with given id and user id.
 		GetByIDAndUserID(ctx context.Context, id, userID int) (*ent.DavAccount, error)
 		// Delete deletes the dav account.
@@ -90,6 +93,10 @@ func (c *davAccountClient) Update(ctx context.Context, id int, params *CreateDav
 		SetOptions(params.Options)
 
 	return account.Save(ctx)
+}
+
+func (c *davAccountClient) UpdateProps(ctx context.Context, id int, props *types.DavAccountProps) (*ent.DavAccount, error) {
+	return c.client.DavAccount.UpdateOneID(id).SetProps(props).Save(ctx)
 }
 
 func (c *davAccountClient) Delete(ctx context.Context, id int) error {

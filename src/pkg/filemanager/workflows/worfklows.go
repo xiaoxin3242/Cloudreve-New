@@ -27,12 +27,18 @@ type NodeState struct {
 
 // allocateNode allocates a node for the task.
 func allocateNode(ctx context.Context, dep dependency.Dep, state *NodeState, capability types.NodeCapability) (cluster.Node, error) {
+	return allocateNodeWithPool(ctx, dep, state, capability, nil)
+}
+
+// allocateNodeWithPool allocates a node for the task, optionally restricted to
+// the given allowed node ids (e.g. a user group's WebDAV node pool).
+func allocateNodeWithPool(ctx context.Context, dep dependency.Dep, state *NodeState, capability types.NodeCapability, allowed []int) (cluster.Node, error) {
 	np, err := dep.NodePool(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get node pool: %w", err)
 	}
 
-	node, err := np.Get(ctx, capability, state.NodeID)
+	node, err := np.Get(ctx, capability, state.NodeID, allowed)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get node: %w", err)
 	}

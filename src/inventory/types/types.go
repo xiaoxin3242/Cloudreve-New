@@ -39,7 +39,12 @@ type (
 		RedirectedSource      bool                   `json:"redirected_source,omitempty"`
 		DefaultPinnedShares   []PinnedShare          `json:"default_pinned_shares,omitempty"`
 		AvailableNodes        []int                  `json:"available_nodes,omitempty"`
-		RealnameTemplateID    int                    `json:"realname_template_id,omitempty"` // 绑定的实名模板，0 表示不要求实名
+		// WebdavNodes 为该用户组的 WebDAV 从机节点池（节点 ID 列表）。
+		// 空表示 WebDAV 仅走主站，行为与未启用网关时一致；仅包含 1 个节点
+		// 时等价于管理员强制指定；多个节点时用户可在池内自行选择或由系统
+		// 按权重自动分配。
+		WebdavNodes          []int `json:"webdav_nodes,omitempty"`
+		RealnameTemplateID   int   `json:"realname_template_id,omitempty"` // 绑定的实名模板，0 表示不要求实名
 		// RealnameLegacyExempt 开启后，注册时间早于 RealnameLegacyCutoff 的用户
 		// 对同样早于该时刻的存量文件保持完全放行（不受实名限制）。
 		RealnameLegacyExempt bool `json:"realname_legacy_exempt,omitempty"`
@@ -141,6 +146,9 @@ type (
 		Provider            DownloaderProvider `json:"provider,omitempty"`
 		*QBittorrentSetting `json:"qbittorrent,omitempty"`
 		*Aria2Setting       `json:"aria2,omitempty"`
+		// WebdavPublicURL 为该节点对外暴露的 WebDAV 网关入口地址（含协议，
+		// 如 https://dav.example.com）。为空时回退到节点自身 Server 地址。
+		WebdavPublicURL string `json:"webdav_public_url,omitempty"`
 		// 下载监控间隔
 		Interval       int  `json:"interval,omitempty"`
 		WaitForSeeding bool `json:"wait_for_seeding,omitempty"`
@@ -214,6 +222,9 @@ type (
 	}
 
 	DavAccountProps struct {
+		// PreferredNode 为该 WebDAV 账户持久化的默认从机节点 ID（用户手动
+		// 选择或系统按权重自动分配），0 表示未设置、走主站。
+		PreferredNode int `json:"preferred_node,omitempty"`
 	}
 
 	PolicyType string
@@ -303,6 +314,7 @@ const (
 	NodeCapabilityCreateArchive
 	NodeCapabilityExtractArchive
 	NodeCapabilityRemoteDownload
+	NodeCapabilityWebDAV
 	NodeCapability_CommunityPlaceholder
 )
 

@@ -145,6 +145,20 @@ func MasterStatelessUrl(base, method string) *url.URL {
 	return masterBase.ResolveReference(routes)
 }
 
+func MasterDavGatewayUrl(base, method string) *url.URL {
+	masterBase, err := url.Parse(base)
+	if err != nil {
+		return nil
+	}
+
+	routes, err := url.Parse(path.Join(constants.APIPrefixSlave, "dav", method))
+	if err != nil {
+		return nil
+	}
+
+	return masterBase.ResolveReference(routes)
+}
+
 func SlaveUploadUrl(base *url.URL, sessionID string) *url.URL {
 	base.Path = path.Join(base.Path, constants.APIPrefixSlave, "/upload", sessionID)
 	return base

@@ -79,6 +79,7 @@ export interface GroupSetting {
   redirected_source?: boolean;
   default_pinned_shares?: PinnedShareSetting[];
   available_nodes?: number[];
+  webdav_nodes?: number[];
   realname_template_id?: number;
   realname_legacy_exempt?: boolean;
   realname_legacy_cutoff?: string;
@@ -234,6 +235,7 @@ export interface NodeSetting {
   interval?: number;
   wait_for_seeding?: boolean;
   url_validation?: URLValidationSetting;
+  webdav_public_url?: string;
 }
 
 export enum NodeStatus {
@@ -419,6 +421,9 @@ export interface Payment {
   qr_code?: string;
   payment_sign?: string;
   provider_reference_id?: string;
+  // Promotion confirm state for referred orders: "" = not referred,
+  // "pending" = awaiting confirmation, "confirmed" = confirmed.
+  promotion_confirm_status?: string;
   payment?: {
     id: number;
     trade_no: string;

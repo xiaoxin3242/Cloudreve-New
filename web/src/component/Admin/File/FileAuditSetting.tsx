@@ -7,6 +7,7 @@ import {
   DialogContent,
   Divider,
   FormControlLabel,
+  Link,
   MenuItem,
   Stack,
   Switch,
@@ -51,6 +52,8 @@ import ArrowSync from "../../Icons/ArrowSync";
 import Filter from "../../Icons/Filter";
 import Folder from "../../Icons/Folder";
 import DraggableDialog from "../../Dialogs/DraggableDialog";
+import UserDialog from "../User/UserDialog/UserDialog";
+import FileDialog from "./FileDialog/FileDialog";
 import AppealImageLightbox, { AppealLightboxImage } from "../../FileManager/FileAudit/AppealImageLightbox.tsx";
 import FileFilterPopover from "./FileFilterPopover";
 import PageContainer from "../../Pages/PageContainer";
@@ -225,6 +228,20 @@ const FileAuditSetting = () => {
   const [markReasons, setMarkReasons] = useState<string[]>([]);
   const [markLoading, setMarkLoading] = useState(false);
   const [detailFile, setDetailFile] = useState<File | undefined>(undefined);
+  // Cross-navigation from audit detail dialogs to the file / user consoles.
+  const [fileDetailOpen, setFileDetailOpen] = useState(false);
+  const [fileDetailID, setFileDetailID] = useState<number | undefined>(undefined);
+  const [userDialogOpen, setUserDialogOpen] = useState(false);
+  const [userDialogID, setUserDialogID] = useState<number | undefined>(undefined);
+  const openFileDetail = (id: number) => {
+    setFileDetailID(id);
+    setFileDetailOpen(true);
+  };
+  const openUserDetail = (id?: number) => {
+    if (!id || id <= 0) return;
+    setUserDialogID(id);
+    setUserDialogOpen(true);
+  };
 
   // ------------------------------------------------------------------
   // Appeals tab state
@@ -1130,12 +1147,36 @@ const FileAuditSetting = () => {
         <Stack spacing={2}>
           {detailFile && (
             <Box>
-              <Typography variant="body2" color="text.secondary" sx={{ wordBreak: "break-all" }}>
+              <Typography variant="body2" sx={{ wordBreak: "break-all" }}>
                 {t("fileAudit.detailFileID", { id: detailFile.id })} ·{" "}
-                {t("fileAudit.detailOwner", {
-                  owner: detailFile.edges?.owner?.nick || detailFile.edges?.owner?.email || "-",
-                })}{" "}
+                <Link
+                  component="button"
+                  type="button"
+                  underline="hover"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    openFileDetail(detailFile.id);
+                  }}
+                  title={t("fileAudit.viewFile")}
+                >
+                  {detailFile.name || `#${detailFile.id}`}
+                </Link>{" "}
                 · {formatSize(detailFile.size)}
+              </Typography>
+              <Typography variant="body2" color="text.secondary">
+                {t("fileAudit.detailOwner", { owner: "" })}
+                <Link
+                  component="button"
+                  type="button"
+                  underline="hover"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    openUserDetail(detailFile.owner_id);
+                  }}
+                  title={t("fileAudit.viewUser")}
+                >
+                  {detailFile.edges?.owner?.nick || detailFile.edges?.owner?.email || "-"}
+                </Link>
               </Typography>
             </Box>
           )}
@@ -1246,10 +1287,28 @@ const FileAuditSetting = () => {
               />
             </Stack>
             <Typography variant="body2" sx={{ wordBreak: "break-all" }}>
-              <strong>{t("file.name")}:</strong> {resolving.file_name || `#${resolving.file_id}`}
+              <strong>{t("file.name")}:</strong>{" "}
+              <Link
+                component="button"
+                type="button"
+                underline="hover"
+                onClick={() => openFileDetail(resolving.file_id)}
+                title={t("fileAudit.viewFile")}
+              >
+                {resolving.file_name || `#${resolving.file_id}`}
+              </Link>
             </Typography>
             <Typography variant="body2">
-              <strong>{t("application:login.email")}:</strong> {resolving.email || "-"}
+              <strong>{t("application:login.email")}:</strong>{" "}
+              <Link
+                component="button"
+                type="button"
+                underline="hover"
+                onClick={() => openUserDetail(resolving.user_id)}
+                title={t("fileAudit.viewUser")}
+              >
+                {resolving.email || "-"}
+              </Link>
             </Typography>
             {resolving.violation?.status === "violation" && (
               <Typography variant="body2" sx={{ wordBreak: "break-word", overflowWrap: "anywhere" }}>
@@ -1337,6 +1396,14 @@ const FileAuditSetting = () => {
           </DialogContent>
         )}
       </DraggableDialog>
+
+      {/* Cross-navigation dialogs opened from audit / appeal details. */}
+      <FileDialog
+        open={fileDetailOpen}
+        onClose={() => setFileDetailOpen(false)}
+        fileID={fileDetailID}
+      />
+      <UserDialog open={userDialogOpen} onClose={() => setUserDialogOpen(false)} userID={userDialogID} />
 
       {/* Shared evidence photo lightbox, opened from the appeal detail dialog. */}
       <AppealImageLightbox

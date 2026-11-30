@@ -1258,7 +1258,11 @@
     "hostHeaderHint": "如果有簽名錯誤，請檢查從機前置反代是否呈遞了 <0>Host</0> 頭。",
     "features": "已啟用功能",
     "remoteDownload": "離線下載",
-    "refresh": "重新整理"
+    "refresh": "重新整理",
+    "webdavGateway": "WebDAV 閘道節點",
+    "webdavGatewayDes": "啟用後，此從機可作為 WebDAV 閘道承接使用者直連的 PUT 上傳流量，減輕主站頻寬壓力。",
+    "webdavPublicUrl": "WebDAV 公網地址",
+    "webdavPublicUrlDes": "使用者造訪此節點 WebDAV 閘道的公網入口（含協定），如 https://dav.example.com 。留空時使用節點通訊地址。"
   },
   "group": {
     "countUser": "統計",
@@ -1345,7 +1349,9 @@
     "notCopy": "不復制",
     "confirmDelete": "確認要刪除使用者組 {{group}}?",
     "new": "新建使用者組",
-    "editGroup": "編輯 {{group}}"
+    "editGroup": "編輯 {{group}}",
+    "webdavNodePool": "WebDAV 節點池",
+    "webdavNodePoolDes": "指定此使用者群組可用的 WebDAV 閘道從機節點（僅列出已啟用 WebDAV 能力的節點）。留空表示 WebDAV 僅走主站；只選擇 1 個節點時該群組使用者將被固定分配到此節點；多個節點時使用者可自行選擇或按權重自動分配。主站本地碟儲存原則下閘道不產生頻寬收益。"
   },
   "user": {
     "createdAt": "建立日期",
@@ -2034,5 +2040,19 @@
     "previewGroupsMoveUp": "上移",
     "previewGroupsMoveDown": "下移",
     "previewGroupsDelete": "刪除分組"
+  },
+  "davGateway": {
+    "title": "WebDAV 閘道節點",
+    "description": "如果你的使用者群組已分配 WebDAV 從機節點，可將掛載地址切換為節點地址，上傳流量將直接經從機處理，不再消耗主站頻寬。中繼資料操作仍經主站中轉。",
+    "nodeName": "節點",
+    "mountUrl": "掛載地址",
+    "status": "狀態",
+    "actions": "操作",
+    "preferred": "預設節點",
+    "currentPreferred": "目前預設節點",
+    "useThisNode": "設為預設",
+    "preferredSaved": "預設節點已更新",
+    "online": "線上",
+    "offline": "不可達"
   }
 }

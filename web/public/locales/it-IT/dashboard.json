@@ -1240,7 +1240,11 @@
     "hostHeaderHint": "Se c'è un errore di firma, controlla se il proxy inverso davanti al nodo sta passando l'header <0>Host</0>.",
     "features": "Funzionalità abilitate",
     "remoteDownload": "Download remoto",
-    "refresh": "Aggiorna"
+    "refresh": "Aggiorna",
+    "webdavGateway": "Nodo gateway WebDAV",
+    "webdavGatewayDes": "Se abilitato, questo slave può fungere da gateway WebDAV e gestire direttamente gli upload PUT degli utenti, riducendo il consumo di banda del server principale.",
+    "webdavPublicUrl": "URL pubblico WebDAV",
+    "webdavPublicUrlDes": "Ingresso pubblico (con protocollo) del gateway WebDAV di questo nodo, es. https://dav.example.com . Se lasciato vuoto, verrà usato l'indirizzo di comunicazione del nodo."
   },
   "group": {
     "countUser": "Conteggio",
@@ -1326,7 +1330,9 @@
     "notCopy": "Non copiare",
     "confirmDelete": "Sei sicuro di voler eliminare il gruppo {{group}}?",
     "new": "Nuovo gruppo",
-    "editGroup": "Modifica {{group}}"
+    "editGroup": "Modifica {{group}}",
+    "webdavNodePool": "Pool di nodi WebDAV",
+    "webdavNodePoolDes": "Specifica i nodi slave gateway WebDAV disponibili per questo gruppo (vengono elencati solo i nodi con la capacità WebDAV abilitata). Lasciare vuoto per instradare WebDAV solo attraverso il server principale; con un solo nodo gli utenti del gruppo gli vengono assegnati in modo fisso; con più nodi gli utenti possono scegliere liberamente oppure essere assegnati in base al peso. Con politiche di archiviazione su disco locale del server principale il gateway non porta vantaggi di banda."
   },
   "user": {
     "createdAt": "Creato il",
@@ -2013,5 +2019,19 @@
     "previewGroupsMoveUp": "Sposta su",
     "previewGroupsMoveDown": "Sposta giù",
     "previewGroupsDelete": "Elimina gruppo"
+  },
+  "davGateway": {
+    "title": "Nodi gateway WebDAV",
+    "description": "Se al tuo gruppo sono assegnati nodi slave gateway WebDAV, puoi impostare l'indirizzo di mount su un nodo. Il traffico di upload sarà gestito direttamente dal nodo, senza consumare la banda del server principale. Le operazioni sui metadati passano comunque dal server principale.",
+    "nodeName": "Nodo",
+    "mountUrl": "URL di mount",
+    "status": "Stato",
+    "actions": "Azioni",
+    "preferred": "Predefinito",
+    "currentPreferred": "Nodo predefinito attuale",
+    "useThisNode": "Usa questo nodo",
+    "preferredSaved": "Nodo predefinito aggiornato",
+    "online": "Online",
+    "offline": "Non raggiungibile"
   }
 }

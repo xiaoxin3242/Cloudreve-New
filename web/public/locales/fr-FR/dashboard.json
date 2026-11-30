@@ -1241,7 +1241,11 @@
     "hostHeaderHint": "S'il y a une erreur de signature, veuillez vérifier si le proxy inverse devant le nœud transmet l'en-tête <0>Host</0>.",
     "features": "Fonctionnalités activées",
     "remoteDownload": "Téléchargement distant",
-    "refresh": "Actualiser"
+    "refresh": "Actualiser",
+    "webdavGateway": "Nœud passerelle WebDAV",
+    "webdavGatewayDes": "Une fois activé, cet esclave peut servir de passerelle WebDAV et traiter directement les uploads PUT des utilisateurs, réduisant la bande passante du serveur principal.",
+    "webdavPublicUrl": "URL publique WebDAV",
+    "webdavPublicUrlDes": "Entrée publique (avec protocole) de la passerelle WebDAV de ce nœud, ex. https://dav.example.com . Si vide, l'adresse de communication du nœud est utilisée."
   },
   "group": {
     "countUser": "Nombre",
@@ -1327,7 +1331,9 @@
     "notCopy": "Ne pas copier",
     "confirmDelete": "Êtes-vous sûr de vouloir supprimer le groupe {{group}} ?",
     "new": "Nouveau groupe",
-    "editGroup": "Modifier {{group}}"
+    "editGroup": "Modifier {{group}}",
+    "webdavNodePool": "Pool de nœuds WebDAV",
+    "webdavNodePoolDes": "Spécifie les nœuds esclaves de passerelle WebDAV disponibles pour ce groupe (seuls les nœuds avec la capacité WebDAV activée sont listés). Laisser vide pour que WebDAV passe uniquement par le serveur principal ; avec un seul nœud, les utilisateurs du groupe y sont attribués de façon fixe ; avec plusieurs nœuds, les utilisateurs peuvent choisir librement ou être attribués selon le poids. Pour les politiques de stockage sur disque local du serveur principal, la passerelle n'apporte aucun gain de bande passante."
   },
   "user": {
     "createdAt": "Créé le",
@@ -2014,5 +2020,19 @@
     "previewGroupsMoveUp": "Monter",
     "previewGroupsMoveDown": "Descendre",
     "previewGroupsDelete": "Supprimer le groupe"
+  },
+  "davGateway": {
+    "title": "Nœuds passerelle WebDAV",
+    "description": "Si des nœuds esclaves de passerelle WebDAV sont attribués à votre groupe, vous pouvez basculer l'adresse de montage vers un nœud. Le trafic d'upload sera alors traité directement par le nœud, sans consommer la bande passante du serveur principal. Les opérations de métadonnées passent toujours par le serveur principal.",
+    "nodeName": "Nœud",
+    "mountUrl": "URL de montage",
+    "status": "Statut",
+    "actions": "Actions",
+    "preferred": "Par défaut",
+    "currentPreferred": "Nœud par défaut actuel",
+    "useThisNode": "Utiliser ce nœud",
+    "preferredSaved": "Nœud par défaut mis à jour",
+    "online": "En ligne",
+    "offline": "Inaccessible"
   }
 }

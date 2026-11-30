@@ -91,6 +91,7 @@ export const NodeCapability = {
   create_archive: 1,
   extract_archive: 2,
   remote_download: 3,
+  webdav: 4,
   //relocate: 4,
 };
 

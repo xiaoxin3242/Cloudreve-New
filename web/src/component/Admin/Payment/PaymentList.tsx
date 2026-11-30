@@ -49,6 +49,7 @@ import SettingForm from "../../Pages/Setting/SettingForm";
 import TablePagination from "../Common/TablePagination";
 import { OrderByQuery, OrderDirectionQuery, PageQuery, PageSizeQuery } from "../StoragePolicy/StoragePolicySetting";
 import UserDialog from "../User/UserDialog/UserDialog";
+import PaymentDetailDialog from "./PaymentDetailDialog";
 import RefundRequests from "./RefundRequests";
 import RefundSettingsPanel from "./RefundSettingsPanel";
 
@@ -76,30 +77,10 @@ const statusColor = (status?: PaymentStatus): string => {
   }
 };
 
-const usePaymentLabels = () => {
-  const { t } = useTranslation("dashboard");
-  return useMemo(
-    () => ({
-      product: {
-        [ProductType.share_link]: t("application:modals.shareLink"),
-        [ProductType.group]: t("application:setting.group"),
-        [ProductType.storage]: t("application:vas.extendStorage"),
-        [ProductType.points]: t("application:vas.points"),
-        [ProductType.realname]: t("application:realname.title"),
-      } as Record<number, string>,
-      status: {
-        [PaymentStatus.created]: t("application:vas.unpaid"),
-        [PaymentStatus.paid]: t("application:vas.paid"),
-        fulfilling: t("application:vas.fulfilling"),
-        [PaymentStatus.fulfilled]: t("application:setting.finished"),
-        [PaymentStatus.fulfill_failed]: t("application:vas.fulfillFailedStatus"),
-        [PaymentStatus.canceled]: t("application:setting.canceled"),
-        [PaymentStatus.refunded]: t("application:vas.refunded"),
-      } as Record<string, string>,
-    }),
-    [t],
-  );
-};
+// Product/status labels live in paymentLabels.ts (shared with the order
+// detail dialog to avoid a circular import).
+import { usePaymentLabels } from "./paymentLabels";
+export { usePaymentLabels };
 
 const PaymentFilterPopover = ({
   user,
@@ -267,6 +248,7 @@ const PaymentRow = ({
   onFulfill,
   onSelect,
   openUserDialog,
+  onOpenDetail,
 }: {
   payment?: Payment;
   loading?: boolean;
@@ -276,6 +258,7 @@ const PaymentRow = ({
   onFulfill?: () => void;
   onSelect?: (id: number) => void;
   openUserDialog?: (id?: number) => void;
+  onOpenDetail?: (payment: Payment) => void;
 }) => {
   const { t } = useTranslation("dashboard");
   const dispatch = useAppDispatch();
@@ -381,7 +364,7 @@ const PaymentRow = ({
   const owner = payment?.edges?.user;
 
   return (
-    <TableRow hover selected={selected}>
+    <TableRow hover selected={selected} onClick={() => payment && onOpenDetail?.(payment)} sx={{ cursor: "pointer" }}>
       <TableCell padding="checkbox">
         <Checkbox
           size="small"
@@ -504,6 +487,7 @@ const PaymentList = () => {
   const [deleteLoading, setDeleteLoading] = useState(false);
   const [userDialogOpen, setUserDialogOpen] = useState(false);
   const [userDialogID, setUserDialogID] = useState<number>();
+  const [detailPayment, setDetailPayment] = useState<Payment>();
   const filterPopupState = usePopupState({ variant: "popover", popupId: "paymentFilterPopover" });
   const pageInt = parseInt(page) ?? 1;
   const pageSizeInt = parseInt(pageSize) ?? 10;
@@ -585,6 +569,12 @@ const PaymentList = () => {
   return (
     <PageContainer>
       <UserDialog open={userDialogOpen} onClose={() => setUserDialogOpen(false)} userID={userDialogID} />
+      <PaymentDetailDialog
+        open={!!detailPayment}
+        onClose={() => setDetailPayment(undefined)}
+        payment={detailPayment}
+        onOpenUser={(id) => openUserDialog(id)}
+      />
       <Container maxWidth="xl">
         <PageHeader
           title={
@@ -697,6 +687,7 @@ const PaymentList = () => {
                     onDelete={fetchPayments}
                     onFulfill={fetchPayments}
                     openUserDialog={openUserDialog}
+                    onOpenDetail={setDetailPayment}
                   />
                 ))}
               {loading &&

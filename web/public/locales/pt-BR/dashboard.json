@@ -1241,7 +1241,11 @@
     "hostHeaderHint": "Se houver erro de assinatura, verifique se o proxy reverso na frente do nó está passando o cabeçalho <0>Host</0>.",
     "features": "Recursos habilitados",
     "remoteDownload": "Download remoto",
-    "refresh": "Atualizar"
+    "refresh": "Atualizar",
+    "webdavGateway": "Nó de gateway WebDAV",
+    "webdavGatewayDes": "Quando ativado, este escravo pode atuar como gateway WebDAV para atender diretamente os uploads PUT dos usuários, reduzindo o uso de banda do servidor principal.",
+    "webdavPublicUrl": "URL pública do WebDAV",
+    "webdavPublicUrlDes": "Entrada pública (com protocolo) do gateway WebDAV deste nó, ex.: https://dav.example.com . Se deixado vazio, o endereço de comunicação do nó será usado."
   },
   "group": {
     "countUser": "Contagem",
@@ -1327,7 +1331,9 @@
     "notCopy": "Não copiar",
     "confirmDelete": "Tem certeza de que deseja excluir o grupo {{group}}?",
     "new": "Novo grupo",
-    "editGroup": "Editar {{group}}"
+    "editGroup": "Editar {{group}}",
+    "webdavNodePool": "Pool de nós WebDAV",
+    "webdavNodePoolDes": "Especifica os nós escravos de gateway WebDAV disponíveis para este grupo (apenas nós com a capacidade WebDAV habilitada são listados). Deixe vazio para rotear o WebDAV apenas pelo servidor principal; com um único nó, os usuários do grupo ficam fixados nele; com vários nós, os usuários podem escolher livremente ou ser alocados por peso. Em políticas de armazenamento em disco local do servidor principal, o gateway não traz benefício de banda."
   },
   "user": {
     "createdAt": "Criado em",
@@ -2014,5 +2020,19 @@
     "previewGroupsMoveUp": "Mover para cima",
     "previewGroupsMoveDown": "Mover para baixo",
     "previewGroupsDelete": "Excluir grupo"
+  },
+  "davGateway": {
+    "title": "Nós de gateway WebDAV",
+    "description": "Se o seu grupo tiver nós escravos de gateway WebDAV atribuídos, você pode alternar o endereço de montagem para um nó. O tráfego de upload será processado diretamente pelo nó, sem consumir a banda do servidor principal. As operações de metadados ainda passam pelo servidor principal.",
+    "nodeName": "Nó",
+    "mountUrl": "URL de montagem",
+    "status": "Status",
+    "actions": "Ações",
+    "preferred": "Padrão",
+    "currentPreferred": "Nó padrão atual",
+    "useThisNode": "Usar este nó",
+    "preferredSaved": "Nó padrão atualizado",
+    "online": "Online",
+    "offline": "Inacessível"
   }
 }

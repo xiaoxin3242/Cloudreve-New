@@ -1241,7 +1241,11 @@
     "hostHeaderHint": "Si hay un error de firma, por favor verifica si el proxy inverso frente al nodo está pasando el header <0>Host</0>.",
     "features": "Características habilitadas",
     "remoteDownload": "Descarga remota",
-    "refresh": "Actualizar"
+    "refresh": "Actualizar",
+    "webdavGateway": "Nodo de pasarela WebDAV",
+    "webdavGatewayDes": "Al activarlo, este esclavo puede actuar como pasarela WebDAV y atender directamente las subidas PUT de los usuarios, reduciendo el ancho de banda del servidor principal.",
+    "webdavPublicUrl": "URL pública de WebDAV",
+    "webdavPublicUrlDes": "Entrada pública (con protocolo) de la pasarela WebDAV de este nodo, p. ej. https://dav.example.com . Si se deja vacío, se usará la dirección de comunicación del nodo."
   },
   "group": {
     "countUser": "Contar",
@@ -1327,7 +1331,9 @@
     "notCopy": "No copiar",
     "confirmDelete": "¿Estás seguro de que quieres eliminar el grupo {{group}}?",
     "new": "Nuevo grupo",
-    "editGroup": "Editar {{group}}"
+    "editGroup": "Editar {{group}}",
+    "webdavNodePool": "Pool de nodos WebDAV",
+    "webdavNodePoolDes": "Especifica los nodos esclavos de pasarela WebDAV disponibles para este grupo (solo se enumeran los nodos con la capacidad WebDAV habilitada). Déjelo vacío para que WebDAV pase solo por el servidor principal; con un solo nodo, los usuarios del grupo se asignan fijos a él; con varios nodos, los usuarios pueden elegir libremente o ser asignados por peso. Con políticas de almacenamiento en disco local del servidor principal, la pasarela no aporta beneficio de ancho de banda."
   },
   "user": {
     "createdAt": "Creado en",
@@ -2014,5 +2020,19 @@
     "previewGroupsMoveUp": "Subir",
     "previewGroupsMoveDown": "Bajar",
     "previewGroupsDelete": "Eliminar grupo"
+  },
+  "davGateway": {
+    "title": "Nodos de pasarela WebDAV",
+    "description": "Si su grupo tiene nodos esclavos de pasarela WebDAV asignados, puede cambiar la dirección de montaje a un nodo. El tráfico de subida será atendido directamente por el nodo, sin consumir el ancho de banda del servidor principal. Las operaciones de metadatos siguen pasando por el servidor principal.",
+    "nodeName": "Nodo",
+    "mountUrl": "URL de montaje",
+    "status": "Estado",
+    "actions": "Acciones",
+    "preferred": "Predeterminado",
+    "currentPreferred": "Nodo predeterminado actual",
+    "useThisNode": "Usar este nodo",
+    "preferredSaved": "Nodo predeterminado actualizado",
+    "online": "En línea",
+    "offline": "Inaccesible"
   }
 }
