@@ -189,6 +189,13 @@ func (s *UpsertNodeService) Update(c *gin.Context) (*GetNodeResponse, error) {
 	kv := dep.KV()
 	kv.Delete(inventory.StoragePolicyCacheKey)
 
+	// Push the FTP config to the slave (docs/ftp-plan.md §1); a push failure
+	// surfaces as an explicit error so the admin knows the node was
+	// unreachable.
+	if err := pushFtpConfig(c, dep, node); err != nil {
+		return nil, err
+	}
+
 	service := &SingleNodeService{ID: node.ID}
 	return service.Get(c)
 }
@@ -212,6 +219,11 @@ func (s *UpsertNodeService) Create(c *gin.Context) (*GetNodeResponse, error) {
 		return nil, serializer.NewError(serializer.CodeInternalSetting, "Failed to get node pool", err)
 	}
 	np.Upsert(c, node)
+
+	// Push the FTP config when a new node is created with FTP enabled.
+	if err := pushFtpConfig(c, dep, node); err != nil {
+		return nil, err
+	}
 
 	service := &SingleNodeService{ID: node.ID}
 	return service.Get(c)

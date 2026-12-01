@@ -75,16 +75,25 @@ type (
 	MasterSiteVersionCtx struct{}
 	MasterSiteIDCtx      struct{}
 	SlaveNodeIDCtx       struct{}
-	// DavGatewayCtx carries a bool marking requests relayed by a trusted
-	// slave WebDAV gateway (signature verified). Read by the master WebDAV
-	// handler to skip account-level proxy enforcement (avoiding the
-	// master→slave→client three-hop).
+	// DavGatewayCtx carries the DavGatewayInfo marking requests relayed by
+	// a trusted slave gateway (signature verified). Read by the master
+	// WebDAV handler to skip account-level proxy enforcement (avoiding the
+	// master→slave→client three-hop) and pick protocol-specific checks.
 	DavGatewayCtx struct{}
 	masterNode           struct {
 		nodeBase
 		client request.Client
 	}
 )
+
+// DavGatewayInfo describes a request relayed by a trusted slave gateway
+// (signature verified). Protocol carries the relayed protocol entry
+// (webdav / ftp) so the master auth middleware can pick the matching group
+// permission bits, realname permission and account protocol filter.
+type DavGatewayInfo struct {
+	Verified bool
+	Protocol types.DavAccountProtocol
+}
 
 func newNode(ctx context.Context, model *ent.Node, config conf.ConfigProvider, settings setting.Provider) Node {
 	if model.Type == node.TypeMaster {
@@ -491,11 +500,11 @@ func MasterSiteUrlFromContext(ctx context.Context) string {
 	return ""
 }
 
-// DavGatewayFromContext reports whether the request was relayed by a verified
-// slave WebDAV gateway. Takes a *gin.Context or context.Context.
-func DavGatewayFromContext(ctx context.Context) bool {
-	if v, ok := ctx.Value(DavGatewayCtx{}).(bool); ok {
+// DavGatewayFromContext returns the gateway info of the request if it was
+// relayed by a verified slave gateway. Takes a *gin.Context or context.Context.
+func DavGatewayFromContext(ctx context.Context) DavGatewayInfo {
+	if v, ok := ctx.Value(DavGatewayCtx{}).(DavGatewayInfo); ok {
 		return v
 	}
-	return false
+	return DavGatewayInfo{}
 }

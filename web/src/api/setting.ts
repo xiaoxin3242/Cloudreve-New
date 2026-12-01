@@ -3,6 +3,7 @@ import { PaginationResults } from "./explorer.ts";
 export interface ListDavAccountsService {
   page_size: number;
   next_page_token?: string;
+  protocol?: "webdav" | "ftp";
 }
 
 export interface DavAccount {
@@ -11,6 +12,7 @@ export interface DavAccount {
   name: string;
   uri: string;
   password: string;
+  protocol?: "webdav" | "ftp";
   options?: string;
 }
 
@@ -46,4 +48,5 @@ export interface CreateDavAccountService {
   readonly?: boolean;
   proxy?: boolean;
   disable_sys_files?: boolean;
+  protocol?: "webdav" | "ftp";
 }

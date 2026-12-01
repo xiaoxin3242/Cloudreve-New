@@ -12,6 +12,7 @@ import (
 	"github.com/cloudreve/Cloudreve/v4/pkg/conf"
 	"github.com/cloudreve/Cloudreve/v4/pkg/downloader/slave"
 	"github.com/cloudreve/Cloudreve/v4/pkg/filemanager/fs"
+	"github.com/cloudreve/Cloudreve/v4/pkg/ftp"
 	"github.com/cloudreve/Cloudreve/v4/pkg/hashid"
 	"github.com/cloudreve/Cloudreve/v4/pkg/logging"
 	"github.com/cloudreve/Cloudreve/v4/pkg/webdav"
@@ -145,6 +146,11 @@ func initSlaveRouter(dep dependency.Dep) *gin.Engine {
 		v4.POST("ping",
 			controllers.FromJSON[adminsvc.SlavePingService](adminsvc.SlavePingParameterCtx{}),
 			controllers.SlavePing,
+		)
+		// FTP 配置推送（docs/ftp-plan.md §1 从机配置下发）
+		v4.POST("ftp/config",
+			controllers.FromJSON[ftp.SlaveConfigService](ftp.SlaveConfigParamCtx{}),
+			controllers.SlaveFtpConfig,
 		)
 		// // 测试 Aria2 RPC 连接
 		// v4.POST("ping/aria2", controllers.AdminTestAria2)

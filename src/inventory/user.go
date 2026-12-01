@@ -67,8 +67,9 @@ type (
 		AnonymousUser(ctx context.Context) (*ent.User, error)
 		// GetLoginUserByID returns the login user by its ID. It emits some errors and fallback to anonymous user.
 		GetLoginUserByID(ctx context.Context, uid int) (*ent.User, error)
-		// GetLoginUserByEmail returns the login user by its WebDAV credentials.
-		GetActiveByDavAccount(ctx context.Context, email, pwd string) (*ent.User, error)
+		// GetActiveByDavAccount returns the login user by its DAV credentials
+		// (WebDAV / FTP share the same account table, filtered by protocol).
+		GetActiveByDavAccount(ctx context.Context, email, pwd string, protocol types.DavAccountProtocol) (*ent.User, error)
 		// SaveSettings saves user settings.
 		SaveSettings(ctx context.Context, u *ent.User) error
 		// SearchActive search active users by Email or nickname.
@@ -453,7 +454,7 @@ func (c *userClient) GetActiveByID(ctx context.Context, id int) (*ent.User, erro
 	).First(ctx)
 }
 
-func (c *userClient) GetActiveByDavAccount(ctx context.Context, email, pwd string) (*ent.User, error) {
+func (c *userClient) GetActiveByDavAccount(ctx context.Context, email, pwd string, protocol types.DavAccountProtocol) (*ent.User, error) {
 	ctx = context.WithValue(ctx, LoadUserGroup{}, true)
 	return withUserEagerLoading(
 		ctx,
@@ -462,6 +463,13 @@ func (c *userClient) GetActiveByDavAccount(ctx context.Context, email, pwd strin
 			Where(user.StatusEQ(user.StatusActive)).
 			WithDavAccounts(func(q *ent.DavAccountQuery) {
 				q.Where(davaccount.Password(pwd))
+				// Protocol 过滤加在预加载处即可覆盖所有下游 DavAccounts[0]
+				// 取值（docs/ftp-plan.md §2），防止 FTP 账户的 proxy 选项
+				// 错误作用于 WebDAV 请求，反之亦然。
+				if protocol == "" {
+					protocol = types.DavAccountProtocolWebDAV
+				}
+				q.Where(davaccount.ProtocolEQ(string(protocol)))
 			}),
 	).First(ctx)
 }

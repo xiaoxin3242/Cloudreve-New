@@ -110,6 +110,9 @@ export const GroupPermission = {
   realname_download: 24,
   realname_webdav: 25,
   realname_remote_download: 26,
+  ftp: 27,
+  ftp_proxy: 28,
+  realname_ftp: 29,
 };
 
 export interface UserStoragePolicy {

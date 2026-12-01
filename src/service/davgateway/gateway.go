@@ -13,11 +13,13 @@ import (
 	"time"
 
 	"github.com/cloudreve/Cloudreve/v4/application/dependency"
+	"github.com/cloudreve/Cloudreve/v4/inventory/types"
 	"github.com/cloudreve/Cloudreve/v4/pkg/auth"
 	"github.com/cloudreve/Cloudreve/v4/pkg/cluster"
 	"github.com/cloudreve/Cloudreve/v4/pkg/filemanager/fs"
 	"github.com/cloudreve/Cloudreve/v4/pkg/filemanager/manager"
 	"github.com/cloudreve/Cloudreve/v4/pkg/logging"
+	"github.com/cloudreve/Cloudreve/v4/pkg/request"
 	"github.com/cloudreve/Cloudreve/v4/pkg/serializer"
 	"github.com/gin-gonic/gin"
 )
@@ -84,21 +86,39 @@ func masterNode(c *gin.Context, dep dependency.Dep) (cluster.Node, error) {
 	return np.Get(c.Request.Context(), 0, 0, nil)
 }
 
-func credentialHash(username, password string) string {
-	h := sha256.Sum256([]byte(username + ":" + password))
+// masterNodeCtx is the context-free variant of masterNode for non-HTTP
+// entries (FTP slave sessions).
+func masterNodeCtx(ctx context.Context, dep dependency.Dep) (cluster.Node, error) {
+	np, err := dep.NodePool(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return np.Get(ctx, 0, 0, nil)
+}
+
+func credentialHash(username, password, protocol string) string {
+	h := sha256.Sum256([]byte(username + ":" + password + ":" + protocol))
 	return hex.EncodeToString(h[:])
 }
 
-// authenticate resolves the WebDAV Basic credential via master (with a short
-// TTL cache), replicating the master's full auth chain.
-func authenticate(c *gin.Context, dep dependency.Dep) (*fs.StatelessDavAuthResponse, error) {
+// authenticate resolves the WebDAV/FTP Basic credential via master (with a
+// short TTL cache), replicating the master's full auth chain. The cache key
+// carries the protocol so the same credential never cross-matches accounts of
+// another protocol entry.
+func authenticate(c *gin.Context, dep dependency.Dep, protocol types.DavAccountProtocol) (*fs.StatelessDavAuthResponse, error) {
 	username, password, ok := c.Request.BasicAuth()
 	if !ok {
 		c.Writer.Header()["WWW-Authenticate"] = []string{`Basic realm="cloudreve"`}
 		return nil, serializer.NewError(serializer.CodeNoPermissionErr, "Basic auth required", nil)
 	}
 
-	cacheKey := authCachePrefix + credentialHash(username, password)
+	return authenticateCredentials(c, dep, username, password, protocol)
+}
+
+// authenticateCredentials is the context-free variant of authenticate for
+// non-HTTP entries (FTP slave sessions reuse it with the raw credentials).
+func authenticateCredentials(ctx context.Context, dep dependency.Dep, username, password string, protocol types.DavAccountProtocol) (*fs.StatelessDavAuthResponse, error) {
+	cacheKey := authCachePrefix + credentialHash(username, password, string(protocol))
 	if raw, ok := dep.KV().Get(cacheKey); ok {
 		switch res := raw.(type) {
 		case *fs.StatelessDavAuthResponse:
@@ -111,19 +131,15 @@ func authenticate(c *gin.Context, dep dependency.Dep) (*fs.StatelessDavAuthRespo
 		}
 	}
 
-	node, err := masterNode(c, dep)
+	node, err := masterNodeCtx(ctx, dep)
 	if err != nil {
 		return nil, serializer.NewError(serializer.CodeInternalSetting, "Failed to get master node", err)
-	}
-
-	ctx, err := gatewayRPCContext(c, dep)
-	if err != nil {
-		return nil, err
 	}
 
 	res, err := node.DavAuth(ctx, &fs.StatelessDavAuthService{
 		Username: username,
 		Password: password,
+		Protocol: string(protocol),
 	})
 	if err != nil {
 		return nil, err
@@ -142,14 +158,15 @@ var writeMethods = map[string]bool{
 // PUT handled locally, everything else transparently relayed to master.
 func Handler(c *gin.Context) {
 	dep := dependency.FromContext(c)
+	protocol := types.DavAccountProtocolWebDAV
 
 	// OPTIONS is unauthenticated on the master endpoint as well.
 	if c.Request.Method == "OPTIONS" {
-		proxyToMaster(c, dep, nil, 0)
+		proxyToMaster(c, dep, nil, 0, protocol)
 		return
 	}
 
-	authInfo, err := authenticate(c, dep)
+	authInfo, err := authenticate(c, dep, protocol)
 	if err != nil {
 		applyAuthError(c, err)
 		return
@@ -168,7 +185,7 @@ func Handler(c *gin.Context) {
 		return
 	}
 
-	proxyToMaster(c, dep, nil, 0)
+	proxyToMaster(c, dep, nil, 0, protocol)
 }
 
 // asAppError unwraps an error into a *serializer.AppError. AppError implements
@@ -304,7 +321,7 @@ func handleGatewayPut(c *gin.Context, dep dependency.Dep, authInfo *fs.Stateless
 
 	if prepare.FallbackToMaster {
 		// Relay the PUT to master (master local-disk policy or relay policy).
-		proxyToMaster(c, dep, tmp, size)
+		proxyToMaster(c, dep, tmp, size, types.DavAccountProtocolWebDAV)
 		return
 	}
 
@@ -382,7 +399,9 @@ func applyPrepareError(c *gin.Context, err error) {
 
 // proxyToMaster transparently relays the request to the master WebDAV
 // endpoint. If body is provided (fallback PUT), it replaces the request body.
-func proxyToMaster(c *gin.Context, dep dependency.Dep, body io.ReadSeeker, size int64) {
+// protocol is carried via the signed protocol header so the master picks the
+// right permission bits and account filter (docs/ftp-plan.md §3).
+func proxyToMaster(c *gin.Context, dep dependency.Dep, body io.ReadSeeker, size int64, protocol types.DavAccountProtocol) {
 	l := logging.FromContext(c)
 
 	meta, ok := getGatewayMeta(dep)
@@ -437,11 +456,13 @@ func proxyToMaster(c *gin.Context, dep dependency.Dep, body io.ReadSeeker, size 
 	}
 
 	// Signed gateway marker so master can skip account-level proxy for GET.
+	// The protocol header is only trusted together with this signature.
 	if meta.NodeID != "" {
 		secret := dep.ConfigProvider().Slave().Secret
 		if secret != "" {
 			sign := auth.HMACAuth{SecretKey: []byte(secret)}.Sign("dav-gateway", time.Now().Add(time.Duration(gatewaySignTTL)*time.Second).Unix())
 			req.Header.Set("X-Cr-Dav-Gateway", meta.NodeID+":"+sign)
+			req.Header.Set(request.DavProtocolHeader, string(protocol))
 		}
 	}
 

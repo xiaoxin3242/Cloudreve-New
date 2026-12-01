@@ -27,6 +27,8 @@ const (
 	FieldURI = "uri"
 	// FieldPassword holds the string denoting the password field in the database.
 	FieldPassword = "password"
+	// FieldProtocol holds the string denoting the protocol field in the database.
+	FieldProtocol = "protocol"
 	// FieldOptions holds the string denoting the options field in the database.
 	FieldOptions = "options"
 	// FieldProps holds the string denoting the props field in the database.
@@ -55,6 +57,7 @@ var Columns = []string{
 	FieldName,
 	FieldURI,
 	FieldPassword,
+	FieldProtocol,
 	FieldOptions,
 	FieldProps,
 	FieldOwnerID,
@@ -84,6 +87,8 @@ var (
 	DefaultUpdatedAt func() time.Time
 	// UpdateDefaultUpdatedAt holds the default value on update for the "updated_at" field.
 	UpdateDefaultUpdatedAt func() time.Time
+	// DefaultProtocol holds the default value on creation for the "protocol" field.
+	DefaultProtocol string
 )
 
 // OrderOption defines the ordering options for the DavAccount queries.
@@ -122,6 +127,11 @@ func ByURI(opts ...sql.OrderTermOption) OrderOption {
 // ByPassword orders the results by the password field.
 func ByPassword(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldPassword, opts...).ToFunc()
+}
+
+// ByProtocol orders the results by the protocol field.
+func ByProtocol(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldProtocol, opts...).ToFunc()
 }
 
 // ByOwnerID orders the results by the owner_id field.

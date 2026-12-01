@@ -17,6 +17,7 @@ import (
 	"github.com/cloudreve/Cloudreve/v4/service/audit"
 
 	"github.com/cloudreve/Cloudreve/v4/pkg/auth"
+	"github.com/cloudreve/Cloudreve/v4/pkg/cluster"
 	"github.com/cloudreve/Cloudreve/v4/pkg/serializer"
 	"github.com/gin-gonic/gin"
 )
@@ -102,7 +103,9 @@ func LoginRequired() gin.HandlerFunc {
 	}
 }
 
-// WebDAVAuth 验证WebDAV登录及权限
+// WebDAVAuth 验证WebDAV/FTP登录及权限。同一段中间件服务两类请求：
+// 主站直连（protocol 按路径固定）与从机网关透传（协议取自签名验签后的
+// DavGatewayCtx，docs/ftp-plan.md §2/§3）。
 func WebDAVAuth() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		username, password, ok := c.Request.BasicAuth()
@@ -118,10 +121,21 @@ func WebDAVAuth() gin.HandlerFunc {
 			return
 		}
 
+		// 透传请求按网关验签结果携带协议；直连请求固定为 webdav。
+		gw := cluster.DavGatewayFromContext(c.Request.Context())
+		protocol := types.DavAccountProtocolWebDAV
+		if gw.Verified && gw.Protocol != "" {
+			protocol = gw.Protocol
+		}
+		loginFailedEvent := audit.EventWebdavLoginFailed
+		if protocol == types.DavAccountProtocolFTP {
+			loginFailedEvent = audit.EventFtpLoginFailed
+		}
+
 		dep := dependency.FromContext(c)
 		l := dep.Logger()
 		userClient := dep.UserClient()
-		expectedUser, err := userClient.GetActiveByDavAccount(c, username, password)
+		expectedUser, err := userClient.GetActiveByDavAccount(c, username, password, protocol)
 		if err != nil {
 			if username != "" {
 				if u, err := userClient.GetByEmail(c, username); err == nil {
@@ -129,7 +143,7 @@ func WebDAVAuth() gin.HandlerFunc {
 				}
 			}
 
-			audit.Record(c, audit.EventWebdavLoginFailed, &audit.LogEntry{
+			audit.Record(c, loginFailedEvent, &audit.LogEntry{
 				Failed:  true,
 				Error:   err.Error(),
 				Account: username,
@@ -144,7 +158,7 @@ func WebDAVAuth() gin.HandlerFunc {
 		// Validate dav account
 		accounts, err := expectedUser.Edges.DavAccountsOrErr()
 		if err != nil || len(accounts) == 0 {
-			audit.Record(c, audit.EventWebdavLoginFailed, &audit.LogEntry{
+			audit.Record(c, loginFailedEvent, &audit.LogEntry{
 				Failed:  true,
 				Error:   "dav account not found",
 				Account: username,
@@ -155,10 +169,10 @@ func WebDAVAuth() gin.HandlerFunc {
 			return
 		}
 
-		// 用户组已启用WebDAV？
+		// 用户组已启用该协议？
 		group, err := expectedUser.Edges.GroupOrErr()
 		if err != nil {
-			audit.Record(c, audit.EventWebdavLoginFailed, &audit.LogEntry{
+			audit.Record(c, loginFailedEvent, &audit.LogEntry{
 				Failed:  true,
 				Error:   "user group not found",
 				Account: username,
@@ -169,19 +183,27 @@ func WebDAVAuth() gin.HandlerFunc {
 			return
 		}
 
-		if !group.Permissions.Enabled(int(types.GroupPermissionWebDAV)) {
-			audit.Record(c, audit.EventWebdavLoginFailed, &audit.LogEntry{
+		groupPermission := types.GroupPermissionWebDAV
+		if protocol == types.DavAccountProtocolFTP {
+			groupPermission = types.GroupPermissionFtp
+		}
+		if !group.Permissions.Enabled(int(groupPermission)) {
+			audit.Record(c, loginFailedEvent, &audit.LogEntry{
 				Failed:  true,
-				Error:   "WebDAV is not enabled for this user group",
+				Error:   "protocol is not enabled for this user group",
 				Account: username,
 			}, audit.WithUser(expectedUser.ID))
 			c.Status(http.StatusForbidden)
-			l.Debug("WebDAVAuth: user %q does not have WebDAV permission.", expectedUser.Email)
+			l.Debug("WebDAVAuth: user %q does not have permission for protocol %q.", expectedUser.Email, protocol)
 			c.Abort()
 			return
 		}
 
-		if err := inventory.RealnameEnsurePermission(c, expectedUser, types.GroupPermissionRealnameWebDAV); err != nil {
+		realnamePermission := types.GroupPermissionRealnameWebDAV
+		if protocol == types.DavAccountProtocolFTP {
+			realnamePermission = types.GroupPermissionRealnameFTP
+		}
+		if err := inventory.RealnameEnsurePermission(c, expectedUser, realnamePermission); err != nil {
 			c.Status(http.StatusForbidden)
 			c.Abort()
 			return

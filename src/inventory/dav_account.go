@@ -33,6 +33,8 @@ type (
 	ListDavAccountArgs struct {
 		*PaginationArgs
 		UserID int
+		// Protocol 过滤协议入口；空值表示不过滤（全部协议）。
+		Protocol types.DavAccountProtocol
 	}
 	ListDavAccountResult struct {
 		*PaginationResults
@@ -43,6 +45,8 @@ type (
 		Name     string
 		URI      string
 		Password string
+		// Protocol 协议入口，空值视为 webdav。
+		Protocol types.DavAccountProtocol
 		Options  *boolset.BooleanSet
 	}
 )
@@ -70,11 +74,16 @@ func (c *davAccountClient) GetClient() *ent.Client {
 }
 
 func (c *davAccountClient) Create(ctx context.Context, params *CreateDavAccountParams) (*ent.DavAccount, error) {
+	protocol := params.Protocol
+	if protocol == "" {
+		protocol = types.DavAccountProtocolWebDAV
+	}
 	account := c.client.DavAccount.Create().
 		SetOwnerID(params.UserID).
 		SetName(params.Name).
 		SetURI(params.URI).
 		SetPassword(params.Password).
+		SetProtocol(string(protocol)).
 		SetOptions(params.Options)
 
 	return account.Save(ctx)
@@ -171,6 +180,10 @@ func (c *davAccountClient) listQuery(args *ListDavAccountArgs) *ent.DavAccountQu
 	query := c.client.DavAccount.Query()
 	if args.UserID > 0 {
 		query.Where(davaccount.OwnerID(args.UserID))
+	}
+
+	if args.Protocol != "" {
+		query.Where(davaccount.ProtocolEQ(string(args.Protocol)))
 	}
 
 	return query

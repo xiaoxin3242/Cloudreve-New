@@ -1,6 +1,7 @@
 package types
 
 import (
+	"fmt"
 	"time"
 )
 
@@ -43,7 +44,10 @@ type (
 		// 空表示 WebDAV 仅走主站，行为与未启用网关时一致；仅包含 1 个节点
 		// 时等价于管理员强制指定；多个节点时用户可在池内自行选择或由系统
 		// 按权重自动分配。
-		WebdavNodes          []int `json:"webdav_nodes,omitempty"`
+		WebdavNodes []int `json:"webdav_nodes,omitempty"`
+		// FtpNodes 为该用户组的 FTP 从机节点池（节点 ID 列表），语义与
+		// WebdavNodes 完全一致：空表示 FTP 仅走主站。
+		FtpNodes             []int `json:"ftp_nodes,omitempty"`
 		RealnameTemplateID   int   `json:"realname_template_id,omitempty"` // 绑定的实名模板，0 表示不要求实名
 		// RealnameLegacyExempt 开启后，注册时间早于 RealnameLegacyCutoff 的用户
 		// 对同样早于该时刻的存量文件保持完全放行（不受实名限制）。
@@ -141,6 +145,31 @@ type (
 	FilePermission   int
 	DavAccountOption int
 	NodeCapability   int
+	// DavAccountProtocol 区分 DAV 账户的协议入口（WebDAV / FTP 共用
+	// dav_accounts 表，见 docs/ftp-plan.md §1）。
+	DavAccountProtocol string
+
+	// NodeFtpConfig 节点级 FTP 监听配置，由管理端在节点编辑页配置，
+	// master 保存后签名 RPC 推送给从机（POST /api/v4/slave/ftp/config），
+	// 从机据此拉起/热重启 FTP listener。零值字段回退主站站点设置。
+	NodeFtpConfig struct {
+		// FtpPort 该节点 FTP 监听端口，0 表示回退站点全局默认端口。
+		FtpPort int `json:"ftp_port,omitempty"`
+		// FtpPassivePortStart/End 被动模式数据端口范围，0 表示由库自动分配。
+		FtpPassivePortStart int `json:"ftp_passive_port_start,omitempty"`
+		FtpPassivePortEnd   int `json:"ftp_passive_port_end,omitempty"`
+		// FtpPublicIP 被动模式对外通告的公网 IP，空回退站点默认。
+		FtpPublicIP string `json:"ftp_public_ip,omitempty"`
+		// FtpTLS 该节点是否启用 FTPS。证书路径读从机本地 conf.ini [SSL] 段。
+		FtpTLS bool `json:"ftp_tls,omitempty"`
+		// FtpMaxConnections 最大并发连接数，0 回退站点默认。
+		FtpMaxConnections int `json:"ftp_max_connections,omitempty"`
+		// FtpIdleTimeout 空闲连接超时（秒），0 回退站点默认。
+		FtpIdleTimeout int `json:"ftp_idle_timeout,omitempty"`
+		// FtpPublicURL 对外的 FTP 入口地址（如 ftp://ftp.example.com:2121），
+		// 连接信息弹窗展示用，为空回退节点 Server 地址 host + FtpPort。
+		FtpPublicURL string `json:"ftp_public_url,omitempty"`
+	}
 
 	NodeSetting struct {
 		Provider            DownloaderProvider `json:"provider,omitempty"`
@@ -149,6 +178,9 @@ type (
 		// WebdavPublicURL 为该节点对外暴露的 WebDAV 网关入口地址（含协议，
 		// 如 https://dav.example.com）。为空时回退到节点自身 Server 地址。
 		WebdavPublicURL string `json:"webdav_public_url,omitempty"`
+		// FTP 节点级监听配置，为 nil 表示该节点未启用 FTP；保存后由
+		// master 推送到从机。
+		*NodeFtpConfig `json:"ftp,omitempty"`
 		// 下载监控间隔
 		Interval       int  `json:"interval,omitempty"`
 		WaitForSeeding bool `json:"wait_for_seeding,omitempty"`
@@ -307,6 +339,12 @@ const (
 	GroupPermissionRealnameDownload
 	GroupPermissionRealnameWebDAV
 	GroupPermissionRealnameRemoteDownload
+
+	// FTP related permissions. Appended at the end so existing bit indexes
+	// stay stable (must match frontend GroupPermission enum in web/src/api/user.ts).
+	GroupPermissionFtp
+	GroupPermissionFtpProxy
+	GroupPermissionRealnameFTP
 )
 
 const (
@@ -315,6 +353,7 @@ const (
 	NodeCapabilityExtractArchive
 	NodeCapabilityRemoteDownload
 	NodeCapabilityWebDAV
+	NodeCapabilityFtp
 	NodeCapability_CommunityPlaceholder
 )
 
@@ -344,6 +383,23 @@ const (
 	DavAccountProxy
 	DavAccountDisableSysFiles
 )
+
+// DAV 账户协议入口。存量账户在 schema 迁移后默认为 webdav。
+const (
+	DavAccountProtocolWebDAV DavAccountProtocol = "webdav"
+	DavAccountProtocolFTP    DavAccountProtocol = "ftp"
+)
+
+// ParseDavAccountProtocol 校验协议字符串，空值视为 webdav（向后兼容）。
+func ParseDavAccountProtocol(s string) (DavAccountProtocol, error) {
+	switch DavAccountProtocol(s) {
+	case "", DavAccountProtocolWebDAV:
+		return DavAccountProtocolWebDAV, nil
+	case DavAccountProtocolFTP:
+		return DavAccountProtocolFTP, nil
+	}
+	return "", fmt.Errorf("invalid dav account protocol: %q", s)
+}
 
 const (
 	PolicyTypeLocal  = "local"

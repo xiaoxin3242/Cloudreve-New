@@ -110,6 +110,13 @@ data/
 files/
 uploads/
 scratch/
+# Local FTP/WebDAV smoke-test harness: holds a built exe, server logs, a
+# throwaway SQLite DB and generated test accounts. Never part of a release.
+smoke-test/
+smoke/
+# Build/typecheck/run logs from local sessions.
+*.log
+.workbuddy/
 
 ####################
 # Editor / OS noise

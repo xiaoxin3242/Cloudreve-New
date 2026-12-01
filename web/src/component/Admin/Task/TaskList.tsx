@@ -21,8 +21,9 @@ import { bindPopover, bindTrigger, usePopupState } from "material-ui-popup-state
 import { useQueryState } from "nuqs";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { batchDeleteTasks, getTaskList } from "../../../api/api";
+import { batchDeleteTasks, getTaskList, sendCleanupTask } from "../../../api/api";
 import { AdminListService, Task } from "../../../api/dashboard";
+import { TaskStatus, TaskType } from "../../../api/workflow";
 import { useAppDispatch } from "../../../redux/hooks";
 import { confirmOperation } from "../../../redux/thunks/dialog";
 import { NoWrapTableCell, SecondaryButton, StyledTableContainerPaper } from "../../Common/StyledComponents";
@@ -83,9 +84,41 @@ const TaskList = () => {
   const [openTaskDialogOpen, setOpenTaskDialogOpen] = useState(false);
   const [deleteLoading, setDeleteLoading] = useState(false);
   const [cleanupDialogOpen, setCleanupDialogOpen] = useState(false);
+  const [cleaningRecycle, setCleaningRecycle] = useState(false);
 
   const pageInt = parseInt(page) ?? 1;
   const pageSizeInt = parseInt(pageSize) ?? 10;
+
+  // Only offer the one-key cleanup when the current page actually contains
+  // failed Blob recycle routine tasks.
+  const hasRecycleErrors = useMemo(
+    () =>
+      tasks.some(
+        (task) => task.type == TaskType.entity_recycle_routine && task.status == TaskStatus.error,
+      ),
+    [tasks],
+  );
+
+  const handleCleanupRecycleErrors = () => {
+    dispatch(confirmOperation(t("task.confirmCleanupRecycleErrors")))
+      .then(() => {
+        setCleaningRecycle(true);
+        dispatch(
+          sendCleanupTask({
+            not_after: new Date().toISOString(),
+            types: [TaskType.entity_recycle_routine],
+            status: [TaskStatus.error],
+          }),
+        )
+          .then(() => {
+            fetchTasks();
+          })
+          .finally(() => {
+            setCleaningRecycle(false);
+          });
+      })
+      .catch(() => undefined);
+  };
 
   const clearFilters = useCallback(() => {
     setUser("");
@@ -245,6 +278,18 @@ const TaskList = () => {
           <SecondaryButton startIcon={<Broom />} variant="contained" onClick={() => setCleanupDialogOpen(true)}>
             {t("event.cleanup")}
           </SecondaryButton>
+
+          {hasRecycleErrors && (
+            <Button
+              startIcon={<Broom />}
+              variant="contained"
+              color="warning"
+              onClick={handleCleanupRecycleErrors}
+              disabled={cleaningRecycle}
+            >
+              {t("task.cleanupRecycleErrors")}
+            </Button>
+          )}
 
           {selected.length > 0 && !isMobile && (
             <>

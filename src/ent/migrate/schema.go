@@ -103,6 +103,7 @@ var (
 		{Name: "name", Type: field.TypeString},
 		{Name: "uri", Type: field.TypeString, Size: 2147483647},
 		{Name: "password", Type: field.TypeString},
+		{Name: "protocol", Type: field.TypeString, Default: "webdav"},
 		{Name: "options", Type: field.TypeBytes},
 		{Name: "props", Type: field.TypeJSON, Nullable: true},
 		{Name: "owner_id", Type: field.TypeInt},
@@ -115,16 +116,16 @@ var (
 		ForeignKeys: []*schema.ForeignKey{
 			{
 				Symbol:     "dav_accounts_users_dav_accounts",
-				Columns:    []*schema.Column{DavAccountsColumns[9]},
+				Columns:    []*schema.Column{DavAccountsColumns[10]},
 				RefColumns: []*schema.Column{UsersColumns[0]},
 				OnDelete:   schema.NoAction,
 			},
 		},
 		Indexes: []*schema.Index{
 			{
-				Name:    "davaccount_owner_id_password",
+				Name:    "davaccount_owner_id_password_protocol",
 				Unique:  true,
-				Columns: []*schema.Column{DavAccountsColumns[9], DavAccountsColumns[6]},
+				Columns: []*schema.Column{DavAccountsColumns[10], DavAccountsColumns[6], DavAccountsColumns[7]},
 			},
 		},
 	}

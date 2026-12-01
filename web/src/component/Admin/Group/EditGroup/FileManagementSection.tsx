@@ -183,6 +183,46 @@ const FileManagementSection = () => {
     [setGroup],
   );
 
+  const onAllowFtpChange = useCallback(
+    (e: React.ChangeEvent<HTMLInputElement>) => {
+      setGroup((p: GroupEnt) => ({
+        ...p,
+        permissions: new Boolset(p.permissions).set(GroupPermission.ftp, e.target.checked).toString(),
+      }));
+    },
+    [setGroup],
+  );
+
+  const onAllowFtpProxyChange = useCallback(
+    (e: React.ChangeEvent<HTMLInputElement>) => {
+      setGroup((p: GroupEnt) => ({
+        ...p,
+        permissions: new Boolset(p.permissions).set(GroupPermission.ftp_proxy, e.target.checked).toString(),
+      }));
+    },
+    [setGroup],
+  );
+
+  const onAllowRealnameFtpChange = useCallback(
+    (e: React.ChangeEvent<HTMLInputElement>) => {
+      setGroup((p: GroupEnt) => ({
+        ...p,
+        permissions: new Boolset(p.permissions).set(GroupPermission.realname_ftp, e.target.checked).toString(),
+      }));
+    },
+    [setGroup],
+  );
+
+  const onFtpNodesChange = useCallback(
+    (nodes: number[]) => {
+      setGroup((p: GroupEnt) => ({
+        ...p,
+        settings: { ...p.settings, ftp_nodes: nodes.length ? nodes : undefined },
+      }));
+    },
+    [setGroup],
+  );
+
   const onAllowSelectNodeChange = useCallback(
     (e: React.ChangeEvent<HTMLInputElement>) => {
       setGroup((p: GroupEnt) => ({
@@ -238,6 +278,59 @@ const FileManagementSection = () => {
                       />
                     </Suspense>
                     <NoMarginHelperText>{t("group.webdavNodePoolDes")}</NoMarginHelperText>
+                  </FormControl>
+                </SettingForm>
+              </Stack>
+            </Collapse>
+            <SettingForm lgWidth={5}>
+              <FormControl fullWidth>
+                <FormControlLabel
+                  control={<Switch checked={permission.enabled(GroupPermission.ftp)} onChange={onAllowFtpChange} />}
+                  label={t("group.allowFtp")}
+                />
+                <NoMarginHelperText>{t("group.allowFtpDes")}</NoMarginHelperText>
+              </FormControl>
+            </SettingForm>
+            <Collapse in={permission.enabled(GroupPermission.ftp)} unmountOnExit>
+              <Stack spacing={3}>
+                <SettingForm lgWidth={5}>
+                  <FormControl fullWidth>
+                    <FormControlLabel
+                      control={
+                        <Switch
+                          checked={permission.enabled(GroupPermission.ftp_proxy)}
+                          onChange={onAllowFtpProxyChange}
+                        />
+                      }
+                      label={t("group.allowFtpProxy")}
+                    />
+                    <NoMarginHelperText>{t("group.allowFtpProxyDes")}</NoMarginHelperText>
+                  </FormControl>
+                </SettingForm>
+                <SettingForm lgWidth={5}>
+                  <FormControl fullWidth>
+                    <FormControlLabel
+                      control={
+                        <Switch
+                          checked={permission.enabled(GroupPermission.realname_ftp)}
+                          onChange={onAllowRealnameFtpChange}
+                        />
+                      }
+                      label={t("group.allowRealnameFtp")}
+                    />
+                    <NoMarginHelperText>{t("group.allowRealnameFtpDes")}</NoMarginHelperText>
+                  </FormControl>
+                </SettingForm>
+                <SettingForm title={t("group.ftpNodePool")} lgWidth={5}>
+                  <FormControl fullWidth>
+                    <Suspense fallback={<CircularProgress />}>
+                      <MultipleNodeSelectionInput
+                        value={values.settings?.ftp_nodes ?? []}
+                        onChange={onFtpNodesChange}
+                        capability={NodeCapability.ftp}
+                      />
+                    </Suspense>
+                    <NoMarginHelperText>{t("group.ftpNodePoolDes")}</NoMarginHelperText>
                   </FormControl>
                 </SettingForm>
               </Stack>

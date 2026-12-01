@@ -391,10 +391,13 @@ type (
 
 	// StatelessDavAuthService WebDAV 网关从机 → 主站的凭据校验请求。
 	// 主站复用 WebDAVAuth 的完整检查链（凭据、组权限、实名、审计），并
-	// 额外校验发起节点在该用户组的 WebDAV 节点池内。
+	// 额外校验发起节点在该用户组的 WebDAV/FTP 节点池内（按 Protocol）。
 	StatelessDavAuthService struct {
 		Username string `json:"username" binding:"required"`
 		Password string `json:"password" binding:"required"`
+		// Protocol 请求校验的协议入口（webdav / ftp），决定组权限位、
+		// 实名权限位与账户 protocol 过滤。
+		Protocol string `json:"protocol"`
 	}
 	StatelessDavAuthResponse struct {
 		UserID     int    `json:"user_id"`
@@ -402,6 +405,12 @@ type (
 		AccountID  int    `json:"account_id"`
 		AccountURI string `json:"account_uri"`
 		ReadOnly   bool   `json:"read_only"`
+		// DisableSysFiles carries the account's "block system files" option to
+		// the gateway. Slave FTP sessions enforce it locally because dot-paths
+		// must be rejected before the relay request is even built; without this
+		// field the same account would expose those files over FTP while WebDAV
+		// correctly hides them.
+		DisableSysFiles bool `json:"disable_sys_files"`
 	}
 
 	// StatelessDavPrepareService WebDAV 网关 PUT 前置检查与上传会话创建。
@@ -744,6 +753,7 @@ const (
 	ApplicationDelete         ApplicationType = "delete"
 	ApplicationSoftDelete     ApplicationType = "softDelete"
 	ApplicationDAV            ApplicationType = "dav"
+	ApplicationFTP            ApplicationType = "ftp"
 	ApplicationVersionControl ApplicationType = "versionControl"
 	ApplicationViewer         ApplicationType = "viewer"
 	ApplicationMount          ApplicationType = "mount"

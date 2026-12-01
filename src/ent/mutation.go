@@ -2435,6 +2435,7 @@ type DavAccountMutation struct {
 	name          *string
 	uri           *string
 	password      *string
+	protocol      *string
 	options       **boolset.BooleanSet
 	props         **types.DavAccountProps
 	clearedFields map[string]struct{}
@@ -2772,6 +2773,42 @@ func (m *DavAccountMutation) ResetPassword() {
 	m.password = nil
 }
 
+// SetProtocol sets the "protocol" field.
+func (m *DavAccountMutation) SetProtocol(s string) {
+	m.protocol = &s
+}
+
+// Protocol returns the value of the "protocol" field in the mutation.
+func (m *DavAccountMutation) Protocol() (r string, exists bool) {
+	v := m.protocol
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldProtocol returns the old "protocol" field's value of the DavAccount entity.
+// If the DavAccount object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *DavAccountMutation) OldProtocol(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldProtocol is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldProtocol requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldProtocol: %w", err)
+	}
+	return oldValue.Protocol, nil
+}
+
+// ResetProtocol resets all changes to the "protocol" field.
+func (m *DavAccountMutation) ResetProtocol() {
+	m.protocol = nil
+}
+
 // SetOptions sets the "options" field.
 func (m *DavAccountMutation) SetOptions(bs *boolset.BooleanSet) {
 	m.options = &bs
@@ -2954,7 +2991,7 @@ func (m *DavAccountMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *DavAccountMutation) Fields() []string {
-	fields := make([]string, 0, 9)
+	fields := make([]string, 0, 10)
 	if m.created_at != nil {
 		fields = append(fields, davaccount.FieldCreatedAt)
 	}
@@ -2972,6 +3009,9 @@ func (m *DavAccountMutation) Fields() []string {
 	}
 	if m.password != nil {
 		fields = append(fields, davaccount.FieldPassword)
+	}
+	if m.protocol != nil {
+		fields = append(fields, davaccount.FieldProtocol)
 	}
 	if m.options != nil {
 		fields = append(fields, davaccount.FieldOptions)
@@ -3002,6 +3042,8 @@ func (m *DavAccountMutation) Field(name string) (ent.Value, bool) {
 		return m.URI()
 	case davaccount.FieldPassword:
 		return m.Password()
+	case davaccount.FieldProtocol:
+		return m.Protocol()
 	case davaccount.FieldOptions:
 		return m.Options()
 	case davaccount.FieldProps:
@@ -3029,6 +3071,8 @@ func (m *DavAccountMutation) OldField(ctx context.Context, name string) (ent.Val
 		return m.OldURI(ctx)
 	case davaccount.FieldPassword:
 		return m.OldPassword(ctx)
+	case davaccount.FieldProtocol:
+		return m.OldProtocol(ctx)
 	case davaccount.FieldOptions:
 		return m.OldOptions(ctx)
 	case davaccount.FieldProps:
@@ -3085,6 +3129,13 @@ func (m *DavAccountMutation) SetField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetPassword(v)
+		return nil
+	case davaccount.FieldProtocol:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetProtocol(v)
 		return nil
 	case davaccount.FieldOptions:
 		v, ok := value.(*boolset.BooleanSet)
@@ -3191,6 +3242,9 @@ func (m *DavAccountMutation) ResetField(name string) error {
 		return nil
 	case davaccount.FieldPassword:
 		m.ResetPassword()
+		return nil
+	case davaccount.FieldProtocol:
+		m.ResetProtocol()
 		return nil
 	case davaccount.FieldOptions:
 		m.ResetOptions()

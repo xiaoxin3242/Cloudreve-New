@@ -85,6 +85,20 @@ func (dac *DavAccountCreate) SetPassword(s string) *DavAccountCreate {
 	return dac
 }
 
+// SetProtocol sets the "protocol" field.
+func (dac *DavAccountCreate) SetProtocol(s string) *DavAccountCreate {
+	dac.mutation.SetProtocol(s)
+	return dac
+}
+
+// SetNillableProtocol sets the "protocol" field if the given value is not nil.
+func (dac *DavAccountCreate) SetNillableProtocol(s *string) *DavAccountCreate {
+	if s != nil {
+		dac.SetProtocol(*s)
+	}
+	return dac
+}
+
 // SetOptions sets the "options" field.
 func (dac *DavAccountCreate) SetOptions(bs *boolset.BooleanSet) *DavAccountCreate {
 	dac.mutation.SetOptions(bs)
@@ -159,6 +173,10 @@ func (dac *DavAccountCreate) defaults() error {
 		v := davaccount.DefaultUpdatedAt()
 		dac.mutation.SetUpdatedAt(v)
 	}
+	if _, ok := dac.mutation.Protocol(); !ok {
+		v := davaccount.DefaultProtocol
+		dac.mutation.SetProtocol(v)
+	}
 	return nil
 }
 
@@ -178,6 +196,9 @@ func (dac *DavAccountCreate) check() error {
 	}
 	if _, ok := dac.mutation.Password(); !ok {
 		return &ValidationError{Name: "password", err: errors.New(`ent: missing required field "DavAccount.password"`)}
+	}
+	if _, ok := dac.mutation.Protocol(); !ok {
+		return &ValidationError{Name: "protocol", err: errors.New(`ent: missing required field "DavAccount.protocol"`)}
 	}
 	if _, ok := dac.mutation.Options(); !ok {
 		return &ValidationError{Name: "options", err: errors.New(`ent: missing required field "DavAccount.options"`)}
@@ -245,6 +266,10 @@ func (dac *DavAccountCreate) createSpec() (*DavAccount, *sqlgraph.CreateSpec) {
 	if value, ok := dac.mutation.Password(); ok {
 		_spec.SetField(davaccount.FieldPassword, field.TypeString, value)
 		_node.Password = value
+	}
+	if value, ok := dac.mutation.Protocol(); ok {
+		_spec.SetField(davaccount.FieldProtocol, field.TypeString, value)
+		_node.Protocol = value
 	}
 	if value, ok := dac.mutation.Options(); ok {
 		_spec.SetField(davaccount.FieldOptions, field.TypeBytes, value)
@@ -386,6 +411,18 @@ func (u *DavAccountUpsert) SetPassword(v string) *DavAccountUpsert {
 // UpdatePassword sets the "password" field to the value that was provided on create.
 func (u *DavAccountUpsert) UpdatePassword() *DavAccountUpsert {
 	u.SetExcluded(davaccount.FieldPassword)
+	return u
+}
+
+// SetProtocol sets the "protocol" field.
+func (u *DavAccountUpsert) SetProtocol(v string) *DavAccountUpsert {
+	u.Set(davaccount.FieldProtocol, v)
+	return u
+}
+
+// UpdateProtocol sets the "protocol" field to the value that was provided on create.
+func (u *DavAccountUpsert) UpdateProtocol() *DavAccountUpsert {
+	u.SetExcluded(davaccount.FieldProtocol)
 	return u
 }
 
@@ -550,6 +587,20 @@ func (u *DavAccountUpsertOne) SetPassword(v string) *DavAccountUpsertOne {
 func (u *DavAccountUpsertOne) UpdatePassword() *DavAccountUpsertOne {
 	return u.Update(func(s *DavAccountUpsert) {
 		s.UpdatePassword()
+	})
+}
+
+// SetProtocol sets the "protocol" field.
+func (u *DavAccountUpsertOne) SetProtocol(v string) *DavAccountUpsertOne {
+	return u.Update(func(s *DavAccountUpsert) {
+		s.SetProtocol(v)
+	})
+}
+
+// UpdateProtocol sets the "protocol" field to the value that was provided on create.
+func (u *DavAccountUpsertOne) UpdateProtocol() *DavAccountUpsertOne {
+	return u.Update(func(s *DavAccountUpsert) {
+		s.UpdateProtocol()
 	})
 }
 
@@ -892,6 +943,20 @@ func (u *DavAccountUpsertBulk) SetPassword(v string) *DavAccountUpsertBulk {
 func (u *DavAccountUpsertBulk) UpdatePassword() *DavAccountUpsertBulk {
 	return u.Update(func(s *DavAccountUpsert) {
 		s.UpdatePassword()
+	})
+}
+
+// SetProtocol sets the "protocol" field.
+func (u *DavAccountUpsertBulk) SetProtocol(v string) *DavAccountUpsertBulk {
+	return u.Update(func(s *DavAccountUpsert) {
+		s.SetProtocol(v)
+	})
+}
+
+// UpdateProtocol sets the "protocol" field to the value that was provided on create.
+func (u *DavAccountUpsertBulk) UpdateProtocol() *DavAccountUpsertBulk {
+	return u.Update(func(s *DavAccountUpsert) {
+		s.UpdateProtocol()
 	})
 }
 

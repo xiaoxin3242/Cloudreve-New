@@ -92,6 +92,10 @@ func init() {
 	davaccount.DefaultUpdatedAt = davaccountDescUpdatedAt.Default.(func() time.Time)
 	// davaccount.UpdateDefaultUpdatedAt holds the default value on update for the updated_at field.
 	davaccount.UpdateDefaultUpdatedAt = davaccountDescUpdatedAt.UpdateDefault.(func() time.Time)
+	// davaccountDescProtocol is the schema descriptor for protocol field.
+	davaccountDescProtocol := davaccountFields[3].Descriptor()
+	// davaccount.DefaultProtocol holds the default value on creation for the protocol field.
+	davaccount.DefaultProtocol = davaccountDescProtocol.Default.(string)
 	directlinkMixin := schema.DirectLink{}.Mixin()
 	directlinkMixinHooks0 := directlinkMixin[0].Hooks()
 	directlink.Hooks[0] = directlinkMixinHooks0[0]

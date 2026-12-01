@@ -2,6 +2,7 @@ package manager
 
 import (
 	"context"
+	"errors"
 
 	"github.com/cloudreve/Cloudreve/v4/ent"
 	"github.com/cloudreve/Cloudreve/v4/inventory/types"
@@ -20,6 +21,27 @@ import (
 	"github.com/cloudreve/Cloudreve/v4/pkg/filemanager/fs"
 	"github.com/cloudreve/Cloudreve/v4/pkg/serializer"
 )
+
+// orphanedPolicyError marks a batch of entities whose storage policy can
+// never produce a driver: the policy record was deleted, or its type is
+// unknown to this build. Such entities can never be recycled through any
+// driver, so the recycle routine drops their stale DB records instead of
+// failing on the same batch forever.
+type orphanedPolicyError struct {
+	err error
+}
+
+func (e *orphanedPolicyError) Error() string { return e.err.Error() }
+func (e *orphanedPolicyError) Unwrap() error { return e.err }
+
+// ErrPolicyNotExist is returned when an entity references a storage policy
+// record that no longer exists.
+var ErrPolicyNotExist = serializer.NewError(serializer.CodeNotFound, "storage policy not found", nil)
+
+func isOrphanedPolicyError(err error) bool {
+	var ope *orphanedPolicyError
+	return errors.As(err, &ope)
+}
 
 func (m *manager) LocalDriver(policy *ent.StoragePolicy) driver.Handler {
 	if policy == nil {
@@ -103,6 +125,9 @@ func (m *manager) getEntityPolicyDriver(cxt context.Context, e fs.Entity, policy
 		} else {
 			policy, err = m.policyClient.GetPolicyByID(cxt, e.PolicyID())
 			if err != nil {
+				if ent.IsNotFound(err) {
+					return nil, nil, &orphanedPolicyError{err: ErrPolicyNotExist}
+				}
 				return nil, nil, serializer.NewError(serializer.CodeDBError, "failed to get policy", err)
 			}
 		}
@@ -110,6 +135,9 @@ func (m *manager) getEntityPolicyDriver(cxt context.Context, e fs.Entity, policy
 
 	d, err := m.GetStorageDriver(cxt, policy)
 	if err != nil {
+		if errors.Is(err, ErrUnknownPolicyType) {
+			return nil, nil, &orphanedPolicyError{err: err}
+		}
 		return nil, nil, err
 	}
 

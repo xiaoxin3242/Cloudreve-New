@@ -238,3 +238,10 @@ func SlavePingRoute(base *url.URL) string {
 	route, _ := url.Parse(constants.APIPrefixSlave + "/ping")
 	return base.ResolveReference(route).String()
 }
+
+// SlaveFtpConfigRoute is the master→slave FTP config push endpoint
+// (docs/ftp-plan.md §1 从机配置下发).
+func SlaveFtpConfigRoute(base *url.URL) string {
+	route, _ := url.Parse(constants.APIPrefixSlave + "/ftp/config")
+	return base.ResolveReference(route).String()
+}

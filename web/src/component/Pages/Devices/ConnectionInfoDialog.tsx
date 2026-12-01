@@ -1,6 +1,8 @@
 import { useTranslation } from "react-i18next";
-import { DialogContent, DialogProps, FilledInput, IconButton, InputAdornment, InputLabel, Stack } from "@mui/material";
-import { useAppDispatch } from "../../../redux/hooks.ts";
+import { DialogContent, DialogProps, FilledInput, IconButton, InputAdornment, InputLabel, Stack,
+  Typography,
+} from "@mui/material";
+import { useAppDispatch, useAppSelector } from "../../../redux/hooks.ts";
 import DraggableDialog from "../../Dialogs/DraggableDialog.tsx";
 import { DavAccount } from "../../../api/setting.ts";
 import FormControl from "@mui/material/FormControl";
@@ -14,12 +16,16 @@ export interface ConnectionInfoDialogProps extends DialogProps {
 
 const InfoTextField = ({ label, value }: { label: string; value: string }) => {
   return (
-    <FormControl variant="filled">
+    <FormControl variant="filled" fullWidth>
       <InputLabel>{label}</InputLabel>
       <FilledInput
         sx={{
-          "&.MuiFilledInput-root": {
-            paddingRight: "20px",
+          // The text is a read-only credential (server URL, password): keep it
+          // on one line and let it scroll instead of wrapping, which would
+          // inflate the field and push the copy button out of reach on narrow
+          // screens.
+          "& input": {
+            textOverflow: "ellipsis",
           },
         }}
         value={value}
@@ -42,6 +48,8 @@ const InfoTextField = ({ label, value }: { label: string; value: string }) => {
 const ConnectionInfoDialog = ({ onClose, account, ...rest }: ConnectionInfoDialogProps) => {
   const { t } = useTranslation();
   const dispatch = useAppDispatch();
+  const ftpPort = useAppSelector((state) => state.siteConfig.basic.config.ftp_port ?? 2121);
+  const ftpUrl = "ftp://" + window.location.hostname + ":" + ftpPort;
 
   return (
     <DraggableDialog
@@ -58,12 +66,31 @@ const ConnectionInfoDialog = ({ onClose, account, ...rest }: ConnectionInfoDialo
     >
       <DialogContent sx={{ pt: 1 }}>
         <Stack spacing={2} direction={"column"}>
-          <InfoTextField label={t("application:setting.webdavServer")} value={window.location.origin + "/dav"} />
+          {account?.protocol === "ftp" ? (
+            <InfoTextField label={t("application:setting.ftpServer")} value={ftpUrl} />
+          ) : (
+            <InfoTextField label={t("application:setting.webdavServer")} value={window.location.origin + "/dav"} />
+          )}
           <InfoTextField
             label={t("application:setting.userName")}
             value={SessionManager.currentLoginOrNull()?.user.email ?? ""}
           />
           <InfoTextField label={t("application:login.password")} value={account?.password ?? ""} />
+          {account?.protocol === "ftp" && (
+            <Typography
+              variant={"caption"}
+              color={"text.secondary"}
+              // The hint embeds the server URL and the login email verbatim.
+              // Long hosts or long addresses have no spaces to break on, so
+              // without this they overflow the dialog instead of wrapping.
+              sx={{ wordBreak: "break-word", overflowWrap: "anywhere" }}
+            >
+              {t("application:setting.ftpHint", {
+                url: ftpUrl,
+                name: SessionManager.currentLoginOrNull()?.user.email ?? "",
+              })}
+            </Typography>
+          )}
         </Stack>
       </DialogContent>
     </DraggableDialog>

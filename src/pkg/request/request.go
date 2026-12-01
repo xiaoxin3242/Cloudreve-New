@@ -34,6 +34,10 @@ const (
 	// DavGatewayHeader marks requests relayed by a slave WebDAV gateway.
 	// Value: "<nodeID>:<HMAC signature>", signed with the node's SlaveKey.
 	DavGatewayHeader = constants.CrHeaderPrefix + "Dav-Gateway"
+	// DavProtocolHeader marks the protocol entry (webdav / ftp) carried by
+	// gateway-relayed requests. Only trusted together with a valid
+	// DavGatewayHeader signature.
+	DavProtocolHeader = constants.CrHeaderPrefix + "Dav-Protocol"
 	LocalIP          = "localhost"
 )
 

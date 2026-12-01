@@ -72,6 +72,8 @@ export interface SiteConfig {
   promotion_cookie_days?: number;
   /** Sidebar "clear browser cache" entry, enabled by the admin. */
   cache_cleanup_enabled?: boolean;
+  /** FTP listener port from the site conf ([FTP] Port); absent when FTP is disabled. */
+  ftp_port?: number;
   point_enabled?: boolean;
   point_price?: number;
   share_point_gain_rate?: number;

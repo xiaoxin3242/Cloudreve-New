@@ -80,6 +80,7 @@ export interface GroupSetting {
   default_pinned_shares?: PinnedShareSetting[];
   available_nodes?: number[];
   webdav_nodes?: number[];
+  ftp_nodes?: number[];
   realname_template_id?: number;
   realname_legacy_exempt?: boolean;
   realname_legacy_cutoff?: string;
@@ -228,6 +229,17 @@ export interface URLValidationSetting {
   allowed_cidrs?: string[];
 }
 
+export interface NodeFtpConfigSetting {
+  ftp_port?: number;
+  ftp_passive_port_start?: number;
+  ftp_passive_port_end?: number;
+  ftp_public_ip?: string;
+  ftp_tls?: boolean;
+  ftp_max_connections?: number;
+  ftp_idle_timeout?: number;
+  ftp_public_url?: string;
+}
+
 export interface NodeSetting {
   provider?: DownloaderProvider;
   qbittorrent?: QBittorrentSetting;
@@ -236,6 +248,7 @@ export interface NodeSetting {
   wait_for_seeding?: boolean;
   url_validation?: URLValidationSetting;
   webdav_public_url?: string;
+  ftp?: NodeFtpConfigSetting;
 }
 
 export enum NodeStatus {

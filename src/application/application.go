@@ -18,11 +18,13 @@ import (
 	"github.com/cloudreve/Cloudreve/v4/pkg/crontab"
 	"github.com/cloudreve/Cloudreve/v4/pkg/email"
 	"github.com/cloudreve/Cloudreve/v4/pkg/filemanager/driver/onedrive"
+	"github.com/cloudreve/Cloudreve/v4/pkg/ftp"
 	"github.com/cloudreve/Cloudreve/v4/pkg/logging"
 	"github.com/cloudreve/Cloudreve/v4/pkg/setting"
 	"github.com/cloudreve/Cloudreve/v4/pkg/util"
 	"github.com/cloudreve/Cloudreve/v4/routers"
 	"github.com/cloudreve/Cloudreve/v4/service/audit"
+	"github.com/cloudreve/Cloudreve/v4/service/davgateway"
 	file_audit "github.com/cloudreve/Cloudreve/v4/service/file_audit"
 	"github.com/cloudreve/Cloudreve/v4/service/realname"
 	"github.com/cloudreve/Cloudreve/v4/service/vas"
@@ -54,6 +56,7 @@ type server struct {
 	pprofServer *http.Server
 	kv          cache.Driver
 	mailQueue   email.Driver
+	ftpServer   *ftp.Server
 }
 
 func (s *server) PrintBanner() {
@@ -140,8 +143,22 @@ func (s *server) Start() error {
 		if _, err := s.dep.NodePool(context.Background()); err != nil {
 			return err
 		}
+
+		// Start FTP listener (master direct mode). Enabled when the [FTP]
+		// section sets a non-zero port; FTPS certificate falls back to the
+		// [SSL] section (docs/ftp-plan.md §1).
+		if err := s.startFtpListener(); err != nil {
+			return err
+		}
 	} else {
 		s.dep.SlaveQueue(context.Background()).Start()
+
+		// Slave FTP listener: normally driven by the master config push,
+		// but an explicit conf.ini [FTP] Port on the slave overrides it
+		// (docs/ftp-plan.md §1).
+		if err := s.startSlaveFtpListener(); err != nil {
+			return err
+		}
 	}
 	s.dep.ThumbQueue(context.Background()).Start()
 
@@ -203,7 +220,97 @@ func (s *server) Start() error {
 	return nil
 }
 
+// startFtpListener boots the master FTP listener when enabled. Config
+// resolution: conf.ini [FTP] section (local override) with certificate
+// fallback to [SSL]. A non-zero Port is the enable switch.
+func (s *server) startFtpListener() error {
+	ftpConf := s.config.FTP()
+	if ftpConf.Port <= 0 {
+		s.logger.Info("FTP service disabled, skipping listener startup.")
+		return nil
+	}
+
+	cfg := ftp.Config{
+		ListenAddr:       fmt.Sprintf(":%d", ftpConf.Port),
+		PublicHost:       ftpConf.PublicIP,
+		PassivePortStart: ftpConf.PassivePortStart,
+		PassivePortEnd:   ftpConf.PassivePortEnd,
+		TLSRequired:      ftpConf.TLSRequired,
+		CertPath:         ftpConf.CertPath,
+		KeyPath:          ftpConf.KeyPath,
+		MaxConnections:   ftpConf.MaxConnections,
+		IdleTimeout:      ftpConf.IdleTimeout,
+		Banner:           ftpConf.Banner,
+	}
+
+	// Certificate fallback: [FTP] CertPath empty → reuse main HTTPS [SSL] cert.
+	if cfg.CertPath == "" {
+		ssl := s.config.SSL()
+		if ssl.CertPath != "" {
+			cfg.CertPath = ssl.CertPath
+			cfg.KeyPath = ssl.KeyPath
+		} else if cfg.TLSRequired {
+			return fmt.Errorf("FTP TLSRequired is on but no certificate is configured ([FTP] or [SSL] section)")
+		}
+	} else if cfg.KeyPath == "" {
+		return fmt.Errorf("FTP CertPath is set without KeyPath")
+	}
+
+	s.ftpServer = ftp.NewServer(cfg, ftp.NewMasterAuthenticator(s.dep), s.dep)
+	if err := s.ftpServer.Start(); err != nil {
+		return fmt.Errorf("failed to start FTP listener: %w", err)
+	}
+	ftp.RegisterServer(s.ftpServer)
+	s.logger.Info("FTP listener listening on %q", cfg.ListenAddr)
+	return nil
+}
+
+// startSlaveFtpListener boots the slave FTP listener from the local conf.ini
+// [FTP] section. Without explicit local config the listener only starts when
+// the master pushes the node config (POST /slave/ftp/config).
+func (s *server) startSlaveFtpListener() error {
+	local := s.config.FTP()
+	if local.Port <= 0 {
+		return nil
+	}
+
+	certPath, keyPath := local.CertPath, local.KeyPath
+	if certPath == "" {
+		ssl := s.config.SSL()
+		certPath, keyPath = ssl.CertPath, ssl.KeyPath
+	}
+	if local.TLSRequired && certPath == "" {
+		return fmt.Errorf("FTP TLSRequired is on but no certificate is configured ([FTP] or [SSL] section)")
+	}
+
+	cfg := ftp.Config{
+		ListenAddr:       fmt.Sprintf(":%d", local.Port),
+		PublicHost:       local.PublicIP,
+		PassivePortStart: local.PassivePortStart,
+		PassivePortEnd:   local.PassivePortEnd,
+		TLSRequired:      local.TLSRequired,
+		CertPath:         certPath,
+		KeyPath:          keyPath,
+		MaxConnections:   local.MaxConnections,
+		IdleTimeout:      local.IdleTimeout,
+		Banner:           local.Banner,
+	}
+
+	s.ftpServer = ftp.NewServer(cfg, davgateway.NewSlaveAuthenticator(s.dep), s.dep)
+	if err := s.ftpServer.Start(); err != nil {
+		return fmt.Errorf("failed to start FTP listener: %w", err)
+	}
+	ftp.RegisterServer(s.ftpServer)
+	s.logger.Info("FTP listener listening on %q", cfg.ListenAddr)
+	return nil
+}
+
 func (s *server) Close() {
+	// Shutdown FTP listener
+	if s.ftpServer != nil {
+		s.ftpServer.Stop()
+	}
+
 	if s.dbClient != nil {
 		s.logger.Info("Shutting down database connection...")
 		if err := s.dbClient.Close(); err != nil {

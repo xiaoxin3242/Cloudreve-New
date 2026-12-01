@@ -21,6 +21,7 @@ type ConfigProvider interface {
 	SSL() *SSL
 	Unix() *Unix
 	Slave() *Slave
+	FTP() *FTP
 	Redis() *Redis
 	Cors() *Cors
 	OptionOverwrite() map[string]any
@@ -60,6 +61,7 @@ func NewIniConfigProvider(configPath string, l logging.Logger) (ConfigProvider, 
 		ssl:             *SSLConfig,
 		unix:            *UnixConfig,
 		slave:           *SlaveConfig,
+		ftp:             *FTPConfig,
 		redis:           *RedisConfig,
 		cors:            *CORSConfig,
 		optionOverwrite: make(map[string]interface{}),
@@ -73,6 +75,7 @@ func NewIniConfigProvider(configPath string, l logging.Logger) (ConfigProvider, 
 		"Redis":      &provider.redis,
 		"CORS":       &provider.cors,
 		"Slave":      &provider.slave,
+		"FTP":        &provider.ftp,
 	}
 	for sectionName, sectionStruct := range sections {
 		err = mapSection(cfg, sectionName, sectionStruct)
@@ -95,6 +98,7 @@ type iniConfigProvider struct {
 	ssl             SSL
 	unix            Unix
 	slave           Slave
+	ftp             FTP
 	redis           Redis
 	cors            Cors
 	optionOverwrite map[string]any
@@ -118,6 +122,10 @@ func (i *iniConfigProvider) Unix() *Unix {
 
 func (i *iniConfigProvider) Slave() *Slave {
 	return &i.slave
+}
+
+func (i *iniConfigProvider) FTP() *FTP {
+	return &i.ftp
 }
 
 func (i *iniConfigProvider) Redis() *Redis {

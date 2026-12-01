@@ -88,12 +88,20 @@ const MultipleNodeSelectionInput = ({ value, onChange, capability }: MultipleNod
           );
         }
         return (
-          <Box sx={{ display: "flex", flexWrap: "wrap", gap: 0.5 }}>
+          <Box sx={{ display: "flex", flexWrap: "wrap", gap: 0.5, maxWidth: "100%", minWidth: 0 }}>
             {ids.map((id) => (
               <SquareChip
                 key={id}
                 size="small"
                 label={nodeMap[id] ? nodeMap[id].name : t("group.deletedNode", { id })}
+                sx={{
+                  maxWidth: "100%",
+                  "& .MuiChip-label": {
+                    overflow: "hidden",
+                    textOverflow: "ellipsis",
+                    whiteSpace: "nowrap",
+                  },
+                }}
               />
             ))}
           </Box>

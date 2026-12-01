@@ -29,6 +29,7 @@ type DavAccount struct {
 	Name      string              `json:"name"`
 	Uri       string              `json:"uri"`
 	Password  string              `json:"password"`
+	Protocol  string              `json:"protocol"`
 	Options   *boolset.BooleanSet `json:"options"`
 }
 
@@ -39,6 +40,7 @@ func BuildDavAccount(account *ent.DavAccount, hasher hashid.Encoder) DavAccount 
 		Name:      account.Name,
 		Uri:       account.URI,
 		Password:  account.Password,
+		Protocol:  account.Protocol,
 		Options:   account.Options,
 	}
 }

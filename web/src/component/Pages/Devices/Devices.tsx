@@ -20,6 +20,7 @@ import DavGatewayNodesCard from "./DavGatewayNodesCard.tsx";
 
 export enum DevicePageTab {
   Dav = "dav",
+  Ftp = "ftp",
   App = "app",
   DesktopApp = "desktop",
 }
@@ -43,12 +44,29 @@ const Devices = () => {
     return enabled;
   }, []);
 
+  const ftpEnabled = useMemo(() => {
+    const user = SessionManager.currentLoginOrNull();
+    let enabled = false;
+    if (user && user.user.group?.permission) {
+      const bs = new Boolset(user.user.group.permission);
+      enabled = bs.enabled(GroupPermission.ftp);
+    }
+
+    return enabled;
+  }, []);
+
   const tabs = useMemo(() => {
     const res = [];
     if (webDavEnabled) {
       res.push({
         label: t("application:setting.webdavAccounts"),
         value: DevicePageTab.Dav,
+      });
+    }
+    if (ftpEnabled) {
+      res.push({
+        label: t("application:setting.ftpAccounts"),
+        value: DevicePageTab.Ftp,
       });
     }
     if (appPromotion) {
@@ -64,10 +82,11 @@ const Devices = () => {
       });
     }
     return res;
-  }, [webDavEnabled, appPromotion, desktopAppPromotion]);
+  }, [webDavEnabled, ftpEnabled, appPromotion, desktopAppPromotion]);
 
   const [tab, setTab] = useState(
-    searchParams.get(PageTabQuery) ?? (webDavEnabled ? DevicePageTab.Dav : DevicePageTab.App),
+    searchParams.get(PageTabQuery) ??
+      (webDavEnabled ? DevicePageTab.Dav : ftpEnabled ? DevicePageTab.Ftp : DevicePageTab.App),
   );
 
   useEffect(() => {
@@ -79,7 +98,7 @@ const Devices = () => {
       <Container maxWidth="lg">
         <PageHeader
           secondaryAction={
-            <Grow in={tab == DevicePageTab.Dav}>
+            <Grow in={tab == DevicePageTab.Dav || tab == DevicePageTab.Ftp}>
               <Button variant={"contained"} startIcon={<Add />} onClick={() => setCreateAccountDialog(true)}>
                 {t("setting.createNewAccount")}
               </Button>
@@ -91,13 +110,26 @@ const Devices = () => {
         {tab == DevicePageTab.Dav && webDavEnabled && (
           <>
             <DavGatewayNodesCard />
-            <DavAccountList creatAccountDialog={creatAccountDialog} setCreateAccountDialog={setCreateAccountDialog} />
+            <DavAccountList
+              protocol="webdav"
+              creatAccountDialog={creatAccountDialog}
+              setCreateAccountDialog={setCreateAccountDialog}
+            />
           </>
+        )}
+        {tab == DevicePageTab.Ftp && ftpEnabled && (
+          <DavAccountList
+            protocol="ftp"
+            creatAccountDialog={creatAccountDialog}
+            setCreateAccountDialog={setCreateAccountDialog}
+          />
         )}
         {tab == DevicePageTab.App && appPromotion && <AppPromotion />}
         {tab == DevicePageTab.DesktopApp && desktopAppPromotion && <DesktopAppPromotion />}
 
-        {!webDavEnabled && !appPromotion && !desktopAppPromotion && <Nothing primary={t("setting.deviceNothing")} />}
+        {!webDavEnabled && !ftpEnabled && !appPromotion && !desktopAppPromotion && (
+          <Nothing primary={t("setting.deviceNothing")} />
+        )}
       </Container>
     </PageContainer>
   );

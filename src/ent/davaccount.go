@@ -33,6 +33,8 @@ type DavAccount struct {
 	URI string `json:"uri,omitempty"`
 	// Password holds the value of the "password" field.
 	Password string `json:"-"`
+	// Protocol holds the value of the "protocol" field.
+	Protocol string `json:"protocol,omitempty"`
 	// Options holds the value of the "options" field.
 	Options *boolset.BooleanSet `json:"options,omitempty"`
 	// Props holds the value of the "props" field.
@@ -78,7 +80,7 @@ func (*DavAccount) scanValues(columns []string) ([]any, error) {
 			values[i] = new(boolset.BooleanSet)
 		case davaccount.FieldID, davaccount.FieldOwnerID:
 			values[i] = new(sql.NullInt64)
-		case davaccount.FieldName, davaccount.FieldURI, davaccount.FieldPassword:
+		case davaccount.FieldName, davaccount.FieldURI, davaccount.FieldPassword, davaccount.FieldProtocol:
 			values[i] = new(sql.NullString)
 		case davaccount.FieldCreatedAt, davaccount.FieldUpdatedAt, davaccount.FieldDeletedAt:
 			values[i] = new(sql.NullTime)
@@ -139,6 +141,12 @@ func (da *DavAccount) assignValues(columns []string, values []any) error {
 				return fmt.Errorf("unexpected type %T for field password", values[i])
 			} else if value.Valid {
 				da.Password = value.String
+			}
+		case davaccount.FieldProtocol:
+			if value, ok := values[i].(*sql.NullString); !ok {
+				return fmt.Errorf("unexpected type %T for field protocol", values[i])
+			} else if value.Valid {
+				da.Protocol = value.String
 			}
 		case davaccount.FieldOptions:
 			if value, ok := values[i].(*boolset.BooleanSet); !ok {
@@ -219,6 +227,9 @@ func (da *DavAccount) String() string {
 	builder.WriteString(da.URI)
 	builder.WriteString(", ")
 	builder.WriteString("password=<sensitive>")
+	builder.WriteString(", ")
+	builder.WriteString("protocol=")
+	builder.WriteString(da.Protocol)
 	builder.WriteString(", ")
 	builder.WriteString("options=")
 	builder.WriteString(fmt.Sprintf("%v", da.Options))

@@ -99,6 +99,20 @@ func (dau *DavAccountUpdate) SetNillablePassword(s *string) *DavAccountUpdate {
 	return dau
 }
 
+// SetProtocol sets the "protocol" field.
+func (dau *DavAccountUpdate) SetProtocol(s string) *DavAccountUpdate {
+	dau.mutation.SetProtocol(s)
+	return dau
+}
+
+// SetNillableProtocol sets the "protocol" field if the given value is not nil.
+func (dau *DavAccountUpdate) SetNillableProtocol(s *string) *DavAccountUpdate {
+	if s != nil {
+		dau.SetProtocol(*s)
+	}
+	return dau
+}
+
 // SetOptions sets the "options" field.
 func (dau *DavAccountUpdate) SetOptions(bs *boolset.BooleanSet) *DavAccountUpdate {
 	dau.mutation.SetOptions(bs)
@@ -227,6 +241,9 @@ func (dau *DavAccountUpdate) sqlSave(ctx context.Context) (n int, err error) {
 	if value, ok := dau.mutation.Password(); ok {
 		_spec.SetField(davaccount.FieldPassword, field.TypeString, value)
 	}
+	if value, ok := dau.mutation.Protocol(); ok {
+		_spec.SetField(davaccount.FieldProtocol, field.TypeString, value)
+	}
 	if value, ok := dau.mutation.Options(); ok {
 		_spec.SetField(davaccount.FieldOptions, field.TypeBytes, value)
 	}
@@ -349,6 +366,20 @@ func (dauo *DavAccountUpdateOne) SetPassword(s string) *DavAccountUpdateOne {
 func (dauo *DavAccountUpdateOne) SetNillablePassword(s *string) *DavAccountUpdateOne {
 	if s != nil {
 		dauo.SetPassword(*s)
+	}
+	return dauo
+}
+
+// SetProtocol sets the "protocol" field.
+func (dauo *DavAccountUpdateOne) SetProtocol(s string) *DavAccountUpdateOne {
+	dauo.mutation.SetProtocol(s)
+	return dauo
+}
+
+// SetNillableProtocol sets the "protocol" field if the given value is not nil.
+func (dauo *DavAccountUpdateOne) SetNillableProtocol(s *string) *DavAccountUpdateOne {
+	if s != nil {
+		dauo.SetProtocol(*s)
 	}
 	return dauo
 }
@@ -510,6 +541,9 @@ func (dauo *DavAccountUpdateOne) sqlSave(ctx context.Context) (_node *DavAccount
 	}
 	if value, ok := dauo.mutation.Password(); ok {
 		_spec.SetField(davaccount.FieldPassword, field.TypeString, value)
+	}
+	if value, ok := dauo.mutation.Protocol(); ok {
+		_spec.SetField(davaccount.FieldProtocol, field.TypeString, value)
 	}
 	if value, ok := dauo.mutation.Options(); ok {
 		_spec.SetField(davaccount.FieldOptions, field.TypeBytes, value)

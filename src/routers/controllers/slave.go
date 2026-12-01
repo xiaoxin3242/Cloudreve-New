@@ -8,6 +8,7 @@ import (
 	"github.com/cloudreve/Cloudreve/v4/pkg/downloader"
 	"github.com/cloudreve/Cloudreve/v4/pkg/downloader/slave"
 	"github.com/cloudreve/Cloudreve/v4/pkg/filemanager/fs"
+	"github.com/cloudreve/Cloudreve/v4/pkg/ftp"
 	"github.com/cloudreve/Cloudreve/v4/pkg/request"
 	"github.com/cloudreve/Cloudreve/v4/pkg/serializer"
 	"github.com/cloudreve/Cloudreve/v4/service/admin"
@@ -325,6 +326,18 @@ func StatelessDavPrepare(c *gin.Context) {
 func StatelessCreateFile(c *gin.Context) {
 	service := ParametersFromContext[*fs.StatelessCreateFileService](c, node.StatelessCreateFileParamCtx{})
 	if err := node.StatelessCreateFile(service, c); err != nil {
+		c.JSON(200, serializer.Err(c, err))
+		c.Abort()
+		return
+	}
+
+	c.JSON(200, serializer.Response{})
+}
+// SlaveFtpConfig receives the master→slave FTP config push and hot-restarts
+// the local FTP listener (docs/ftp-plan.md §1 从机配置下发).
+func SlaveFtpConfig(c *gin.Context) {
+	service := ParametersFromContext[*ftp.SlaveConfigService](c, ftp.SlaveConfigParamCtx{})
+	if err := node.SlaveFtpConfig(service, c); err != nil {
 		c.JSON(200, serializer.Err(c, err))
 		c.Abort()
 		return

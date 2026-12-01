@@ -97,6 +97,16 @@ export const eventCategories: EventGroup[] = [
     ],
   },
   {
+    title: "settings.ftpEvents",
+    description: "settings.ftpEventsDes",
+    events: [
+      AuditLogType.ftp_login_failed,
+      AuditLogType.ftp_account_create,
+      AuditLogType.ftp_account_update,
+      AuditLogType.ftp_account_delete,
+    ],
+  },
+  {
     title: "settings.paymentEvents",
     description: "settings.paymentEventsDes",
     events: [

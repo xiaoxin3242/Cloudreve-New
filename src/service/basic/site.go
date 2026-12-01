@@ -92,6 +92,11 @@ type SiteConfig struct {
 	// Referral attribution cookie lifetime in days, configurable by admins.
 	PromotionCookieDays int `json:"promotion_cookie_days,omitempty"`
 
+	// FTP listener port from conf.ini [FTP]; 0 (disabled) is omitted so the
+	// frontend can fall back to its default. Consumed by the WebDAV/FTP
+	// connection info dialog to build the ftp:// URL.
+	FtpPort int `json:"ftp_port,omitempty"`
+
 	// Browser cache cleanup entry in the sidebar: registers a menu item that
 	// unregisters the service worker, wipes CacheStorage and reloads. Off by
 	// default; operators enable it when they need a way to force stale
@@ -307,6 +312,7 @@ func (s *GetSettingService) GetSiteConfig(c *gin.Context) (*SiteConfig, error) {
 		PromotionNavEnabled: settings.Promotion(c).Enabled && settings.Promotion(c).NavEnabled,
 		PromotionEnabled:    settings.Promotion(c).Enabled,
 		PromotionCookieDays: settings.Promotion(c).RegisterCookieDays,
+		FtpPort:             dep.ConfigProvider().FTP().Port,
 		CustomNavItems:      customNavItems,
 		CustomHTML:          customHTML,
 	}, nil

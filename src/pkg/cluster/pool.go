@@ -49,6 +49,7 @@ var (
 		types.NodeCapabilityExtractArchive,
 		types.NodeCapabilityRemoteDownload,
 		types.NodeCapabilityWebDAV,
+		types.NodeCapabilityFtp,
 	}
 )
 

@@ -92,6 +92,7 @@ export const NodeCapability = {
   extract_archive: 2,
   remote_download: 3,
   webdav: 4,
+  ftp: 5,
   //relocate: 4,
 };
 

@@ -14,11 +14,12 @@ import ConnectionInfoDialog from "./ConnectionInfoDialog.tsx";
 const defaultPageSize = 50;
 
 export interface DavAccountListProps {
+  protocol: "webdav" | "ftp";
   creatAccountDialog: boolean;
   setCreateAccountDialog: (value: boolean) => void;
 }
 
-const DavAccountList = ({ creatAccountDialog, setCreateAccountDialog }: DavAccountListProps) => {
+const DavAccountList = ({ protocol, creatAccountDialog, setCreateAccountDialog }: DavAccountListProps) => {
   const { t } = useTranslation();
   const dispatch = useAppDispatch();
 
@@ -36,6 +37,7 @@ const DavAccountList = ({ creatAccountDialog, setCreateAccountDialog }: DavAccou
         getDavAccounts({
           page_size: defaultPageSize,
           next_page_token: token,
+          protocol,
         }),
       )
         .then((res) => {
@@ -53,7 +55,7 @@ const DavAccountList = ({ creatAccountDialog, setCreateAccountDialog }: DavAccou
           setLoading(false);
         });
     },
-    [dispatch],
+    [dispatch, protocol],
   );
 
   const refresh = () => {
@@ -81,6 +83,7 @@ const DavAccountList = ({ creatAccountDialog, setCreateAccountDialog }: DavAccou
     <Box>
       <CreateDAVAccountDialog
         open={creatAccountDialog}
+        protocol={protocol}
         onClose={() => setCreateAccountDialog(false)}
         onAccountAdded={onAccountAdded}
       />
@@ -95,8 +98,8 @@ const DavAccountList = ({ creatAccountDialog, setCreateAccountDialog }: DavAccou
         account={accountInfoTarget}
         onClose={() => setAccountInfoTarget(undefined)}
       />
-      <TableContainer sx={{ mt: 1 }}>
-        <Table sx={{ width: "100%", minWidth: 920, tableLayout: "fixed" }} size="small">
+      <TableContainer sx={{ mt: 1, overflowX: "auto", maxWidth: "100%" }}>
+        <Table sx={{ width: "100%", minWidth: 1000, tableLayout: "fixed" }} size="small">
           <TableHead>
             <TableRow>
               <NoWrapTableCell width={200}>{t("setting.annotation")}</NoWrapTableCell>
@@ -133,14 +136,21 @@ const DavAccountList = ({ creatAccountDialog, setCreateAccountDialog }: DavAccou
             )}
           </TableBody>
         </Table>
-        {nextPageToken == undefined && accounts.length == 0 && (
-          <Box sx={{ p: 1, width: "100%", textAlign: "center" }}>
-            <Typography variant={"caption"} color={"text.secondary"}>
-              {t("application:setting.listEmpty")}
-            </Typography>
-          </Box>
-        )}
       </TableContainer>
+      {/* Empty state lives OUTSIDE the scroll container: the table carries
+          minWidth 1000, so inside it `text-align: center` would centre against
+          the 1000px scroll canvas rather than the visible box, pushing the hint
+          off-centre (measured 205px vs 180px visible centre at a 360px
+          viewport) and below the fold on phones. */}
+      {nextPageToken == undefined && accounts.length == 0 && (
+        // No width:100% here — together with the container's own width it
+        // overshot by the container padding and left the hint 8px off centre.
+        <Box sx={{ p: 1, textAlign: "center" }}>
+          <Typography variant={"caption"} color={"text.secondary"}>
+            {t("application:setting.listEmpty")}
+          </Typography>
+        </Box>
+      )}
     </Box>
   );
 };

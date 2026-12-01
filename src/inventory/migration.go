@@ -142,6 +142,11 @@ func migrateAdminGroup(l logging.Logger, client *ent.Client, ctx context.Context
 		types.GroupPermissionShare:                  true,
 		types.GroupPermissionWebDAV:                 true,
 		types.GroupPermissionWebDAVProxy:            true,
+		// FTP mirrors WebDAV so fresh installs have the feature usable out of
+		// the box; existing installs keep their admin-configured permission set
+		// (this migration is skipped when the group already exists).
+		types.GroupPermissionFtp:      true,
+		types.GroupPermissionFtpProxy: true,
 		types.GroupPermissionArchiveDownload:        true,
 		types.GroupPermissionArchiveTask:            true,
 		types.GroupPermissionShareDownload:          true,

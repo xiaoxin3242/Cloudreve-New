@@ -155,7 +155,7 @@ const EventRow = ({
         <Typography variant="inherit">{log?.id}</Typography>
       </TableCell>
       <TableCell>
-        <Typography variant="body2" color="text.secondary">
+        <Typography variant="body2" color="text.secondary" noWrap sx={{ overflow: "hidden" }}>
           {description ?? summary}
         </Typography>
       </TableCell>

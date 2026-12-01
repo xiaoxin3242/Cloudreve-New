@@ -43,10 +43,13 @@ type (
 )
 
 // primaryDavAccount returns the user's primary WebDAV account (same
-// convention as the WebDAVAuth middleware's DavAccounts[0]).
+// convention as the WebDAVAuth middleware's DavAccounts[0]). Protocol
+// filter prevents picking an FTP account row and writing the preferred
+// node into it (docs/ftp-plan.md §8 item 20).
 func primaryDavAccount(c *gin.Context, dep dependency.Dep, userID int) (*ent.DavAccount, error) {
 	res, err := dep.DavAccountClient().List(c, &inventory.ListDavAccountArgs{
-		UserID: userID,
+		UserID:   userID,
+		Protocol: types.DavAccountProtocolWebDAV,
 		PaginationArgs: &inventory.PaginationArgs{
 			UseCursorPagination: true,
 			PageSize:            10,

@@ -210,6 +210,19 @@ func (m *manager) RecycleEntities(ctx context.Context, force bool, entityIDs ...
 			mapSrcToId := make(map[string]int, len(chunk))
 			_, d, err := m.getEntityPolicyDriver(ctx, chunk[0], nil)
 			if err != nil {
+				if isOrphanedPolicyError(err) {
+					// The policy record is gone (or its type is unknown to
+					// this build): these entities can never be recycled
+					// through any driver, so they made every routine run
+					// fail on the same batch forever. Drop the stale DB
+					// records instead.
+					m.l.Warning("Dropping %d orphaned entities referencing missing/unknown policy #%d", len(chunk), chunk[0].PolicyID())
+					if dropErr := m.dropEntities(ctx, chunk); dropErr != nil {
+						return fmt.Errorf("failed to drop orphaned entities: %w", dropErr)
+					}
+					continue
+				}
+
 				for _, entity := range chunk {
 					ae.Add(strconv.Itoa(entity.ID()), err)
 				}
@@ -286,6 +299,32 @@ func (m *manager) RecycleEntities(ctx context.Context, force bool, entityIDs ...
 	}
 
 	return ae.Aggregate()
+}
+
+// dropEntities removes the given entities' DB records in a transaction, with
+// storage usage diff committed. Used for orphaned entities whose storage
+// policy can never yield a driver, so they'd otherwise fail every recycle
+// routine run forever.
+func (m *manager) dropEntities(ctx context.Context, entities []fs.Entity) error {
+	ids := lo.Map(entities, func(entity fs.Entity, _ int) int {
+		return entity.ID()
+	})
+
+	fc, tx, ctx, err := inventory.WithTx(ctx, m.dep.FileClient())
+	if err != nil {
+		return fmt.Errorf("failed to start transaction: %w", err)
+	}
+	storageReduced, err := fc.RemoveEntitiesByID(ctx, ids...)
+	if err != nil {
+		_ = inventory.Rollback(tx)
+		return fmt.Errorf("failed to remove entities from DB: %w", err)
+	}
+
+	tx.AppendStorageDiff(storageReduced)
+	if err := inventory.CommitWithStorageDiff(ctx, tx, m.l, m.dep.UserClient()); err != nil {
+		return fmt.Errorf("failed to commit delete change: %w", err)
+	}
+	return nil
 }
 
 const (

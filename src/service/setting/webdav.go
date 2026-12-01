@@ -57,19 +57,27 @@ type (
 	ListDavAccountsService struct {
 		PageSize      int    `form:"page_size" binding:"required,min=10,max=100"`
 		NextPageToken string `form:"next_page_token"`
+		// Protocol 过滤协议入口（webdav / ftp）；空值向后兼容视为 webdav。
+		Protocol string `form:"protocol"`
 	}
 	ListDavAccountParamCtx struct{}
 )
 
-// Accounts 列出WebDAV账号
+// Accounts 列出DAV账号（按协议过滤）
 func (service *ListDavAccountsService) List(c *gin.Context) (*ListDavAccountResponse, error) {
 	dep := dependency.FromContext(c)
 	user := inventory.UserFromContext(c)
 	hasher := dep.HashIDEncoder()
 	davAccountClient := dep.DavAccountClient()
 
+	protocol, err := types.ParseDavAccountProtocol(service.Protocol)
+	if err != nil {
+		return nil, serializer.NewError(serializer.CodeParamErr, "Invalid protocol", err)
+	}
+
 	args := &inventory.ListDavAccountArgs{
-		UserID: user.ID,
+		UserID:   user.ID,
+		Protocol: protocol,
 		PaginationArgs: &inventory.PaginationArgs{
 			UseCursorPagination: true,
 			PageSize:            service.PageSize,
@@ -92,16 +100,24 @@ type (
 		Readonly        bool   `json:"readonly"`
 		Proxy           bool   `json:"proxy"`
 		DisableSysFiles bool   `json:"disable_sys_files"`
+		// Protocol 协议入口（webdav / ftp）；空值向后兼容视为 webdav。
+		// Update 不接受修改 protocol。
+		Protocol string `json:"protocol"`
 	}
 	CreateDavAccountParamCtx struct{}
 )
 
-// Create 创建WebDAV账号
+// Create 创建DAV账号（WebDAV / FTP 共用，按 protocol 区分）
 func (service *CreateDavAccountService) Create(c *gin.Context) (*DavAccount, error) {
 	dep := dependency.FromContext(c)
 	user := inventory.UserFromContext(c)
 
-	bs, err := service.validateAndGetBs(user)
+	protocol, err := types.ParseDavAccountProtocol(service.Protocol)
+	if err != nil {
+		return nil, serializer.NewError(serializer.CodeParamErr, "Invalid protocol", err)
+	}
+
+	bs, err := service.validateAndGetBs(user, protocol)
 	if err != nil {
 		return nil, err
 	}
@@ -112,13 +128,14 @@ func (service *CreateDavAccountService) Create(c *gin.Context) (*DavAccount, err
 		Name:     service.Name,
 		URI:      service.Uri,
 		Password: util.RandString(32, util.RandomLowerCases),
+		Protocol: protocol,
 		Options:  bs,
 	})
 	if err != nil {
 		return nil, serializer.NewError(serializer.CodeDBError, "Failed to create dav account", err)
 	}
 
-	audit.Record(c, audit.EventWebdavAccountCreate, &audit.LogEntry{
+	audit.Record(c, auditEventForProtocol(protocol, audit.EventWebdavAccountCreate, audit.EventFtpAccountCreate), &audit.LogEntry{
 		AccountID:  account.ID,
 		Account:    account.Name,
 		AccountURI: account.URI,
@@ -141,7 +158,13 @@ func (service *CreateDavAccountService) Update(c *gin.Context) (*DavAccount, err
 		return nil, serializer.NewError(serializer.CodeNotFound, "Account not exist", err)
 	}
 
-	bs, err := service.validateAndGetBs(user)
+	// Update 不改 protocol：以存量账户的协议校验权限位
+	protocol, err := types.ParseDavAccountProtocol(account.Protocol)
+	if err != nil {
+		return nil, serializer.NewError(serializer.CodeInternalSetting, "Invalid account protocol", err)
+	}
+
+	bs, err := service.validateAndGetBs(user, protocol)
 	if err != nil {
 		return nil, err
 	}
@@ -156,7 +179,7 @@ func (service *CreateDavAccountService) Update(c *gin.Context) (*DavAccount, err
 		return nil, serializer.NewError(serializer.CodeDBError, "Failed to update dav account", err)
 	}
 
-	audit.Record(c, audit.EventWebdavAccountUpdate, &audit.LogEntry{
+	audit.Record(c, auditEventForProtocol(protocol, audit.EventWebdavAccountUpdate, audit.EventFtpAccountUpdate), &audit.LogEntry{
 		AccountID:  account.ID,
 		Account:    account.Name,
 		AccountURI: account.URI,
@@ -166,9 +189,26 @@ func (service *CreateDavAccountService) Update(c *gin.Context) (*DavAccount, err
 	return &accountRes, nil
 }
 
-func (service *CreateDavAccountService) validateAndGetBs(user *ent.User) (*boolset.BooleanSet, error) {
-	if !user.Edges.Group.Permissions.Enabled(int(types.GroupPermissionWebDAV)) {
-		return nil, serializer.NewError(serializer.CodeGroupNotAllowed, "WebDAV is not enabled for this user group", nil)
+// auditEventForProtocol picks the audit event matching the account protocol,
+// so FTP account CRUD is not mislabeled as WebDAV (docs/ftp-plan.md §8 item 23).
+func auditEventForProtocol(protocol types.DavAccountProtocol, webdavEvent, ftpEvent audit.EventType) audit.EventType {
+	if protocol == types.DavAccountProtocolFTP {
+		return ftpEvent
+	}
+	return webdavEvent
+}
+
+func (service *CreateDavAccountService) validateAndGetBs(user *ent.User, protocol types.DavAccountProtocol) (*boolset.BooleanSet, error) {
+	// 组总开关按协议分支：只开 FTP 不开 WebDAV 的组也能创建 FTP 账户
+	groupPermission := types.GroupPermissionWebDAV
+	proxyPermission := types.GroupPermissionWebDAVProxy
+	if protocol == types.DavAccountProtocolFTP {
+		groupPermission = types.GroupPermissionFtp
+		proxyPermission = types.GroupPermissionFtpProxy
+	}
+
+	if !user.Edges.Group.Permissions.Enabled(int(groupPermission)) {
+		return nil, serializer.NewError(serializer.CodeGroupNotAllowed, "protocol is not enabled for this user group", nil)
 	}
 
 	uri, err := fs.NewUriFromString(service.Uri)
@@ -176,7 +216,7 @@ func (service *CreateDavAccountService) validateAndGetBs(user *ent.User) (*bools
 		return nil, serializer.NewError(serializer.CodeParamErr, "Invalid URI", err)
 	}
 
-	// Only "my" and "share" fs is allowed in WebDAV
+	// Only "my" and "share" fs is allowed in DAV accounts (both protocols)
 	if uriFs := uri.FileSystem(); uri.SearchParameters() != nil ||
 		(uriFs != constants.FileSystemMy && uriFs != constants.FileSystemShare) {
 		return nil, serializer.NewError(serializer.CodeParamErr, "Invalid URI", nil)
@@ -191,7 +231,7 @@ func (service *CreateDavAccountService) validateAndGetBs(user *ent.User) (*bools
 		boolset.Set(types.DavAccountDisableSysFiles, true, &bs)
 	}
 
-	if service.Proxy && user.Edges.Group.Permissions.Enabled(int(types.GroupPermissionWebDAVProxy)) {
+	if service.Proxy && user.Edges.Group.Permissions.Enabled(int(proxyPermission)) {
 		boolset.Set(types.DavAccountProxy, true, &bs)
 	}
 	return &bs, nil
@@ -213,7 +253,11 @@ func DeleteDavAccount(c *gin.Context) error {
 		return serializer.NewError(serializer.CodeDBError, "Failed to delete dav account", err)
 	}
 
-	audit.Record(c, audit.EventWebdavAccountDelete, &audit.LogEntry{
+	protocol, perr := types.ParseDavAccountProtocol(account.Protocol)
+	if perr != nil {
+		protocol = types.DavAccountProtocolWebDAV
+	}
+	audit.Record(c, auditEventForProtocol(protocol, audit.EventWebdavAccountDelete, audit.EventFtpAccountDelete), &audit.LogEntry{
 		AccountID:  account.ID,
 		Account:    account.Name,
 		AccountURI: account.URI,

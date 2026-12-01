@@ -70,6 +70,15 @@ const (
 	EventRefundRequested     EventType = 62
 	EventRefundApproved      EventType = 63
 	EventRefundRejected      EventType = 64
+
+	// FTP events. Values are part of the public API contract and must match
+	// the frontend AuditLogType enum (web/src/api/explorer.ts).
+	// No "successful login" event by design — WebDAV only records failed
+	// logins either (docs/ftp-plan.md §8 item 24).
+	EventFtpLoginFailed   EventType = 65
+	EventFtpAccountCreate EventType = 66
+	EventFtpAccountUpdate EventType = 67
+	EventFtpAccountDelete EventType = 68
 )
 
 // Category groups event types for settings toggles and filtering.
@@ -86,6 +95,7 @@ const (
 	CategoryWebdav
 	CategoryPayment
 	CategoryEmail
+	CategoryFtp
 )
 
 // categoryOf maps an event type to its category.
@@ -114,6 +124,8 @@ func categoryOf(t EventType) Category {
 		return CategoryFilesystem
 	case EventWebdavLoginFailed, EventWebdavAccountCreate, EventWebdavAccountUpdate, EventWebdavAccountDelete:
 		return CategoryWebdav
+	case EventFtpLoginFailed, EventFtpAccountCreate, EventFtpAccountUpdate, EventFtpAccountDelete:
+		return CategoryFtp
 	case EventPaymentCreated, EventPointsChange, EventPaymentPaid, EventPaymentFulfilled,
 		EventPaymentFulfillFail, EventStorageAdded, EventGroupChanged, EventMembershipUnsub,
 		EventRedeemGiftCode, EventRefundRequested, EventRefundApproved, EventRefundRejected:

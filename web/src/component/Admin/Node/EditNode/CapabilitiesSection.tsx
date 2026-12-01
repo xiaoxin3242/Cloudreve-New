@@ -7,6 +7,7 @@ import {
   IconButton,
   Link,
   ListItemText,
+  Stack,
   SelectChangeEvent,
   Switch,
   Typography,
@@ -16,7 +17,7 @@ import { useSnackbar } from "notistack";
 import { lazy, Suspense, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { testNodeDownloader } from "../../../../api/api";
-import { DownloaderProvider, Node, NodeType } from "../../../../api/dashboard";
+import { DownloaderProvider, Node, NodeFtpConfigSetting, NodeType } from "../../../../api/dashboard";
 import { NodeCapability } from "../../../../api/workflow";
 import { useAppDispatch } from "../../../../redux/hooks";
 import Boolset from "../../../../util/boolset";
@@ -55,6 +56,83 @@ const CapabilitiesSection = () => {
   const hasWebdav = useMemo(() => {
     return capabilities.enabled(NodeCapability.webdav);
   }, [capabilities]);
+
+  const hasFtp = useMemo(() => {
+    return capabilities.enabled(NodeCapability.ftp);
+  }, [capabilities]);
+
+  const ftpSettings = values.settings?.ftp;
+
+  const updateFtpSettings = useCallback(
+    (patch: Partial<NodeFtpConfigSetting>) => {
+      setNode((p: Node) => ({
+        ...p,
+        settings: { ...p.settings, ftp: { ...p.settings?.ftp, ...patch } },
+      }));
+    },
+    [setNode],
+  );
+
+  const onFtpPortChange = useCallback(
+    (e: React.ChangeEvent<HTMLInputElement>) => {
+      const v = parseInt(e.target.value);
+      updateFtpSettings({ ftp_port: isNaN(v) || v <= 0 ? undefined : v });
+    },
+    [updateFtpSettings],
+  );
+
+  const onFtpPassiveStartChange = useCallback(
+    (e: React.ChangeEvent<HTMLInputElement>) => {
+      const v = parseInt(e.target.value);
+      updateFtpSettings({ ftp_passive_port_start: isNaN(v) || v <= 0 ? undefined : v });
+    },
+    [updateFtpSettings],
+  );
+
+  const onFtpPassiveEndChange = useCallback(
+    (e: React.ChangeEvent<HTMLInputElement>) => {
+      const v = parseInt(e.target.value);
+      updateFtpSettings({ ftp_passive_port_end: isNaN(v) || v <= 0 ? undefined : v });
+    },
+    [updateFtpSettings],
+  );
+
+  const onFtpPublicIpChange = useCallback(
+    (e: React.ChangeEvent<HTMLInputElement>) => {
+      updateFtpSettings({ ftp_public_ip: e.target.value || undefined });
+    },
+    [updateFtpSettings],
+  );
+
+  const onFtpTlsChange = useCallback(
+    (e: React.ChangeEvent<HTMLInputElement>) => {
+      updateFtpSettings({ ftp_tls: e.target.checked || undefined });
+    },
+    [updateFtpSettings],
+  );
+
+  const onFtpMaxConnChange = useCallback(
+    (e: React.ChangeEvent<HTMLInputElement>) => {
+      const v = parseInt(e.target.value);
+      updateFtpSettings({ ftp_max_connections: isNaN(v) || v <= 0 ? undefined : v });
+    },
+    [updateFtpSettings],
+  );
+
+  const onFtpIdleTimeoutChange = useCallback(
+    (e: React.ChangeEvent<HTMLInputElement>) => {
+      const v = parseInt(e.target.value);
+      updateFtpSettings({ ftp_idle_timeout: isNaN(v) || v <= 0 ? undefined : v });
+    },
+    [updateFtpSettings],
+  );
+
+  const onFtpPublicUrlChange = useCallback(
+    (e: React.ChangeEvent<HTMLInputElement>) => {
+      updateFtpSettings({ ftp_public_url: e.target.value || undefined });
+    },
+    [updateFtpSettings],
+  );
 
   const onWebdavPublicUrlChange = useCallback(
     (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -432,6 +510,22 @@ const CapabilitiesSection = () => {
                 <FormControlLabel
                   control={
                     <Switch
+                      checked={capabilities.enabled(NodeCapability.ftp)}
+                      onChange={onCapabilityChange(NodeCapability.ftp)}
+                    />
+                  }
+                  label={t("node.ftpGateway")}
+                />
+                <NoMarginHelperText>{t("node.ftpGatewayDes")}</NoMarginHelperText>
+              </FormControl>
+            </SettingForm>
+          )}
+          {values.type === NodeType.slave && (
+            <SettingForm lgWidth={5}>
+              <FormControl fullWidth>
+                <FormControlLabel
+                  control={
+                    <Switch
                       onChange={onStoreFilesClick}
                       disabled={(values.edges?.storage_policy?.length ?? 0) > 0}
                       checked={(values.edges?.storage_policy?.length ?? 0) > 0}
@@ -460,6 +554,92 @@ const CapabilitiesSection = () => {
                   placeholder={values.server ?? ""}
                 />
                 <NoMarginHelperText>{t("node.webdavPublicUrlDes")}</NoMarginHelperText>
+              </FormControl>
+            </SettingForm>
+          </SettingSectionContent>
+        </SettingSection>
+      </Collapse>
+
+      <Collapse in={hasFtp} unmountOnExit>
+        <SettingSection>
+          <Typography variant="h6" gutterBottom>
+            {t("node.ftpGateway")}
+          </Typography>
+          <SettingSectionContent>
+            <SettingForm title={t("node.ftpPort")} lgWidth={5}>
+              <FormControl fullWidth>
+                <DenseFilledTextField
+                  type="number"
+                  slotProps={{ htmlInput: { min: 0, max: 65535 } }}
+                  value={ftpSettings?.ftp_port ?? ""}
+                  onChange={onFtpPortChange}
+                  placeholder={"2121"}
+                />
+                <NoMarginHelperText>{t("node.ftpPortDes")}</NoMarginHelperText>
+              </FormControl>
+            </SettingForm>
+            <SettingForm title={t("node.ftpPassivePortRange")} lgWidth={5}>
+              <FormControl fullWidth>
+                <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap sx={{ "& > *": { flex: "1 1 120px", minWidth: 0 } }}>
+                  <DenseFilledTextField
+                    type="number"
+                    value={ftpSettings?.ftp_passive_port_start ?? ""}
+                    onChange={onFtpPassiveStartChange}
+                    placeholder={"50000"}
+                  />
+                  <DenseFilledTextField
+                    type="number"
+                    value={ftpSettings?.ftp_passive_port_end ?? ""}
+                    onChange={onFtpPassiveEndChange}
+                    placeholder={"50100"}
+                  />
+                </Stack>
+                <NoMarginHelperText>{t("node.ftpPassivePortRangeDes")}</NoMarginHelperText>
+              </FormControl>
+            </SettingForm>
+            <SettingForm title={t("node.ftpPublicIp")} lgWidth={5}>
+              <FormControl fullWidth>
+                <DenseFilledTextField value={ftpSettings?.ftp_public_ip ?? ""} onChange={onFtpPublicIpChange} />
+                <NoMarginHelperText>{t("node.ftpPublicIpDes")}</NoMarginHelperText>
+              </FormControl>
+            </SettingForm>
+            <SettingForm lgWidth={5}>
+              <FormControl fullWidth>
+                <FormControlLabel
+                  control={<Switch checked={ftpSettings?.ftp_tls || false} onChange={onFtpTlsChange} />}
+                  label={t("node.ftpTls")}
+                />
+                <NoMarginHelperText>{t("node.ftpTlsDes")}</NoMarginHelperText>
+              </FormControl>
+            </SettingForm>
+            <SettingForm title={t("node.ftpMaxConnections")} lgWidth={5}>
+              <FormControl fullWidth>
+                <DenseFilledTextField
+                  type="number"
+                  value={ftpSettings?.ftp_max_connections ?? ""}
+                  onChange={onFtpMaxConnChange}
+                />
+                <NoMarginHelperText>{t("node.ftpMaxConnectionsDes")}</NoMarginHelperText>
+              </FormControl>
+            </SettingForm>
+            <SettingForm title={t("node.ftpIdleTimeout")} lgWidth={5}>
+              <FormControl fullWidth>
+                <DenseFilledTextField
+                  type="number"
+                  value={ftpSettings?.ftp_idle_timeout ?? ""}
+                  onChange={onFtpIdleTimeoutChange}
+                />
+                <NoMarginHelperText>{t("node.ftpIdleTimeoutDes")}</NoMarginHelperText>
+              </FormControl>
+            </SettingForm>
+            <SettingForm title={t("node.ftpPublicUrl")} lgWidth={8}>
+              <FormControl fullWidth>
+                <DenseFilledTextField
+                  value={ftpSettings?.ftp_public_url ?? ""}
+                  onChange={onFtpPublicUrlChange}
+                  placeholder={"ftp://ftp.example.com:2121"}
+                />
+                <NoMarginHelperText>{t("node.ftpPublicUrlDes")}</NoMarginHelperText>
               </FormControl>
             </SettingForm>
           </SettingSectionContent>

@@ -1,4 +1,13 @@
-import { Checkbox, DialogContent, DialogProps, FormGroup, Stack, Typography, useTheme } from "@mui/material";
+import {
+  Checkbox,
+  DialogContent,
+  DialogProps,
+  FormGroup,
+  ListItemText,
+  Stack,
+  Typography,
+  useTheme,
+} from "@mui/material";
 import { useSnackbar } from "notistack";
 import { useEffect, useMemo, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
@@ -11,17 +20,27 @@ import SessionManager from "../../../session";
 import Boolset from "../../../util/boolset.ts";
 import { Filesystem } from "../../../util/uri.ts";
 import { Code } from "../../Common/Code.tsx";
+
 import { OutlineIconTextField } from "../../Common/Form/OutlineIconTextField.tsx";
 import { PathSelectorForm } from "../../Common/Form/PathSelectorForm.tsx";
-import { SmallFormControlLabel } from "../../Common/StyledComponents.tsx";
+import {
+  DenseSelect,
+  SmallFormControlLabel,
+} from "../../Common/StyledComponents.tsx";
+import { SquareMenuItem } from "../../FileManager/ContextMenu/ContextMenu.tsx";
 import DialogAccordion from "../../Dialogs/DialogAccordion.tsx";
 import DraggableDialog from "../../Dialogs/DraggableDialog.tsx";
 import Tag from "../../Icons/Tag.tsx";
+
+export type DavProtocol = "webdav" | "ftp";
 
 export interface CreateDAVAccountDialogProps extends DialogProps {
   onAccountAdded?: (account: DavAccount) => void;
   onAccountUpdated?: (account: DavAccount) => void;
   editTarget?: DavAccount;
+  // protocol presets the protocol entry for a fresh create (from the active
+  // device page tab); the user can still switch between the two.
+  protocol?: DavProtocol;
 }
 
 const CreateDAVAccountDialog = ({
@@ -29,6 +48,7 @@ const CreateDAVAccountDialog = ({
   onAccountAdded,
   onAccountUpdated,
   editTarget,
+  protocol,
   open,
   ...rest
 }: CreateDAVAccountDialogProps) => {
@@ -42,13 +62,19 @@ const CreateDAVAccountDialog = ({
   const [readonly, setReadonly] = useState(false);
   const [blockSysFilesUpload, setBlockSysFilesUpload] = useState(false);
   const [proxy, setProxy] = useState(false);
+  const [accountProtocol, setAccountProtocol] = useState<DavProtocol>(protocol ?? "webdav");
+  // Edit mode locks onto the account's own protocol (selector hidden); create
+  // mode uses the switched state. groupProxyEnabled must follow this value,
+  // otherwise editing an FTP account with only ftp_proxy granted hides the
+  // proxy checkbox (defaults to webdav).
+  const effectiveProtocol: DavProtocol = editTarget ? ((editTarget.protocol as DavProtocol) ?? "webdav") : accountProtocol;
 
   const theme = useTheme();
 
   const groupProxyEnabled = useMemo(() => {
     const perm = new Boolset(SessionManager.currentLoginOrNull()?.user.group?.permission);
-    return perm.enabled(GroupPermission.webdav_proxy);
-  }, []);
+    return perm.enabled(effectiveProtocol === "ftp" ? GroupPermission.ftp_proxy : GroupPermission.webdav_proxy);
+  }, [effectiveProtocol]);
 
   useEffect(() => {
     if (open && editTarget) {
@@ -66,6 +92,7 @@ const CreateDAVAccountDialog = ({
       setReadonly(false);
       setBlockSysFilesUpload(false);
       setProxy(false);
+      setAccountProtocol(protocol ?? "webdav");
     }
   }, [open]);
 
@@ -81,6 +108,7 @@ const CreateDAVAccountDialog = ({
       proxy,
       readonly,
       disable_sys_files: blockSysFilesUpload,
+      protocol: editTarget ? undefined : accountProtocol,
     };
     dispatch(editTarget ? sendUpdateDavAccounts(editTarget.id, req) : sendCreateDavAccounts(req))
       .then((account) => {
@@ -97,10 +125,10 @@ const CreateDAVAccountDialog = ({
     <DraggableDialog
       title={
         editTarget
-          ? t("setting.editWebDavAccount", {
-              name: editTarget.name,
-            })
-          : t("setting.createWebDavAccount")
+          ? t("setting.editWebDavAccount", { name: editTarget.name })
+          : accountProtocol === "ftp"
+            ? t("setting.createFtpAccount")
+            : t("setting.createWebDavAccount")
       }
       showActions
       loading={loading}
@@ -118,6 +146,21 @@ const CreateDAVAccountDialog = ({
     >
       <DialogContent sx={{ pt: 1 }}>
         <Stack spacing={2} direction={"column"}>
+          {!editTarget && (
+            <DenseSelect
+              fullWidth
+              value={accountProtocol}
+              onChange={(e) => setAccountProtocol(e.target.value as DavProtocol)}
+              label={t("setting.protocol")}
+            >
+              <SquareMenuItem value="webdav">
+                <ListItemText primary={t("setting.webdavAccounts")} slotProps={{ primary: { variant: "body2" } }} />
+              </SquareMenuItem>
+              <SquareMenuItem value="ftp">
+                <ListItemText primary={t("setting.ftpAccounts")} slotProps={{ primary: { variant: "body2" } }} />
+              </SquareMenuItem>
+            </DenseSelect>
+          )}
           <OutlineIconTextField
             icon={<Tag />}
             variant="outlined"
@@ -164,7 +207,7 @@ const CreateDAVAccountDialog = ({
                   components={[<Code />]}
                 />
               </Typography>
-              {groupProxyEnabled && (
+              {groupProxyEnabled && effectiveProtocol === "webdav" && (
                 <>
                   <SmallFormControlLabel
                     control={<Checkbox size="small" onChange={(e) => setProxy(e.target.checked)} checked={proxy} />}

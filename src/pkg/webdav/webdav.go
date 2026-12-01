@@ -385,7 +385,7 @@ func handleGetHeadPost(c *gin.Context, user *ent.User, fm manager.FileManager) (
 	// and proxying would turn the download into a master→slave→client detour.
 	// Encryption / driver-required internal proxy still applies.
 	if es.ShouldInternalProxy() ||
-		(!cluster.DavGatewayFromContext(c) &&
+		(!cluster.DavGatewayFromContext(c).Verified &&
 			user.Edges.DavAccounts[0].Options.Enabled(int(types.DavAccountProxy)) &&
 			user.Edges.Group.Permissions.Enabled(int(types.GroupPermissionWebDAVProxy))) {
 		es.Serve(c.Writer, c.Request)
@@ -642,7 +642,7 @@ func handleCopyMove(c *gin.Context, user *ent.User, fm manager.FileManager) (sta
 	if u.Host != "" && u.Host != c.Request.Host &&
 		// A trusted slave gateway relays MOVE/COPY with the client's original
 		// Destination header, which points at the slave host instead of ours.
-		!cluster.DavGatewayFromContext(c.Request.Context()) {
+		!cluster.DavGatewayFromContext(c.Request.Context()).Verified {
 		return http.StatusBadGateway, errInvalidDestination
 	}
 

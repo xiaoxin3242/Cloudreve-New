@@ -117,7 +117,13 @@ func DavGatewayVerify() gin.HandlerFunc {
 
 		if hmacAuth, ok := slaveNode.AuthInstance().(auth.HMACAuth); ok {
 			if verifyErr := hmacAuth.Check("dav-gateway", h[idx+1:]); verifyErr == nil {
-				ctx := context.WithValue(c.Request.Context(), cluster.DavGatewayCtx{}, true)
+				// The protocol header is only trusted together with a valid
+				// gateway signature (docs/ftp-plan.md §3 透传协议).
+				protocol, _ := types.ParseDavAccountProtocol(c.GetHeader(request.DavProtocolHeader))
+				ctx := context.WithValue(c.Request.Context(), cluster.DavGatewayCtx{}, cluster.DavGatewayInfo{
+					Verified: true,
+					Protocol: protocol,
+				})
 				c.Request = c.Request.WithContext(ctx)
 			}
 		}

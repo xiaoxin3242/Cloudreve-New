@@ -79,9 +79,13 @@ const DavAccountRow = ({ account, onAccountDeleted, onLoad, loading, onClick, on
   };
 
   return (
-    <TableRow ref={ref} hover sx={{ cursor: "pointer" }} onClick={onClick}>
-      <NoWrapCell component="th" scope="row">
-        {loading ? <Skeleton variant={"text"} width={200} sx={{ my: "6px" }} /> : account?.name}
+    <TableRow ref={ref} hover sx={{ cursor: "pointer", height: "43px" }} onClick={onClick}>
+      <NoWrapCell component="th" scope="row" sx={{ maxWidth: 0 }}>
+        {/* No `my` margin here: Skeleton's text variant is ~20px tall, and an
+            extra 6px top+bottom pushed the loading row to 44.5px against the
+            43px data row, so the table visibly jumped once loading finished.
+            The other skeletons in this row never had the margin. */}
+        {loading ? <Skeleton variant={"text"} width={200} /> : account?.name}
       </NoWrapCell>
       <NoWrapCell>
         {loading ? (
@@ -90,7 +94,13 @@ const DavAccountRow = ({ account, onAccountDeleted, onLoad, loading, onClick, on
           <FileBadge
             variant={"outlined"}
             clickable
-            sx={{ px: 1 }}
+            // DefaultButton carries minHeight: spacing(4) = 32px, which with the
+            // cell's 6px vertical padding pushes the row to 44.5px — taller than
+            // the 43px this table (and every other admin table) settles on, so
+            // rows would visibly jump between the skeleton state and the loaded
+            // state. 28px is the largest bubble that keeps the 43px rhythm
+            // (measured in Chrome: 32px -> 44.5px, 28px -> 43px).
+            sx={{ px: 1, minHeight: "28px" }}
             simplifiedFile={{
               path: account?.uri ?? defaultPath,
               type: FileType.folder,

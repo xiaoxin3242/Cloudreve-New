@@ -21,7 +21,7 @@ import (
 )
 
 type (
-	StatelessDavAuthParamCtx struct{}
+	StatelessDavAuthParamCtx    struct{}
 	StatelessDavPrepareParamCtx struct{}
 )
 
@@ -34,8 +34,8 @@ const (
 )
 
 var (
-	davAuthRateLock  sync.Mutex
-	davAuthRateMap   = make(map[string]*davAuthRateWindowEntry)
+	davAuthRateLock sync.Mutex
+	davAuthRateMap  = make(map[string]*davAuthRateWindowEntry)
 	// davAuthRateSweepThreshold triggers an expired-entry sweep to keep the
 	// limiter map bounded under username enumeration attempts.
 	davAuthRateSweepThreshold = 4096
@@ -72,32 +72,42 @@ func davAuthRateAllow(key string) bool {
 	return true
 }
 
-// StatelessDavAuth validates a WebDAV Basic credential on behalf of a slave
-// gateway. It replicates the master WebDAVAuth middleware checks (credential,
-// group WebDAV permission, realname permission, login failure audit) and adds
-// a node-pool membership check: the requesting node must be inside the user
-// group's WebDAV node pool, preventing out-of-group users from consuming the
-// slave's bandwidth.
+// StatelessDavAuth validates a WebDAV/FTP Basic credential on behalf of a
+// slave gateway. It replicates the master WebDAVAuth middleware checks
+// (credential, group protocol permission, realname permission, login failure
+// audit) and adds a node-pool membership check: the requesting node must be
+// inside the user group's protocol node pool, preventing out-of-group users
+// from consuming the slave's bandwidth. Protocol (webdav / ftp) selects the
+// permission bits and the account filter.
 func StatelessDavAuth(s *fs.StatelessDavAuthService, c *gin.Context) (*fs.StatelessDavAuthResponse, error) {
 	dep := dependency.FromContext(c)
 	nodeID := cluster.NodeIdFromContext(c.Request.Context())
 	l := dep.Logger()
 
-	if !davAuthRateAllow(strconv.Itoa(nodeID) + "|" + s.Username) {
-		audit.Record(c, audit.EventWebdavLoginFailed, &audit.LogEntry{
+	protocol, perr := types.ParseDavAccountProtocol(s.Protocol)
+	if perr != nil {
+		return nil, serializer.NewError(serializer.CodeParamErr, "invalid protocol", perr)
+	}
+	loginFailedEvent := audit.EventWebdavLoginFailed
+	if protocol == types.DavAccountProtocolFTP {
+		loginFailedEvent = audit.EventFtpLoginFailed
+	}
+
+	if !davAuthRateAllow(strconv.Itoa(nodeID) + "|" + string(protocol) + "|" + s.Username) {
+		audit.Record(c, loginFailedEvent, &audit.LogEntry{
 			Failed:  true,
 			Error:   "rate limited",
 			Account: s.Username,
 		})
-		return nil, serializer.NewError(serializer.CodeTooManyAttempts, "too many WebDAV auth attempts", nil)
+		return nil, serializer.NewError(serializer.CodeTooManyAttempts, "too many auth attempts", nil)
 	}
 
 	userClient := dep.UserClient()
-	user, err := userClient.GetActiveByDavAccount(c, s.Username, s.Password)
+	user, err := userClient.GetActiveByDavAccount(c, s.Username, s.Password, protocol)
 	if err != nil {
 		if s.Username != "" {
 			if u, err := userClient.GetByEmail(c, s.Username); err == nil {
-				audit.Record(c, audit.EventWebdavLoginFailed, &audit.LogEntry{
+				audit.Record(c, loginFailedEvent, &audit.LogEntry{
 					Failed:  true,
 					Error:   err.Error(),
 					Account: s.Username,
@@ -105,7 +115,7 @@ func StatelessDavAuth(s *fs.StatelessDavAuthService, c *gin.Context) (*fs.Statel
 			}
 		}
 
-		audit.Record(c, audit.EventWebdavLoginFailed, &audit.LogEntry{
+		audit.Record(c, loginFailedEvent, &audit.LogEntry{
 			Failed:  true,
 			Error:   err.Error(),
 			Account: s.Username,
@@ -118,7 +128,7 @@ func StatelessDavAuth(s *fs.StatelessDavAuthService, c *gin.Context) (*fs.Statel
 	// Validate dav account
 	accounts, err := user.Edges.DavAccountsOrErr()
 	if err != nil || len(accounts) == 0 {
-		audit.Record(c, audit.EventWebdavLoginFailed, &audit.LogEntry{
+		audit.Record(c, loginFailedEvent, &audit.LogEntry{
 			Failed:  true,
 			Error:   "dav account not found",
 			Account: s.Username,
@@ -126,10 +136,10 @@ func StatelessDavAuth(s *fs.StatelessDavAuthService, c *gin.Context) (*fs.Statel
 		return nil, serializer.NewError(serializer.CodeNoPermissionErr, "invalid credentials", nil)
 	}
 
-	// 用户组已启用WebDAV？
+	// 用户组已启用该协议？
 	group, err := user.Edges.GroupOrErr()
 	if err != nil {
-		audit.Record(c, audit.EventWebdavLoginFailed, &audit.LogEntry{
+		audit.Record(c, loginFailedEvent, &audit.LogEntry{
 			Failed:  true,
 			Error:   "user group not found",
 			Account: s.Username,
@@ -137,17 +147,32 @@ func StatelessDavAuth(s *fs.StatelessDavAuthService, c *gin.Context) (*fs.Statel
 		return nil, serializer.NewError(serializer.CodeInternalSetting, "user group not found", nil)
 	}
 
-	if !group.Permissions.Enabled(int(types.GroupPermissionWebDAV)) {
-		audit.Record(c, audit.EventWebdavLoginFailed, &audit.LogEntry{
+	groupPermission := types.GroupPermissionWebDAV
+	var nodePool []int
+	if group.Settings != nil {
+		nodePool = group.Settings.WebdavNodes
+	}
+	if protocol == types.DavAccountProtocolFTP {
+		groupPermission = types.GroupPermissionFtp
+		if group.Settings != nil {
+			nodePool = group.Settings.FtpNodes
+		}
+	}
+	if !group.Permissions.Enabled(int(groupPermission)) {
+		audit.Record(c, loginFailedEvent, &audit.LogEntry{
 			Failed:  true,
-			Error:   "WebDAV is not enabled for this user group",
+			Error:   "protocol is not enabled for this user group",
 			Account: s.Username,
 		}, audit.WithUser(user.ID))
-		return nil, serializer.NewError(serializer.CodeGroupNotAllowed, "WebDAV is not enabled for this user group", nil)
+		return nil, serializer.NewError(serializer.CodeGroupNotAllowed, "protocol is not enabled for this user group", nil)
 	}
 
-	if err := inventory.RealnameEnsurePermission(c, user, types.GroupPermissionRealnameWebDAV); err != nil {
-		audit.Record(c, audit.EventWebdavLoginFailed, &audit.LogEntry{
+	realnamePermission := types.GroupPermissionRealnameWebDAV
+	if protocol == types.DavAccountProtocolFTP {
+		realnamePermission = types.GroupPermissionRealnameFTP
+	}
+	if err := inventory.RealnameEnsurePermission(c, user, realnamePermission); err != nil {
+		audit.Record(c, loginFailedEvent, &audit.LogEntry{
 			Failed:  true,
 			Error:   "realname permission required",
 			Account: s.Username,
@@ -156,23 +181,24 @@ func StatelessDavAuth(s *fs.StatelessDavAuthService, c *gin.Context) (*fs.Statel
 	}
 
 	// Node pool membership: the gateway node must be inside the user group's
-	// WebDAV node pool. An empty pool means the gateway is not enabled for
+	// protocol node pool. An empty pool means the gateway is not enabled for
 	// this user's group at all.
-	if group.Settings == nil || len(group.Settings.WebdavNodes) == 0 || !lo.Contains(group.Settings.WebdavNodes, nodeID) {
-		audit.Record(c, audit.EventWebdavLoginFailed, &audit.LogEntry{
+	if len(nodePool) == 0 || !lo.Contains(nodePool, nodeID) {
+		audit.Record(c, loginFailedEvent, &audit.LogEntry{
 			Failed:  true,
-			Error:   "node is not in the user group WebDAV node pool",
+			Error:   "node is not in the user group node pool for protocol " + string(protocol),
 			Account: s.Username,
 		}, audit.WithUser(user.ID))
-		return nil, serializer.NewError(serializer.CodeNoPermissionErr, "WebDAV gateway is not available for this user group", nil)
+		return nil, serializer.NewError(serializer.CodeNoPermissionErr, "gateway is not available for this user group", nil)
 	}
 
 	return &fs.StatelessDavAuthResponse{
-		UserID:     user.ID,
-		GroupID:    group.ID,
-		AccountID:  accounts[0].ID,
-		AccountURI: accounts[0].URI,
-		ReadOnly:   accounts[0].Options.Enabled(int(types.DavAccountReadOnly)),
+		UserID:          user.ID,
+		GroupID:         group.ID,
+		AccountID:       accounts[0].ID,
+		AccountURI:      accounts[0].URI,
+		ReadOnly:        accounts[0].Options.Enabled(int(types.DavAccountReadOnly)),
+		DisableSysFiles: accounts[0].Options.Enabled(int(types.DavAccountDisableSysFiles)),
 	}, nil
 }
 
