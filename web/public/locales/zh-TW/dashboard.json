@@ -869,7 +869,22 @@
     "guestHomeInsertDefault": "插入預設範本",
     "guestHomeVarsTitle": "支援的變數",
     "guestHomeVarsHint": "條件塊：{if RegisterEnabled}...{else}...{/if} 會根據註冊開關決定渲染哪個分支。相對引用（如圖片 shot.png）會自動解析為該檔案直鏈；未匹配的相對路徑會被移除。頁面自適應手機/平板/桌面，發布前請在窄屏下預覽確認。",
-    "guestHomeInsertConfirm": "確定用預設範本覆蓋目前編輯器內容？"
+    "guestHomeInsertConfirm": "確定用預設範本覆蓋目前編輯器內容？",
+    "helpDocs": "說明文件連結",
+    "helpDocsDes": "應用程式內各「了解更多」圖示指向的位址。留空的項目使用 Cloudreve 官方文件，可依需求逐項替換為自己站點的說明。",
+    "helpDocsFieldDes": "留空則使用預設位址：{fallback}",
+    "helpDocGateway": "WebDAV 閘道節點",
+    "helpDocFullTextSearch": "全文搜尋",
+    "helpDocFileEncryption": "檔案加密（儲存策略）",
+    "helpDocMasterKey": "主金鑰輪換",
+    "helpDocWopi": "WOPI 線上預覽",
+    "helpDocRemoteDownload": "遠端下載",
+    "helpDocSlaveNode": "從機節點",
+    "helpDocThumbnails": "縮圖產生代理",
+    "helpDocMediaMeta": "媒體中繼資料擷取",
+    "helpDocOidc": "OpenID Connect 單一登入",
+    "helpDocCustomPayment": "自訂付款介面",
+    "helpDocStorageCompare": "儲存策略比較"
   },
   "giftCodes": {
     "giftCodesSettings": "禮品碼",

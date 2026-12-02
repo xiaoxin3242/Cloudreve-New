@@ -1368,7 +1368,22 @@
     "refundQrcodeOwner": "QR code archive account (user ID)",
     "refundQrcodeFolder": "Archive folder path",
     "refundQrcodeOwnerHelp": "Uploaded QR codes are stored in this account's drive under the given folder (local storage policy recommended), so admins can audit every code.",
-    "noChannels": "No refund channel is available yet, please contact the administrator"
+    "noChannels": "No refund channel is available yet, please contact the administrator",
+    "helpDocs": "Help documentation links",
+    "helpDocsDes": "Target of each in-app \"learn more\" icon. A blank field falls back to the official Cloudreve documentation, so you can replace them one at a time with your own guides.",
+    "helpDocsFieldDes": "Leave blank to use the default: {fallback}",
+    "helpDocGateway": "WebDAV gateway node",
+    "helpDocFullTextSearch": "Full-text search",
+    "helpDocFileEncryption": "File encryption (storage policy)",
+    "helpDocMasterKey": "Master key rotation",
+    "helpDocWopi": "WOPI online preview",
+    "helpDocRemoteDownload": "Remote download",
+    "helpDocSlaveNode": "Slave node",
+    "helpDocThumbnails": "Thumbnail generator proxy",
+    "helpDocMediaMeta": "Media metadata extraction",
+    "helpDocOidc": "OpenID Connect single sign-on",
+    "helpDocCustomPayment": "Custom payment interface",
+    "helpDocStorageCompare": "Storage policy comparison"
   },
   "giftCodes": {
     "giftCodesSettings": "Gift Codes",

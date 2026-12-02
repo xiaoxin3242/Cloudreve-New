@@ -1383,7 +1383,22 @@
     "refundQrcodeOwner": "收款码归档账号（用户 ID）",
     "refundQrcodeFolder": "归档文件夹路径",
     "refundQrcodeOwnerHelp": "用户上传的收款码将存入该账号网盘的指定文件夹（建议使用本地存储策略），管理员可在自己网盘中查看全部收款码。",
-    "noChannels": "暂无可用退款渠道，请联系管理员"
+    "noChannels": "暂无可用退款渠道，请联系管理员",
+    "helpDocs": "帮助文档链接",
+    "helpDocsDes": "应用内各「了解更多」图标指向的地址。留空的项使用 Cloudreve 官方文档，可按需逐项替换为自己站点的说明。",
+    "helpDocsFieldDes": "留空则使用默认地址：{fallback}",
+    "helpDocGateway": "WebDAV 网关节点",
+    "helpDocFullTextSearch": "全文搜索",
+    "helpDocFileEncryption": "文件加密（存储策略）",
+    "helpDocMasterKey": "主密钥轮换",
+    "helpDocWopi": "WOPI 在线预览",
+    "helpDocRemoteDownload": "远程下载",
+    "helpDocSlaveNode": "从机节点",
+    "helpDocThumbnails": "缩略图生成代理",
+    "helpDocMediaMeta": "媒体元数据提取",
+    "helpDocOidc": "OpenID Connect 单点登录",
+    "helpDocCustomPayment": "自定义支付接口",
+    "helpDocStorageCompare": "存储策略对比"
   },
   "giftCodes": {
     "giftCodesSettings": "礼品码",

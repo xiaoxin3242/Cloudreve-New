@@ -854,7 +854,22 @@
     "guestHomeInsertDefault": "Standardvorlage einfügen",
     "guestHomeVarsTitle": "Unterstützte Variablen",
     "guestHomeVarsHint": "Bedingungsblöcke: {if RegisterEnabled}...{else}...{/if} verzweigen je nach Registrierungsschalter. Relative Verweise, die einer Datei im verknüpften Ordner entsprechen, werden zu deren Direktlink aufgelöst. Die Seite reagiert auf Mobil/Tablet/Desktop.",
-    "guestHomeInsertConfirm": "Den aktuellen Editorinhalt mit der Standardvorlage überschreiben?"
+    "guestHomeInsertConfirm": "Den aktuellen Editorinhalt mit der Standardvorlage überschreiben?",
+    "helpDocs": "Links zur Hilfedokumentation",
+    "helpDocsDes": "Ziel jedes \"Mehr erfahren\"-Symbols in der App. Ein leeres Feld verwendet die offizielle Cloudreve-Dokumentation, sodass Sie die Links einzeln durch eigene Anleitungen ersetzen können.",
+    "helpDocsFieldDes": "Leer lassen, um den Standard zu verwenden: {fallback}",
+    "helpDocGateway": "WebDAV-Gateway-Knoten",
+    "helpDocFullTextSearch": "Volltextsuche",
+    "helpDocFileEncryption": "Dateiverschlüsselung (Speicherrichtlinie)",
+    "helpDocMasterKey": "Hauptschlüssel-Rotation",
+    "helpDocWopi": "WOPI-Onlinevorschau",
+    "helpDocRemoteDownload": "Remote-Download",
+    "helpDocSlaveNode": "Slave-Knoten",
+    "helpDocThumbnails": "Vorschaubild-Proxy",
+    "helpDocMediaMeta": "Medien-Metadaten-Extraktion",
+    "helpDocOidc": "OpenID Connect Single Sign-on",
+    "helpDocCustomPayment": "Benutzerdefinierte Zahlungsschnittstelle",
+    "helpDocStorageCompare": "Vergleich der Speicherrichtlinien"
   },
   "giftCodes": {
     "giftCodesSettings": "Geschenkcodes",

@@ -18,6 +18,7 @@ import Add from "../../../Icons/Add";
 import Delete from "../../../Icons/Delete";
 import SettingForm from "../../../Pages/Setting/SettingForm";
 import { NoMarginHelperText } from "../Settings";
+import { useHelpDoc } from "../../../../util/helpDocs";
 
 export type PaymentProviderType = "stripe" | "weixin" | "alipay" | "custom" | "epay";
 
@@ -63,6 +64,7 @@ const parseValue = (value: string): PaymentProviderConfig[] => {
 
 const PaymentProviders = ({ value, onChange }: PaymentProvidersProps) => {
   const { t } = useTranslation("dashboard");
+  const customPaymentDocsUrl = useHelpDoc("custom_payment");
   const [providers, setProviders] = useState<PaymentProviderConfig[]>([]);
   const popupState = usePopupState({ variant: "popover", popupId: "paymentProviderSelector" });
 
@@ -133,7 +135,7 @@ const PaymentProviders = ({ value, onChange }: PaymentProvidersProps) => {
                   i18nKey="settings.customProviderDes"
                   ns="dashboard"
                   components={[
-                    <a href="https://docs.cloudreve.org/payment/custom" target="_blank" rel="noopener noreferrer" />,
+                    <a href={customPaymentDocsUrl} target="_blank" rel="noopener noreferrer" />,
                   ]}
                 />
               </Alert>

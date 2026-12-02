@@ -854,7 +854,22 @@
     "guestHomeInsertDefault": "Inserisci modello predefinito",
     "guestHomeVarsTitle": "Variabili supportate",
     "guestHomeVarsHint": "Blocchi condizionali: {if RegisterEnabled}...{else}...{/if} si mostrano in base all'interruttore di registrazione. I riferimenti relativi che corrispondono a un file della cartella collegata vengono risolti al suo link diretto. La pagina si adatta a mobile/tablet/desktop.",
-    "guestHomeInsertConfirm": "Sovrascrivere il contenuto attuale dell'editor con il modello predefinito?"
+    "guestHomeInsertConfirm": "Sovrascrivere il contenuto attuale dell'editor con il modello predefinito?",
+    "helpDocs": "Link alla documentazione di aiuto",
+    "helpDocsDes": "Destinazione di ogni icona \"Scopri di più\" nell'app. Un campo vuoto usa la documentazione ufficiale Cloudreve, così puoi sostituirli uno alla volta con le tue guide.",
+    "helpDocsFieldDes": "Lascia vuoto per usare il valore predefinito: {fallback}",
+    "helpDocGateway": "Nodo gateway WebDAV",
+    "helpDocFullTextSearch": "Ricerca full-text",
+    "helpDocFileEncryption": "Cifratura dei file (criterio di archiviazione)",
+    "helpDocMasterKey": "Rotazione della chiave master",
+    "helpDocWopi": "Anteprima online WOPI",
+    "helpDocRemoteDownload": "Download remoto",
+    "helpDocSlaveNode": "Nodo slave",
+    "helpDocThumbnails": "Proxy di generazione miniature",
+    "helpDocMediaMeta": "Estrazione metadati multimediali",
+    "helpDocOidc": "Single sign-on OpenID Connect",
+    "helpDocCustomPayment": "Interfaccia di pagamento personalizzata",
+    "helpDocStorageCompare": "Confronto dei criteri di archiviazione"
   },
   "giftCodes": {
     "giftCodesSettings": "Codici Regalo",

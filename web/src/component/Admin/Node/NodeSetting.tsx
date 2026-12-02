@@ -6,6 +6,7 @@ import { useTranslation } from "react-i18next";
 import { getNodeList } from "../../../api/api";
 import { Node } from "../../../api/dashboard";
 import { useAppDispatch } from "../../../redux/hooks";
+import { useHelpDoc } from "../../../util/helpDocs";
 import { SecondaryButton } from "../../Common/StyledComponents";
 import ArrowSync from "../../Icons/ArrowSync";
 import QuestionCircle from "../../Icons/QuestionCircle";
@@ -20,6 +21,7 @@ import NodeCard from "./NodeCard";
 const NodeSetting = () => {
   const { t } = useTranslation("dashboard");
   const dispatch = useAppDispatch();
+  const slaveNodeDocsUrl = useHelpDoc("slave_node");
   const [loading, setLoading] = useState(true);
   const [nodes, setNodes] = useState<Node[]>([]);
   const [page, setPage] = useQueryState(PageQuery, { defaultValue: "1" });
@@ -71,7 +73,7 @@ const NodeSetting = () => {
         <PageHeader
           title={t("dashboard:nav.nodes")}
           secondaryAction={
-            <IconButton onClick={() => window.open("https://docs.cloudreve.org/usage/slave-node", "_blank")}>
+            <IconButton onClick={() => window.open(slaveNodeDocsUrl, "_blank")}>
               <QuestionCircle />
             </IconButton>
           }

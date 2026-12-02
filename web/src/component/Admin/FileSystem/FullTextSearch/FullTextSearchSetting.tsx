@@ -26,6 +26,7 @@ import QuestionCircle from "../../../Icons/QuestionCircle.tsx";
 import SettingForm from "../../../Pages/Setting/SettingForm.tsx";
 import { NoMarginHelperText, SettingSection, SettingSectionContent } from "../../Settings/Settings.tsx";
 import { SettingContext } from "../../Settings/SettingWrapper.tsx";
+import { useHelpDoc } from "../../../../util/helpDocs.ts";
 
 const MonacoEditor = lazy(() => import("../../../Viewers/CodeViewer/MonacoEditor"));
 
@@ -37,6 +38,7 @@ const FullTextSearchSetting = () => {
   const theme = useTheme();
   const ftsEnabled = isTrueVal(values.fts_enabled);
   const [rebuildLoading, setRebuildLoading] = useState(false);
+  const ftsDocsUrl = useHelpDoc("fulltext_search");
 
   return (
     <Box component={"form"} ref={formRef} onSubmit={(e) => e.preventDefault()}>
@@ -47,7 +49,7 @@ const FullTextSearchSetting = () => {
             {t("settings.ftsTitle")}
             <IconButton
               onClick={() => {
-                window.open("https://docs.cloudreve.org/usage/search/fts", "_blank");
+                window.open(ftsDocsUrl, "_blank");
               }}
             >
               <QuestionCircle />

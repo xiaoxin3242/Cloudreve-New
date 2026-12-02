@@ -854,7 +854,22 @@
     "guestHomeInsertDefault": "デフォルトテンプレートを挿入",
     "guestHomeVarsTitle": "利用できる変数",
     "guestHomeVarsHint": "条件ブロック：{if RegisterEnabled}...{else}...{/if} は登録スイッチに応じて分岐します。リンク先フォルダー内のファイル名と一致する相対参照はそのファイルのダイレクトリンクに解決されます。ページはモバイル/タブレット/デスクトップに対応しています。",
-    "guestHomeInsertConfirm": "現在のエディタ内容をデフォルトテンプレートで上書きしますか？"
+    "guestHomeInsertConfirm": "現在のエディタ内容をデフォルトテンプレートで上書きしますか？",
+    "helpDocs": "ヘルプドキュメントリンク",
+    "helpDocsDes": "アプリ内の各「詳細を見る」アイコンのリンク先です。空欄の項目は Cloudreve 公式ドキュメントを使用します。必要に応じて自サイトの説明に置き換えられます。",
+    "helpDocsFieldDes": "空欄の場合は既定のアドレスを使用します：{fallback}",
+    "helpDocGateway": "WebDAV ゲートウェイノード",
+    "helpDocFullTextSearch": "全文検索",
+    "helpDocFileEncryption": "ファイル暗号化（ストレージポリシー）",
+    "helpDocMasterKey": "マスターキーのローテーション",
+    "helpDocWopi": "WOPI オンラインプレビュー",
+    "helpDocRemoteDownload": "リモートダウンロード",
+    "helpDocSlaveNode": "スレーブノード",
+    "helpDocThumbnails": "サムネイル生成プロキシ",
+    "helpDocMediaMeta": "メディアメタデータ抽出",
+    "helpDocOidc": "OpenID Connect シングルサインオン",
+    "helpDocCustomPayment": "カスタム決済インターフェース",
+    "helpDocStorageCompare": "ストレージポリシーの比較"
   },
   "giftCodes": {
     "giftCodesSettings": "ギフトコード",

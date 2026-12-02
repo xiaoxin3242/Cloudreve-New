@@ -97,6 +97,12 @@ type SiteConfig struct {
 	// connection info dialog to build the ftp:// URL.
 	FtpPort int `json:"ftp_port,omitempty"`
 
+	// HelpDocsUrl maps each in-app "learn more" link to its resolved target.
+	// Every entry is always present (the backend fills in upstream's page for
+	// topics the operator has not overridden), so the frontend can index the
+	// map directly without a fallback of its own.
+	HelpDocsUrl map[setting.HelpDocTopic]string `json:"help_docs_url,omitempty"`
+
 	// Browser cache cleanup entry in the sidebar: registers a menu item that
 	// unregisters the service worker, wipes CacheStorage and reloads. Off by
 	// default; operators enable it when they need a way to force stale
@@ -313,6 +319,7 @@ func (s *GetSettingService) GetSiteConfig(c *gin.Context) (*SiteConfig, error) {
 		PromotionEnabled:    settings.Promotion(c).Enabled,
 		PromotionCookieDays: settings.Promotion(c).RegisterCookieDays,
 		FtpPort:             dep.ConfigProvider().FTP().Port,
+		HelpDocsUrl:         settings.HelpDocsURLs(c),
 		CustomNavItems:      customNavItems,
 		CustomHTML:          customHTML,
 	}, nil

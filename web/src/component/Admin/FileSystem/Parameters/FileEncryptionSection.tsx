@@ -8,10 +8,12 @@ import { SquareMenuItem } from "../../../FileManager/ContextMenu/ContextMenu.tsx
 import SettingForm from "../../../Pages/Setting/SettingForm.tsx";
 import { NoMarginHelperText, SettingSection, SettingSectionContent } from "../../Settings/Settings.tsx";
 import { SettingContext } from "../../Settings/SettingWrapper.tsx";
+import { useHelpDoc } from "../../../../util/helpDocs.ts";
 
 const FileEncryptionSection = () => {
   const { t } = useTranslation("dashboard");
   const { setSettings, values } = useContext(SettingContext);
+  const masterKeyDocsUrl = useHelpDoc("master_key");
 
   return (
     <SettingSection>
@@ -62,10 +64,7 @@ const FileEncryptionSection = () => {
                 i18nKey="settings.masterEncryptionKeyVaultDes"
                 ns="dashboard"
                 components={[
-                  <Link
-                    href="https://docs.cloudreve.org/usage/file-encryption#rotate-master-encryption-key"
-                    target="_blank"
-                  />,
+                  <Link href={masterKeyDocsUrl} target="_blank" />,
                 ]}
               />
             </NoMarginHelperText>

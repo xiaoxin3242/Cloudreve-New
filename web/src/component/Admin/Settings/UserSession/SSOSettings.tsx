@@ -28,6 +28,7 @@ import { useContext, useEffect, useRef, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { defaultOpts, send } from "../../../../api/request";
 import { useAppDispatch } from "../../../../redux/hooks";
+import { useHelpDoc } from "../../../../util/helpDocs";
 import { DenseFilledTextField } from "../../../Common/StyledComponents";
 import GroupSelectionInput from "../../Common/GroupSelectionInput";
 import { SettingContext } from "../SettingWrapper";
@@ -214,6 +215,7 @@ const SSOSettings = () => {
   const { t } = useTranslation("dashboard");
   const { values, setSettings } = useContext(SettingContext);
   const dispatch = useAppDispatch();
+  const oidcDocsUrl = useHelpDoc("oidc");
   const rawProviders = values.external_login_providers;
   const [providers, setProviders] = useState<ProvidersSetting>(() => parseProviders(rawProviders));
   const [wellknownDraft, setWellknownDraft] = useState<Record<number, string>>({});
@@ -540,7 +542,7 @@ const SSOSettings = () => {
                   values={{ url: providerCallbackURL(provider) }}
                   components={[
                     <code />,
-                    <Link href="https://docs.cloudreve.org/usage/oidc" target="_blank" />,
+                    <Link href={oidcDocsUrl} target="_blank" />,
                   ]}
                 />
               </Alert>

@@ -854,7 +854,22 @@
     "guestHomeInsertDefault": "Insertar plantilla por defecto",
     "guestHomeVarsTitle": "Variables admitidas",
     "guestHomeVarsHint": "Bloques condicionales: {if RegisterEnabled}...{else}...{/if} se muestran según el interruptor de registro. Las referencias relativas que coinciden con un archivo de la carpeta enlazada se resuelven a su enlace directo. La página se adapta a móviles/tabletas/escritorio.",
-    "guestHomeInsertConfirm": "¿Sobrescribir el contenido actual del editor con la plantilla por defecto?"
+    "guestHomeInsertConfirm": "¿Sobrescribir el contenido actual del editor con la plantilla por defecto?",
+    "helpDocs": "Enlaces a la documentación de ayuda",
+    "helpDocsDes": "Destino de cada icono «Más información» de la aplicación. Un campo vacío usa la documentación oficial de Cloudreve, por lo que puede sustituirlos uno a uno por sus propias guías.",
+    "helpDocsFieldDes": "Déjalo en blanco para usar el valor predeterminado: {fallback}",
+    "helpDocGateway": "Nodo de puerta de enlace WebDAV",
+    "helpDocFullTextSearch": "Búsqueda de texto completo",
+    "helpDocFileEncryption": "Cifrado de archivos (política de almacenamiento)",
+    "helpDocMasterKey": "Rotación de la clave maestra",
+    "helpDocWopi": "Vista previa en línea WOPI",
+    "helpDocRemoteDownload": "Descarga remota",
+    "helpDocSlaveNode": "Nodo esclavo",
+    "helpDocThumbnails": "Proxy de generación de miniaturas",
+    "helpDocMediaMeta": "Extracción de metadatos multimedia",
+    "helpDocOidc": "Inicio de sesión único OpenID Connect",
+    "helpDocCustomPayment": "Interfaz de pago personalizada",
+    "helpDocStorageCompare": "Comparación de políticas de almacenamiento"
   },
   "giftCodes": {
     "giftCodesSettings": "Códigos de Regalo",

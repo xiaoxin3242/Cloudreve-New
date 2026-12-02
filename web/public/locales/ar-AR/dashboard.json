@@ -847,7 +847,22 @@
     "guestHomeInsertDefault": "إدراج القالب الافتراضي",
     "guestHomeVarsTitle": "المتغيرات المدعومة",
     "guestHomeVarsHint": "كتل الشرط: {if RegisterEnabled}...{else}...{/if} تعتمد على مفتاح التسجيل. المراجع النسبية المطابقة لملف في المجلد المرتبط تُحل إلى رابطه المباشر. الصفحة تتكيف مع الهواتف/الأجهزة اللوحية/سطح المكتب.",
-    "guestHomeInsertConfirm": "استبدال المحتوى الحالي للمحرر بالقالب الافتراضي؟"
+    "guestHomeInsertConfirm": "استبدال المحتوى الحالي للمحرر بالقالب الافتراضي؟",
+    "helpDocs": "روابط وثائق المساعدة",
+    "helpDocsDes": "الوجهة التي تشير إليها كل أيقونة «معرفة المزيد» داخل التطبيق. الحقل الفارغ يستخدم وثائق Cloudreve الرسمية، لذا يمكنك استبدالها واحدًا تلو الآخر بأدلتك الخاصة.",
+    "helpDocsFieldDes": "اتركه فارغًا لاستخدام الافتراضي: {fallback}",
+    "helpDocGateway": "عقدة بوابة WebDAV",
+    "helpDocFullTextSearch": "البحث النصي الكامل",
+    "helpDocFileEncryption": "تشفير الملفات (سياسة التخزين)",
+    "helpDocMasterKey": "تدوير المفتاح الرئيسي",
+    "helpDocWopi": "معاينة WOPI عبر الإنترنت",
+    "helpDocRemoteDownload": "التنزيل عن بُعد",
+    "helpDocSlaveNode": "العقدة التابعة",
+    "helpDocThumbnails": "وكيل إنشاء الصور المصغرة",
+    "helpDocMediaMeta": "استخراج بيانات الوسائط الوصفية",
+    "helpDocOidc": "تسجيل الدخول الموحّد OpenID Connect",
+    "helpDocCustomPayment": "واجهة دفع مخصصة",
+    "helpDocStorageCompare": "مقارنة سياسات التخزين"
   },
   "giftCodes": {
     "giftCodesSettings": "رموز الهدايا",

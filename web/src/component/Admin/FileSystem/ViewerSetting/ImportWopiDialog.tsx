@@ -9,6 +9,7 @@ import DraggableDialog from "../../../Dialogs/DraggableDialog.tsx";
 import SettingForm from "../../../Pages/Setting/SettingForm.tsx";
 import { Code } from "../../../Common/Code.tsx";
 import { NoMarginHelperText } from "../../Settings/Settings.tsx";
+import { useHelpDoc } from "../../../../util/helpDocs.ts";
 
 export interface ImportWopiDialogProps {
   open: boolean;
@@ -19,6 +20,7 @@ export interface ImportWopiDialogProps {
 const ImportWopiDialog = ({ open, onClose, onImported }: ImportWopiDialogProps) => {
   const { t } = useTranslation("dashboard");
   const dispatch = useAppDispatch();
+  const wopiDocsUrl = useHelpDoc("wopi");
   const [endpoint, setEndpoint] = useState("");
   const [loading, setLoading] = useState(false);
 
@@ -60,7 +62,7 @@ const ImportWopiDialog = ({ open, onClose, onImported }: ImportWopiDialogProps) 
             <Trans
               ns="dashboard"
               i18nKey="settings.wopiDes"
-              components={[<Code />, <Link href="https://docs.cloudreve.org/usage/wopi" target="_blank" />]}
+              components={[<Code />, <Link href={wopiDocsUrl} target="_blank" />]}
             />
           </NoMarginHelperText>
         </SettingForm>

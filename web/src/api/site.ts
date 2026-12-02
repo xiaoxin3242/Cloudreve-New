@@ -1,5 +1,6 @@
 import { CustomProps, ViewerGroup } from "./explorer.ts";
 import { User } from "./user.ts";
+import type { HelpDocTopic } from "../util/helpDocs.ts";
 
 export enum CaptchaType {
   NORMAL = "normal",
@@ -37,6 +38,10 @@ export interface SiteConfig {
   logo_light?: string;
   tos_url?: string;
   privacy_policy_url?: string;
+  // Resolved in-app help link per topic (see util/helpDocs.ts). The backend
+  // always fills every known topic, falling back to upstream docs for any the
+  // operator has not overridden.
+  help_docs_url?: Partial<Record<HelpDocTopic, string>>;
   icons?: string;
   emoji_preset?: string;
   map_provider?: string;

@@ -853,7 +853,22 @@
     "guestHomeInsertDefault": "기본 템플릿 삽입",
     "guestHomeVarsTitle": "지원 변수",
     "guestHomeVarsHint": "조건 블록: {if RegisterEnabled}...{else}...{/if}는 등록 스위치에 따라 분기됩니다. 링크된 폴더의 파일명과 일치하는 상대 참조는 해당 파일의 다이렉트 링크로 해석됩니다. 페이지는 모바일/태블릿/데스크톱에 대응합니다.",
-    "guestHomeInsertConfirm": "현재 편집기 내용을 기본 템플릿으로 덮어쓰시겠습니까?"
+    "guestHomeInsertConfirm": "현재 편집기 내용을 기본 템플릿으로 덮어쓰시겠습니까?",
+    "helpDocs": "도움말 문서 링크",
+    "helpDocsDes": "앱 내 각 '자세히 알아보기' 아이콘이 연결될 주소입니다. 비어 있는 항목은 Cloudreve 공식 문서를 사용하며, 필요에 따라 사이트의 안내로 하나씩 바꿀 수 있습니다.",
+    "helpDocsFieldDes": "비워 두면 기본 주소를 사용합니다: {fallback}",
+    "helpDocGateway": "WebDAV 게이트웨이 노드",
+    "helpDocFullTextSearch": "전문 검색",
+    "helpDocFileEncryption": "파일 암호화(저장 정책)",
+    "helpDocMasterKey": "마스터 키 교체",
+    "helpDocWopi": "WOPI 온라인 미리보기",
+    "helpDocRemoteDownload": "원격 다운로드",
+    "helpDocSlaveNode": "슬레이브 노드",
+    "helpDocThumbnails": "썸네일 생성 프록시",
+    "helpDocMediaMeta": "미디어 메타데이터 추출",
+    "helpDocOidc": "OpenID Connect 싱글 사인온",
+    "helpDocCustomPayment": "사용자 정의 결제 인터페이스",
+    "helpDocStorageCompare": "저장 정책 비교"
   },
   "giftCodes": {
     "giftCodesSettings": "기프트 코드",

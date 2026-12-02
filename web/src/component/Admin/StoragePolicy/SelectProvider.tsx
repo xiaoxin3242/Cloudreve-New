@@ -15,6 +15,7 @@ import { SecondaryButton } from "../../Common/StyledComponents";
 import DraggableDialog from "../../Dialogs/DraggableDialog";
 import Open from "../../Icons/Open";
 import { PolicyPropsMap } from "./StoragePolicySetting";
+import { useHelpDoc } from "../../../util/helpDocs";
 
 export interface SelectProviderProps {
   open: boolean;
@@ -30,6 +31,7 @@ const StyledCard = styled(Card)(({ theme }) => ({
 
 const SelectProvider = ({ open, onClose, onSelect }: SelectProviderProps) => {
   const { t } = useTranslation("dashboard");
+  const storageCompareDocsUrl = useHelpDoc("storage_compare");
   return (
     <DraggableDialog
       title={t("policy.selectAStorageProvider")}
@@ -65,7 +67,7 @@ const SelectProvider = ({ open, onClose, onSelect }: SelectProviderProps) => {
         <SecondaryButton
           startIcon={<Open />}
           variant="contained"
-          onClick={() => window.open("https://docs.cloudreve.org/usage/storage/", "_blank")}
+          onClick={() => window.open(storageCompareDocsUrl, "_blank")}
         >
           {t("policy.compare")}
         </SecondaryButton>

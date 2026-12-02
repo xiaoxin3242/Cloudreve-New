@@ -5,6 +5,7 @@ import { useSnackbar } from "notistack";
 import { getDavGatewayNodes, sendSetDavGatewayPreferred } from "../../../api/api.ts";
 import { DavGatewayNode, DavGatewaySettings } from "../../../api/setting.ts";
 import { useAppDispatch } from "../../../redux/hooks.ts";
+import { useHelpDoc } from "../../../util/helpDocs.ts";
 import { DefaultCloseAction } from "../../Common/Snackbar/snackbar.tsx";
 import { NoWrapTableCell, SecondaryButton } from "../../Common/StyledComponents.tsx";
 import { CellHeaderWithPadding } from "../../FileManager/Dialogs/LockConflictDetails.tsx";
@@ -22,6 +23,8 @@ const DavGatewayNodesCard = () => {
   const isMobile = useMediaQuery(theme.breakpoints.down("sm"));
   const dispatch = useAppDispatch();
   const { enqueueSnackbar } = useSnackbar();
+  // Operator-overridable help link; falls back to upstream docs when unset.
+  const helpDocsUrl = useHelpDoc("gateway");
   const [loading, setLoading] = useState(true);
   const [setting, setSetting] = useState<DavGatewaySettings | undefined>();
   const [switching, setSwitching] = useState<string | undefined>();
@@ -97,7 +100,7 @@ const DavGatewayNodesCard = () => {
     <StyledPaper sx={{ mb: 2 }}>
       <Box sx={{ display: "flex", alignItems: "center", gap: 1, mb: 1 }}>
         <Typography variant="h6">{t("davGateway.title")}</Typography>
-        <Link href="https://docs.cloudreve.org" target="_blank" rel="noopener">
+        <Link href={helpDocsUrl} target="_blank" rel="noopener">
           <QuestionCircle />
         </Link>
       </Box>

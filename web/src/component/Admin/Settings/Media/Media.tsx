@@ -12,10 +12,13 @@ import Extractors from "./Extractors.tsx";
 import Generators from "./Generators.tsx";
 import MagicVarDialog from "../../Common/MagicVarDialog";
 import { thumbnailMagicVars } from "../../StoragePolicy/EditStoragePolicy/FormSections/magicVars.ts";
+import { useHelpDoc } from "../../../../util/helpDocs.ts";
 
 const Media = () => {
   const { t } = useTranslation("dashboard");
   const { formRef, setSettings, values } = useContext(SettingContext);
+  const thumbnailsDocsUrl = useHelpDoc("thumbnails");
+  const mediaMetaDocsUrl = useHelpDoc("media_meta");
   const [magicVarDialogOpen, setMagicVarDialogOpen] = useState(false);
 
   const handleThumbMagicVarClick = useCallback((e: React.MouseEvent) => {
@@ -168,7 +171,7 @@ const Media = () => {
                 <Trans
                   ns="dashboard"
                   i18nKey="settings.generatorProxyWarning"
-                  components={[<Link href="https://docs.cloudreve.org/usage/thumbnails" target="_blank" />]}
+                  components={[<Link href={thumbnailsDocsUrl} target="_blank" />]}
                 />
               </Alert>
               <Generators values={values} setSetting={setSettings} />
@@ -185,7 +188,7 @@ const Media = () => {
                 <Trans
                   ns="dashboard"
                   i18nKey="settings.extractMediaMetaDes"
-                  components={[<Link href="https://docs.cloudreve.org/usage/media-meta" target="_blank" />]}
+                  components={[<Link href={mediaMetaDocsUrl} target="_blank" />]}
                 />
               </Alert>
               <Extractors values={values} setSetting={setSettings} />

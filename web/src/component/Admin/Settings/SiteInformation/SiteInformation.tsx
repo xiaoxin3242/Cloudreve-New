@@ -10,6 +10,7 @@ import { SettingContext } from "../SettingWrapper.tsx";
 import GeneralImagePreview from "./GeneralImagePreview.tsx";
 import LogoPreview from "./LogoPreview.tsx";
 import SiteURLInput from "./SiteURLInput.tsx";
+import HelpDocsSection from "./HelpDocsSection.tsx";
 
 const SiteInformation = () => {
   const { t } = useTranslation("dashboard");
@@ -307,6 +308,7 @@ const SiteInformation = () => {
             </SettingForm>
           </SettingSectionContent>
         </SettingSection>
+        <HelpDocsSection />
       </Stack>
     </Box>
   );

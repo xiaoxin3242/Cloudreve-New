@@ -854,7 +854,22 @@
     "guestHomeInsertDefault": "Insérer le modèle par défaut",
     "guestHomeVarsTitle": "Variables prises en charge",
     "guestHomeVarsHint": "Blocs conditionnels : {if RegisterEnabled}...{else}...{/if} s'affichent selon l'interrupteur d'inscription. Les références relatives correspondant à un fichier du dossier lié sont résolues vers son lien direct. La page s'adapte aux mobiles/tablettes/bureaux.",
-    "guestHomeInsertConfirm": "Remplacer le contenu actuel de l'éditeur par le modèle par défaut ?"
+    "guestHomeInsertConfirm": "Remplacer le contenu actuel de l'éditeur par le modèle par défaut ?",
+    "helpDocs": "Liens vers la documentation d'aide",
+    "helpDocsDes": "Cible de chaque icône « En savoir plus » dans l'application. Un champ vide utilise la documentation officielle Cloudreve, ce qui vous permet de les remplacer une par une par vos propres guides.",
+    "helpDocsFieldDes": "Laissez vide pour utiliser la valeur par défaut : {fallback}",
+    "helpDocGateway": "Nœud de passerelle WebDAV",
+    "helpDocFullTextSearch": "Recherche plein texte",
+    "helpDocFileEncryption": "Chiffrement des fichiers (stratégie de stockage)",
+    "helpDocMasterKey": "Rotation de la clé maître",
+    "helpDocWopi": "Aperçu en ligne WOPI",
+    "helpDocRemoteDownload": "Téléchargement distant",
+    "helpDocSlaveNode": "Nœud esclave",
+    "helpDocThumbnails": "Proxy de génération de miniatures",
+    "helpDocMediaMeta": "Extraction des métadonnées média",
+    "helpDocOidc": "Authentification unique OpenID Connect",
+    "helpDocCustomPayment": "Interface de paiement personnalisée",
+    "helpDocStorageCompare": "Comparaison des stratégies de stockage"
   },
   "giftCodes": {
     "giftCodesSettings": "Codes cadeaux",

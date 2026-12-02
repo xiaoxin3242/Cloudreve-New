@@ -847,7 +847,22 @@
     "guestHomeInsertDefault": "Wstaw domyślny szablon",
     "guestHomeVarsTitle": "Obsługiwane zmienne",
     "guestHomeVarsHint": "Bloki warunkowe: {if RegisterEnabled}...{else}...{/if} zależą od przełącznika rejestracji. Względne odwołania pasujące do pliku w powiązanym folderze są rozwiązywane do jego linku bezpośredniego. Strona dostosowuje się do telefonów/tabletów/komputerów.",
-    "guestHomeInsertConfirm": "Nadpisać obecną zawartość edytora domyślnym szablonem?"
+    "guestHomeInsertConfirm": "Nadpisać obecną zawartość edytora domyślnym szablonem?",
+    "helpDocs": "Linki do dokumentacji pomocy",
+    "helpDocsDes": "Cel każdej ikony „Dowiedz się więcej\" w aplikacji. Puste pole używa oficjalnej dokumentacji Cloudreve, więc możesz zastępować je po kolei własnymi przewodnikami.",
+    "helpDocsFieldDes": "Pozostaw puste, aby użyć wartości domyślnej: {fallback}",
+    "helpDocGateway": "Węzeł bramy WebDAV",
+    "helpDocFullTextSearch": "Wyszukiwanie pełnotekstowe",
+    "helpDocFileEncryption": "Szyfrowanie plików (polityka przechowywania)",
+    "helpDocMasterKey": "Rotacja klucza głównego",
+    "helpDocWopi": "Podgląd online WOPI",
+    "helpDocRemoteDownload": "Zdalne pobieranie",
+    "helpDocSlaveNode": "Węzeł podrzędny",
+    "helpDocThumbnails": "Proxy generowania miniatur",
+    "helpDocMediaMeta": "Ekstrakcja metadanych mediów",
+    "helpDocOidc": "Logowanie jednokrotne OpenID Connect",
+    "helpDocCustomPayment": "Niestandardowy interfejs płatności",
+    "helpDocStorageCompare": "Porównanie polityk przechowywania"
   },
   "giftCodes": {
     "giftCodesSettings": "Kody podarunkowe",

@@ -21,6 +21,7 @@ import { DownloaderProvider, Node, NodeFtpConfigSetting, NodeType } from "../../
 import { NodeCapability } from "../../../../api/workflow";
 import { useAppDispatch } from "../../../../redux/hooks";
 import Boolset from "../../../../util/boolset";
+import { useHelpDoc } from "../../../../util/helpDocs";
 import { DefaultCloseAction } from "../../../Common/Snackbar/snackbar";
 import { DenseFilledTextField, DenseSelect, SecondaryButton } from "../../../Common/StyledComponents";
 import { SquareMenuItem } from "../../../FileManager/ContextMenu/ContextMenu";
@@ -39,6 +40,7 @@ const CapabilitiesSection = () => {
   const theme = useTheme();
   const dispatch = useAppDispatch();
   const { enqueueSnackbar } = useSnackbar();
+  const remoteDownloadDocsUrl = useHelpDoc("remote_download");
 
   const [editedConfigAria2, setEditedConfigAria2] = useState("");
   const [editedConfigQbittorrent, setEditedConfigQbittorrent] = useState("");
@@ -660,7 +662,7 @@ const CapabilitiesSection = () => {
             {t("node.remoteDownload")}
             <IconButton
               onClick={() => {
-                window.open("https://docs.cloudreve.org/usage/remote-download", "_blank");
+                window.open(remoteDownloadDocsUrl, "_blank");
               }}
             >
               <QuestionCircle />

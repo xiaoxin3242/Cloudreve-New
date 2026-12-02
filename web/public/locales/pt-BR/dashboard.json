@@ -854,7 +854,22 @@
     "guestHomeInsertDefault": "Inserir modelo padrão",
     "guestHomeVarsTitle": "Variáveis suportadas",
     "guestHomeVarsHint": "Blocos condicionais: {if RegisterEnabled}...{else}...{/if} dependem do interruptor de registro. Referências relativas que correspondem a um arquivo da pasta vinculada são resolvidas para o link direto dele. A página se adapta a celulares/tablets/desktops.",
-    "guestHomeInsertConfirm": "Substituir o conteúdo atual do editor pelo modelo padrão?"
+    "guestHomeInsertConfirm": "Substituir o conteúdo atual do editor pelo modelo padrão?",
+    "helpDocs": "Links da documentação de ajuda",
+    "helpDocsDes": "Destino de cada ícone \"Saiba mais\" no aplicativo. Um campo vazio usa a documentação oficial do Cloudreve, então você pode substituí-los um a um pelos seus próprios guias.",
+    "helpDocsFieldDes": "Deixe em branco para usar o padrão: {fallback}",
+    "helpDocGateway": "Nó de gateway WebDAV",
+    "helpDocFullTextSearch": "Pesquisa de texto completo",
+    "helpDocFileEncryption": "Criptografia de arquivos (política de armazenamento)",
+    "helpDocMasterKey": "Rotação da chave mestra",
+    "helpDocWopi": "Pré-visualização online WOPI",
+    "helpDocRemoteDownload": "Download remoto",
+    "helpDocSlaveNode": "Nó escravo",
+    "helpDocThumbnails": "Proxy de geração de miniaturas",
+    "helpDocMediaMeta": "Extração de metadados de mídia",
+    "helpDocOidc": "Login único OpenID Connect",
+    "helpDocCustomPayment": "Interface de pagamento personalizada",
+    "helpDocStorageCompare": "Comparação de políticas de armazenamento"
   },
   "giftCodes": {
     "giftCodesSettings": "Códigos de Presente",

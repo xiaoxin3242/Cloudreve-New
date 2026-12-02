@@ -6,10 +6,12 @@ import QuestionCircle from "../../../../Icons/QuestionCircle";
 import SettingForm from "../../../../Pages/Setting/SettingForm";
 import { NoMarginHelperText, SettingSection, SettingSectionContent } from "../../../Settings/Settings";
 import { StoragePolicySettingContext } from "../StoragePolicySettingWrapper";
+import { useHelpDoc } from "../../../../../util/helpDocs";
 
 const EncryptionSection = () => {
   const { t } = useTranslation("dashboard");
   const { values, setPolicy } = useContext(StoragePolicySettingContext);
+  const fileEncryptionDocsUrl = useHelpDoc("file_encryption");
 
   const onEncryptionChange = useCallback(
     (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -25,7 +27,7 @@ const EncryptionSection = () => {
     <SettingSection>
       <Box display="flex" alignItems="center" gap={1}>
         <Typography variant="h6">{t("policy.fileEncryption")}</Typography>
-        <IconButton onClick={() => window.open("https://docs.cloudreve.org/usage/file-encryption", "_blank")}>
+        <IconButton onClick={() => window.open(fileEncryptionDocsUrl, "_blank")}>
           <QuestionCircle />
         </IconButton>
       </Box>

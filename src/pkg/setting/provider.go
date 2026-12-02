@@ -203,6 +203,9 @@ type (
 		Logo(ctx context.Context) *Logo
 		// LegalDocuments returns the legal documents settings.
 		LegalDocuments(ctx context.Context) *LegalDocuments
+		// HelpDocsURLs returns every in-app help link, already resolved against
+		// the operator's overrides with upstream docs as the fallback.
+		HelpDocsURLs(ctx context.Context) map[HelpDocTopic]string
 		// SharedWithMeACL returns true if the shared-with-me view requires ACL.
 		SharedWithMeACL(ctx context.Context) bool
 		// AuditEnabled returns true if audit event type is enabled.
@@ -509,6 +512,73 @@ func (s *settingProvider) LegalDocuments(ctx context.Context) *LegalDocuments {
 		PrivacyPolicy:  s.getString(ctx, "privacy_policy_url", ""),
 		TermsOfService: s.getString(ctx, "tos_url", ""),
 	}
+}
+
+// HelpDocTopic identifies one in-app "learn more" link. Each topic points at a
+// different upstream documentation page (search, encryption, WOPI, …), so
+// operators need to override them one by one rather than redirecting every
+// link to a single site.
+type HelpDocTopic string
+
+const (
+	HelpDocGateway        HelpDocTopic = "gateway"
+	HelpDocFullTextSearch HelpDocTopic = "fulltext_search"
+	HelpDocFileEncryption HelpDocTopic = "file_encryption"
+	HelpDocMasterKey      HelpDocTopic = "master_key"
+	HelpDocWopi           HelpDocTopic = "wopi"
+	HelpDocRemoteDownload HelpDocTopic = "remote_download"
+	HelpDocSlaveNode      HelpDocTopic = "slave_node"
+	HelpDocThumbnails     HelpDocTopic = "thumbnails"
+	HelpDocMediaMeta      HelpDocTopic = "media_meta"
+	HelpDocOIDC           HelpDocTopic = "oidc"
+	HelpDocCustomPayment  HelpDocTopic = "custom_payment"
+	HelpDocStorageCompare HelpDocTopic = "storage_compare"
+)
+
+// DefaultHelpDocURL is the upstream documentation page for each topic. The
+// frontend ships the same table (web/src/util/helpDocs.ts); keeping the source
+// of truth here as well lets the API hand the frontend a fully resolved map so
+// an untouched deployment keeps pointing at upstream docs.
+var DefaultHelpDocURL = map[HelpDocTopic]string{
+	HelpDocGateway:        "https://docs.cloudreve.org",
+	HelpDocFullTextSearch: "https://docs.cloudreve.org/usage/search/fts",
+	HelpDocFileEncryption: "https://docs.cloudreve.org/usage/file-encryption",
+	HelpDocMasterKey:      "https://docs.cloudreve.org/usage/file-encryption#rotate-master-encryption-key",
+	HelpDocWopi:           "https://docs.cloudreve.org/usage/wopi",
+	HelpDocRemoteDownload: "https://docs.cloudreve.org/usage/remote-download",
+	HelpDocSlaveNode:      "https://docs.cloudreve.org/usage/slave-node",
+	HelpDocThumbnails:     "https://docs.cloudreve.org/usage/thumbnails",
+	HelpDocMediaMeta:      "https://docs.cloudreve.org/usage/media-meta",
+	HelpDocOIDC:           "https://docs.cloudreve.org/usage/oidc",
+	HelpDocCustomPayment:  "https://docs.cloudreve.org/payment/custom",
+	HelpDocStorageCompare: "https://docs.cloudreve.org/usage/storage/",
+}
+
+// resolveHelpDocs merges operator overrides onto the upstream defaults. Split
+// out from HelpDocsURLs so the merge rule (blank/whitespace-only override
+// counts as unset) is testable without a settings backend.
+func resolveHelpDocs(overrides map[HelpDocTopic]string) map[HelpDocTopic]string {
+	res := make(map[HelpDocTopic]string, len(DefaultHelpDocURL))
+	for topic, fallback := range DefaultHelpDocURL {
+		if custom := strings.TrimSpace(overrides[topic]); custom != "" {
+			res[topic] = custom
+			continue
+		}
+		res[topic] = fallback
+	}
+	return res
+}
+
+// HelpDocsURLs resolves every help link, falling back to upstream's page for
+// any topic the operator has not overridden. A blank/whitespace-only override
+// counts as unset — clearing the field in the admin UI must restore the
+// upstream link rather than produce an href="" that goes nowhere.
+func (s *settingProvider) HelpDocsURLs(ctx context.Context) map[HelpDocTopic]string {
+	overrides := make(map[HelpDocTopic]string, len(DefaultHelpDocURL))
+	for topic := range DefaultHelpDocURL {
+		overrides[topic] = s.getString(ctx, "help_docs_"+string(topic), "")
+	}
+	return resolveHelpDocs(overrides)
 }
 
 func (s *settingProvider) FolderPropsCacheTTL(ctx context.Context) int {
