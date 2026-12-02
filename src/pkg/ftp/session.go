@@ -17,7 +17,10 @@ import (
 	"github.com/cloudreve/Cloudreve/v4/pkg/filemanager/fs"
 	"github.com/cloudreve/Cloudreve/v4/pkg/filemanager/fs/dbfs"
 	"github.com/cloudreve/Cloudreve/v4/pkg/filemanager/manager"
+	"github.com/cloudreve/Cloudreve/v4/pkg/hashid"
+	"github.com/cloudreve/Cloudreve/v4/pkg/serializer"
 	ftpserver "github.com/fclairamb/ftpserverlib"
+	"github.com/gofrs/uuid"
 	"github.com/spf13/afero"
 )
 
@@ -113,6 +116,49 @@ func mapError(err error) error {
 	if ent.IsNotFound(err) {
 		return os.ErrNotExist
 	}
+
+	// Translate the business-level failures into the two errors ftpserverlib
+	// knows how to report precisely (errors.go getErrorCode):
+	//
+	//   ErrStorageExceeded   -> 552 Exceeded storage allocation
+	//   ErrFileNameNotAllowed -> 553 Requested action not taken (bad name)
+	//
+	// Without this every one of them collapsed into the caller's generic 550,
+	// so a client could not tell "your quota is full" from "that name is not
+	// allowed" from "the lock is held" — FileZilla and WinSCP show a quota
+	// prompt for 552 and a rename prompt for 553, both of which were
+	// unreachable. AppError implements error with a VALUE receiver and the
+	// constructors return it by value, so both forms must be matched.
+	var appErr *serializer.AppError
+	var appErrVal serializer.AppError
+	switch {
+	case errors.As(err, &appErr):
+		return mapAppErrorCode(appErr.Code, err)
+	case errors.As(err, &appErrVal):
+		return mapAppErrorCode(appErrVal.Code, err)
+	}
+	return err
+}
+
+// mapAppErrorCode maps a Cloudreve error code onto the FTP error the library
+// understands, or passes it through unchanged when there is no better reply.
+func mapAppErrorCode(code int, err error) error {
+	switch code {
+	case serializer.CodeInsufficientCapacity, serializer.CodeFileTooLarge:
+		// RFC 959 552: "Exceeded storage allocation". Covers both "the account
+		// has no room" and "this file is bigger than the policy allows" — FTP
+		// has one code for both, and clients treat it as "too big for here".
+		return errStorageExceeded
+	case serializer.CodeIllegalObjectName:
+		// RFC 959 553: "Requested action not taken. File name not allowed".
+		return errFileNameNotAllowed
+	case serializer.CodeLockConflict, serializer.CodeConflictUploadOngoing:
+		// FTP has no 423 Locked; 450 "requested file action not taken, file
+		// unavailable" is the closest transient-failure code, and 550 (the
+		// generic default) would tell the client to give up instead of retry
+		// (docs/ftp-plan.md §8 item 27).
+		return errFileBusy
+	}
 	return err
 }
 
@@ -143,6 +189,23 @@ func (s *session) Stat(name string) (os.FileInfo, error) {
 		// IsDir() on the wrapper and panic; surface a clean 550 instead.
 		s.dep.Logger().Warning("FTP Stat: nil file returned for uri=%v base=%v", uri, s.base)
 		return nil, os.ErrNotExist
+	}
+
+	// A file hidden from listings must not be probeable one path at a time.
+	// ReadDir filters violating files out (see the audit guard there), and
+	// RETR refuses to open them; but STAT/SIZE/MDTM/MLST all route through here
+	// and would otherwise confirm the name, size and mtime of a file the user
+	// is not allowed to see. Report "not exist" so a client cannot tell a
+	// hidden file from a missing one — the same indistinguishability WebDAV
+	// gets by simply omitting it from PROPFIND.
+	if target.Type() == types.FileTypeFile {
+		if auditErr := inventory.FileAuditEnsureAllowed(ctx, target.ID(), inventory.FileAuditActionWebDAVVisible); auditErr != nil {
+			var appErr serializer.AppError
+			if errors.As(auditErr, &appErr) && appErr.Code == serializer.CodeFileViolated {
+				return nil, os.ErrNotExist
+			}
+			return nil, mapError(auditErr)
+		}
 	}
 	return newFileInfo(target), nil
 }
@@ -221,6 +284,23 @@ func (s *session) ReadDir(name string) ([]os.FileInfo, error) {
 			// (docs/ftp-plan.md §8 item 70).
 			if s.cred.DisableSysFiles && strings.HasPrefix(f.Name(), ".") {
 				continue
+			}
+			// File audit guard: a violating file that WebDAV hides from
+			// listings must not appear over FTP either. RETR is already
+			// refused in transfer.go, but leaving the name and size visible
+			// still leaks that the file exists and how big it is — and
+			// clients that pre-fetch a listing would render it as downloadable
+			// until the open fails. Only files are filtered (a folder's
+			// children are judged individually), matching
+			// pkg/webdav/webdav.go:554.
+			if f.Type() == types.FileTypeFile {
+				if auditErr := inventory.FileAuditEnsureAllowed(ctx, f.ID(), inventory.FileAuditActionWebDAVVisible); auditErr != nil {
+					var appErr serializer.AppError
+					if errors.As(auditErr, &appErr) && appErr.Code == serializer.CodeFileViolated {
+						continue
+					}
+					return nil, mapError(auditErr)
+				}
 			}
 			out = append(out, newFileInfo(f))
 		}
@@ -322,6 +402,25 @@ func (s *session) mkdir(name string, all bool) error {
 	defer cancel()
 	fm := s.newManager(ctx)
 	defer fm.Recycle()
+
+	// Translate symbolic folders before creating, exactly as Stat/ReadDir/
+	// Remove/Rename all do (and as WebDAV's handleMkcol does at
+	// pkg/webdav/webdav.go:206). Without it, MKD inside a share surfaced as a
+	// symbolic folder creates the directory against the link instead of the
+	// real target — the same class of bug fixed for ReadDir
+	// (docs/ftp-plan.md §8 item 74).
+	//
+	// NotFound is expected and must NOT be treated as an error: the directory
+	// being created does not exist yet. Translation still returns the
+	// symbolic-folder-resolved URI in that case, so the create lands in the
+	// right place. This mirrors WebDAV's `if err != nil && !ent.IsNotFound(err)`.
+	_, createURI, err := fm.SharedAddressTranslation(ctx, uri)
+	if err != nil && !ent.IsNotFound(err) {
+		return mapError(err)
+	}
+	if createURI != nil {
+		uri = createURI
+	}
 
 	opts := []fs.Option{dbfs.WithErrorOnConflict()}
 	if !all {
@@ -477,9 +576,33 @@ func (s *session) Rename(oldname, newname string) error {
 	if _, dstURI, err := fm.SharedAddressTranslation(ctx, dst.DirUri()); err == nil {
 		dstFolderTranslated = dstURI
 	}
+	dstTranslated := dstFolderTranslated.JoinRaw(dst.Name())
 
-	if src.IsSame(dst, "") {
+	uid := hashid.EncodeUserID(s.dep.HashIDEncoder(), s.cred.User.ID)
+	if srcTranslated.IsSame(dstTranslated, uid) {
 		return mapError(os.ErrInvalid)
+	}
+	// Cross-directory rename is move-then-rename. Without this guard a RNTO
+	// into the source's own subtree (or into one of its ancestors) performs
+	// the move first and only then fails in Rename on a name collision,
+	// leaving the file at an unexpected path despite the 550 reply:
+	//
+	//   RNFR /a/b RNTO /a  -> /a/b is moved to /b, then Rename(/b, "a")
+	//                          collides with the existing /a. Client sees
+	//                          failure; /b now exists and /a/b is gone.
+	//
+	// Reject overlapping paths up front, before any mutation. This matches
+	// WebDAV's COPY/MOVE guard (pkg/webdav/webdav.go handleCopyMove).
+	if dstTranslated.EqualOrIsDescendantOf(srcTranslated, uid) ||
+		srcTranslated.EqualOrIsDescendantOf(dstTranslated, uid) {
+		return errForbidden
+	}
+
+	// A successful cross-directory rename ends with Rename(moved, dst.Name()).
+	// That final step fails on an existing target and leaves the first half of
+	// the operation applied. Reject the collision before moving anything.
+	if _, getErr := fm.Get(ctx, dstTranslated); getErr == nil {
+		return mapError(os.ErrExist)
 	}
 
 	if srcTranslated.DirUri().IsSame(dstFolderTranslated, "") {
@@ -493,6 +616,30 @@ func (s *session) Rename(oldname, newname string) error {
 	if _, err := fm.Get(ctx, dstFolderTranslated); err != nil {
 		return mapError(err)
 	}
+
+	// MoveOrCopy keeps the source name while moving. If the destination
+	// folder already has that name, the move hits the UNIQUE(file_children,
+	// name) constraint even though the requested RNTO name is free. Stage
+	// the move under a unique temporary name, then apply the final rename.
+	// The final name was already checked above, so this two-step flow does
+	// not introduce a new collision window at the destination.
+	if _, err := fm.Get(ctx, dstFolderTranslated.JoinRaw(srcTranslated.Name())); err == nil {
+		tmpName := dst.Name() + ".crftp-" + uuid.Must(uuid.NewV4()).String()
+		if _, err := fm.Rename(ctx, srcTranslated, tmpName); err != nil {
+			return mapError(err)
+		}
+		staged := srcTranslated.DirUri().JoinRaw(tmpName)
+		if err := fm.MoveOrCopy(ctx, []*fs.URI{staged}, dstFolderTranslated, false); err != nil {
+			// Best effort: put the source back under its original name.
+			_, _ = fm.Rename(ctx, staged, srcTranslated.Name())
+			return mapError(err)
+		}
+		if _, err := fm.Rename(ctx, dstFolderTranslated.JoinRaw(tmpName), dst.Name()); err != nil {
+			return mapError(err)
+		}
+		return nil
+	}
+
 	if err := fm.MoveOrCopy(ctx, []*fs.URI{srcTranslated}, dstFolderTranslated, false); err != nil {
 		return mapError(err)
 	}

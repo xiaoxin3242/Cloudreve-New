@@ -209,10 +209,13 @@ func WebDAVAuth() gin.HandlerFunc {
 			return
 		}
 
-		// 检查是否只读
+		// 检查是否只读。方法列表必须与网关侧 writeMethods
+		// (service/davgateway/gateway.go) 完全一致，否则只读账号能通过
+		// 主站直连执行网关会拦下的写操作。PROPPATCH 修改文件属性，是
+		// 名副其实的写操作，之前这里漏了。
 		if expectedUser.Edges.DavAccounts[0].Options.Enabled(int(types.DavAccountReadOnly)) {
 			switch c.Request.Method {
-			case http.MethodDelete, http.MethodPut, "MKCOL", "COPY", "MOVE", "LOCK", "UNLOCK":
+			case http.MethodDelete, http.MethodPut, "MKCOL", "COPY", "MOVE", "LOCK", "UNLOCK", "PROPPATCH":
 				c.Status(http.StatusForbidden)
 				c.Abort()
 				return

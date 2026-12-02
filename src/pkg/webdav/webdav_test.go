@@ -4,9 +4,16 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"net/http/httptest"
 	"testing"
+	"time"
 
+	"github.com/cloudreve/Cloudreve/v4/ent"
+	"github.com/cloudreve/Cloudreve/v4/inventory/types"
 	"github.com/cloudreve/Cloudreve/v4/pkg/filemanager/fs"
+	"github.com/cloudreve/Cloudreve/v4/pkg/filemanager/lock"
+	"github.com/cloudreve/Cloudreve/v4/pkg/filemanager/manager"
+	"github.com/gin-gonic/gin"
 )
 
 type copyMoveOperationsStub struct {
@@ -102,6 +109,312 @@ func TestPerformCopyMove(t *testing.T) {
 		}
 		if !operations.moveIsCopy {
 			t.Fatal("copy was executed as move")
+		}
+	})
+}
+
+// confirmLockStub isolates the two-resource confirmation path. The embedded
+// interface supplies the rest of FileManager; only ConfirmLock is exercised.
+type confirmLockStub struct {
+	manager.FileManager
+	srcReleases   int
+	dstReleases   int
+	srcErr        error
+	dstErr        error
+	dstSawSession bool
+	lockCalls     int
+	unlockCalls   int
+	lockErr       error
+}
+
+type stubLockSession struct{}
+
+func (stubLockSession) LastToken() string { return "stub-token" }
+
+func (s *confirmLockStub) ConfirmLock(ctx context.Context, _ fs.File, uri *fs.URI, tokens ...string) (func(), fs.LockSession, error) {
+	if _, probe := ctx.Value(ifProbeCtxKey{}).(bool); probe {
+		for _, token := range tokens {
+			if (token == "src-token" && uri.Name() == "src.txt") ||
+				(token == "dst-token" && uri.Name() == "dst.txt") {
+				return func() {}, nil, nil
+			}
+		}
+		return nil, nil, lock.ErrConfirmationFailed
+	}
+	expected := "src-token"
+	if uri.Name() != "src.txt" {
+		expected = "dst-token"
+		if _, ok := ctx.Value(fs.LockSessionCtxKey{}).(fs.LockSession); ok {
+			s.dstSawSession = true
+		}
+	}
+	matched := false
+	for _, token := range tokens {
+		if token == expected {
+			matched = true
+			break
+		}
+	}
+	if !matched {
+		return nil, nil, lock.ErrConfirmationFailed
+	}
+	if uri.Name() == "src.txt" {
+		if s.srcErr != nil {
+			return nil, nil, s.srcErr
+		}
+		return func() { s.srcReleases++ }, stubLockSession{}, nil
+	}
+	if _, ok := ctx.Value(fs.LockSessionCtxKey{}).(fs.LockSession); ok {
+		s.dstSawSession = true
+	}
+	if s.dstErr != nil {
+		return nil, nil, s.dstErr
+	}
+	return func() { s.dstReleases++ }, stubLockSession{}, nil
+}
+
+func (s *confirmLockStub) Lock(context.Context, time.Duration, *ent.User, bool, lock.Application, *fs.URI, string) (fs.LockSession, error) {
+	s.lockCalls++
+	if s.lockErr != nil {
+		return nil, s.lockErr
+	}
+	return stubLockSession{}, nil
+}
+
+func (s *confirmLockStub) Unlock(_ context.Context, tokens ...string) error {
+	s.unlockCalls += len(tokens)
+	return nil
+}
+
+func confirmLockTestContext(t *testing.T, ifHeader string) *gin.Context {
+	t.Helper()
+	c, _ := gin.CreateTestContext(httptest.NewRecorder())
+	c.Request = httptest.NewRequest("MOVE", "/dav/src.txt", nil)
+	c.Request.Header.Set("If", ifHeader)
+	return c
+}
+
+func TestConfirmLockReleasesSourceOnDestinationFailure(t *testing.T) {
+	src := mustWebDAVTestURI(t, "cloudreve://my/src.txt")
+	dst := mustWebDAVTestURI(t, "cloudreve://my/dst.txt")
+
+	tests := []struct {
+		name       string
+		dstErr     error
+		wantStatus int
+	}{
+		{
+			name:       "destination token mismatch",
+			dstErr:     lock.ErrConfirmationFailed,
+			wantStatus: http.StatusPreconditionFailed,
+		},
+		{
+			name:       "destination confirmation error",
+			dstErr:     errors.New("backend failure"),
+			wantStatus: http.StatusInternalServerError,
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			stub := &confirmLockStub{dstErr: test.dstErr}
+			release, _, status, err := confirmLock(
+				confirmLockTestContext(t, "(<src-token><dst-token>)"), stub, nil, nil, nil, src, dst,
+			)
+			if err == nil || status != test.wantStatus {
+				t.Fatalf("unexpected failure: status=%d err=%v", status, err)
+			}
+			if release != nil {
+				t.Fatal("a failed confirmation must not return a release function")
+			}
+			if stub.srcReleases != 1 {
+				t.Fatalf("source lock was not released: count=%d", stub.srcReleases)
+			}
+			if stub.dstReleases != 0 {
+				t.Fatalf("destination lock was released on failure: count=%d", stub.dstReleases)
+			}
+			if !stub.dstSawSession {
+				t.Fatal("destination confirmation did not receive the source lock session")
+			}
+		})
+	}
+}
+
+func TestConfirmLockReleasesBothOnSuccess(t *testing.T) {
+	src := mustWebDAVTestURI(t, "cloudreve://my/src.txt")
+	dst := mustWebDAVTestURI(t, "cloudreve://my/dst.txt")
+	stub := &confirmLockStub{}
+
+	release, _, status, err := confirmLock(
+		confirmLockTestContext(t, "(<src-token><dst-token>)"), stub, nil, nil, nil, src, dst,
+	)
+	if err != nil || status != 0 || release == nil {
+		t.Fatalf("unexpected result: status=%d err=%v releaseNil=%t", status, err, release == nil)
+	}
+	release()
+	if stub.srcReleases != 1 || stub.dstReleases != 1 {
+		t.Fatalf("unexpected release counts: src=%d dst=%d", stub.srcReleases, stub.dstReleases)
+	}
+	if !stub.dstSawSession {
+		t.Fatal("destination confirmation did not receive the source lock session")
+	}
+}
+
+type copyCollectionDepthZeroStub struct {
+	calls     []string
+	deleteErr error
+	createErr error
+}
+
+func (s *copyCollectionDepthZeroStub) Delete(context.Context, []*fs.URI, ...fs.Option) error {
+	s.calls = append(s.calls, "delete")
+	return s.deleteErr
+}
+
+func (s *copyCollectionDepthZeroStub) Create(_ context.Context, _ *fs.URI, fileType types.FileType, _ ...fs.Option) (fs.File, error) {
+	s.calls = append(s.calls, "create")
+	if fileType != types.FileTypeFolder {
+		return nil, errors.New("not a folder")
+	}
+	return nil, s.createErr
+}
+
+func confirmLockTaggedTestContext(t *testing.T, ifHeader, destination string) *gin.Context {
+	t.Helper()
+	c := confirmLockTestContext(t, ifHeader)
+	c.Request.Host = "example.com"
+	if destination != "" {
+		c.Request.Header.Set("Destination", destination)
+	}
+	return c
+}
+
+func TestConfirmLockTaggedIfList(t *testing.T) {
+	src := mustWebDAVTestURI(t, "cloudreve://my/src.txt")
+	dst := mustWebDAVTestURI(t, "cloudreve://my/dst.txt")
+
+	tests := []struct {
+		name        string
+		ifHeader    string
+		destination string
+		wantStatus  int
+	}{
+		{
+			name:       "source tag accepts source token",
+			ifHeader:   "</dav/src.txt> (<src-token>)",
+			wantStatus: 0,
+		},
+		{
+			name:        "destination tag accepts destination token",
+			ifHeader:    "</dav/dst.txt> (<dst-token>)",
+			destination: "http://example.com/dav/dst.txt",
+			wantStatus:  0,
+		},
+		{
+			name:        "destination tag rejects source token",
+			ifHeader:    "</dav/dst.txt> (<src-token>)",
+			destination: "http://example.com/dav/dst.txt",
+			wantStatus:  http.StatusPreconditionFailed,
+		},
+		{
+			name:       "unrelated tag is ignored",
+			ifHeader:   "</dav/other.txt> (<src-token>)",
+			wantStatus: http.StatusPreconditionFailed,
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			stub := &confirmLockStub{}
+			release, _, status, err := confirmLock(
+				confirmLockTaggedTestContext(t, test.ifHeader, test.destination), stub, nil, nil, nil, src, dst,
+			)
+			if test.wantStatus == 0 {
+				if err != nil || status != 0 || release == nil {
+					t.Fatalf("unexpected result: status=%d err=%v releaseNil=%t", status, err, release == nil)
+				}
+				release()
+				return
+			}
+			if err == nil || status != test.wantStatus || release != nil {
+				t.Fatalf("unexpected result: status=%d err=%v releaseNil=%t", status, err, release == nil)
+			}
+		})
+	}
+}
+
+func TestConfirmLockNotCondition(t *testing.T) {
+	src := mustWebDAVTestURI(t, "cloudreve://my/src.txt")
+	dst := mustWebDAVTestURI(t, "cloudreve://my/dst.txt")
+
+	t.Run("absent token allows the request", func(t *testing.T) {
+		stub := &confirmLockStub{}
+		release, _, status, err := confirmLock(
+			confirmLockTestContext(t, "(Not <unrelated-token>)"), stub, nil, nil, nil, src, dst,
+		)
+		if err != nil || status != 0 || release == nil {
+			t.Fatalf("unexpected result: status=%d err=%v releaseNil=%t", status, err, release == nil)
+		}
+		if stub.lockCalls != 2 {
+			t.Fatalf("expected temporary locks for both targets, got %d", stub.lockCalls)
+		}
+		release()
+		if stub.unlockCalls != 2 {
+			t.Fatalf("expected temporary locks to be released, got %d", stub.unlockCalls)
+		}
+	})
+
+	t.Run("present token rejects the request", func(t *testing.T) {
+		for _, token := range []string{"src-token", "dst-token"} {
+			t.Run(token, func(t *testing.T) {
+				stub := &confirmLockStub{}
+				release, _, status, err := confirmLock(
+					confirmLockTestContext(t, "(Not <"+token+">)"), stub, nil, nil, nil, src, dst,
+				)
+				if err == nil || status != http.StatusPreconditionFailed || release != nil {
+					t.Fatalf("unexpected result: status=%d err=%v releaseNil=%t", status, err, release == nil)
+				}
+				if stub.lockCalls != 0 || stub.unlockCalls != 0 {
+					t.Fatalf("unexpected temporary lock calls: lock=%d unlock=%d", stub.lockCalls, stub.unlockCalls)
+				}
+			})
+		}
+	})
+}
+
+func TestPerformCopyCollectionDepthZero(t *testing.T) {
+	dst := mustWebDAVTestURI(t, "cloudreve://my/copy")
+
+	t.Run("new destination", func(t *testing.T) {
+		stub := &copyCollectionDepthZeroStub{}
+		status, err := performCopyCollectionDepthZero(context.Background(), stub, dst, true, false)
+		if err != nil || status != http.StatusCreated {
+			t.Fatalf("unexpected result: status=%d err=%v", status, err)
+		}
+		if got := stub.calls; len(got) != 1 || got[0] != "create" {
+			t.Fatalf("unexpected operations: %v", got)
+		}
+	})
+
+	t.Run("overwrite existing", func(t *testing.T) {
+		stub := &copyCollectionDepthZeroStub{}
+		status, err := performCopyCollectionDepthZero(context.Background(), stub, dst, true, true)
+		if err != nil || status != http.StatusNoContent {
+			t.Fatalf("unexpected result: status=%d err=%v", status, err)
+		}
+		if got := stub.calls; len(got) != 2 || got[0] != "delete" || got[1] != "create" {
+			t.Fatalf("unexpected operations: %v", got)
+		}
+	})
+
+	t.Run("overwrite disabled", func(t *testing.T) {
+		stub := &copyCollectionDepthZeroStub{}
+		status, err := performCopyCollectionDepthZero(context.Background(), stub, dst, false, true)
+		if status != http.StatusPreconditionFailed || !errors.Is(err, errDestinationExists) {
+			t.Fatalf("unexpected result: status=%d err=%v", status, err)
+		}
+		if len(stub.calls) != 0 {
+			t.Fatalf("unexpected operations: %v", stub.calls)
 		}
 	})
 }

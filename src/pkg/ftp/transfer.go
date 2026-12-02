@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/cloudreve/Cloudreve/v4/application/dependency"
+	"github.com/cloudreve/Cloudreve/v4/ent"
 	"github.com/cloudreve/Cloudreve/v4/inventory"
 	"github.com/cloudreve/Cloudreve/v4/inventory/types"
 	"github.com/cloudreve/Cloudreve/v4/pkg/filemanager/fs"
@@ -51,6 +52,19 @@ func newDownloadHandle(s *session, uri *fs.URI, offset int64) (*downloadHandle, 
 	fm := s.newManager(ctx)
 	defer fm.Recycle()
 
+	// Every early return must release the context. s.ctx() derives from
+	// context.Background(), which is never cancelled, so a leaked child stays
+	// in its parent's children map for the life of the process — one entry per
+	// failed RETR. A client repeatedly opening a folder, a missing path or an
+	// audit-blocked file would grow that map without bound. Ownership passes to
+	// the handle only on the success path, where Close() calls cancel.
+	release := true
+	defer func() {
+		if release {
+			cancel()
+		}
+	}()
+
 	target, _, err := fm.SharedAddressTranslation(ctx, uri)
 	if err != nil {
 		return nil, mapError(err)
@@ -70,14 +84,27 @@ func newDownloadHandle(s *session, uri *fs.URI, offset int64) (*downloadHandle, 
 		return nil, err
 	}
 
+	// Apply the user group's speed limit, as WebDAV does
+	// (pkg/webdav/webdav.go:382). Without this a group capped at e.g. 1 MB/s
+	// could be bypassed entirely by mounting the same account over FTP instead
+	// of WebDAV — the cap would only apply to one of the two protocols.
+	//
+	// cred.User is nil on slave sessions: those relay every read to the
+	// master's /dav endpoint, where the limit is applied by the WebDAV
+	// handler, so skipping here is correct rather than a gap.
+	if s.cred.User != nil && s.cred.User.Edges.Group != nil {
+		es.Apply(entitysource.WithSpeedLimit(int64(s.cred.User.Edges.Group.SpeedLimit)))
+	}
+
 	if offset > 0 {
 		if _, err := es.Seek(offset, io.SeekStart); err != nil {
 			_ = es.Close()
-			cancel()
 			return nil, err
 		}
 	}
 
+	// Success: the handle owns the context now and Close() releases it.
+	release = false
 	return &downloadHandle{s: s, uri: uri, es: es, cancel: cancel}, nil
 }
 
@@ -203,9 +230,26 @@ func (h *uploadHandle) Close() error {
 	fm := h.s.newManager(ctx)
 	defer fm.Recycle()
 
+	// Translate symbolic folders before writing, same as every other FTP
+	// entry point (Stat/ReadDir/Remove/Rename/mkdir) and as WebDAV's handlePut
+	// does. Without it a STOR into a share surfaced as a symbolic folder
+	// writes against the link rather than the real target.
+	//
+	// NotFound is expected here: STOR normally targets a file that does not
+	// exist yet. Only real failures abort; the resolved URI is still returned
+	// for the missing-path case, so a symbolic-folder upload lands correctly.
+	uri := h.uri
+	_, translated, transErr := fm.SharedAddressTranslation(ctx, uri)
+	if transErr != nil && !ent.IsNotFound(transErr) {
+		return mapError(transErr)
+	}
+	if translated != nil {
+		uri = translated
+	}
+
 	// File audit guard: overwriting an existing violating file is blocked
 	// unless its audit record allows WebDAV modification (same as PUT).
-	if existing, getErr := fm.Get(ctx, h.uri); getErr == nil && existing.Type() == types.FileTypeFile {
+	if existing, getErr := fm.Get(ctx, uri); getErr == nil && existing.Type() == types.FileTypeFile {
 		if err := inventory.FileAuditEnsureAllowed(ctx, existing.ID(), inventory.FileAuditActionWebDAVModify); err != nil {
 			return err
 		}
@@ -215,7 +259,7 @@ func (h *uploadHandle) Close() error {
 	// upload (encryption pipeline, write intent) → complete.
 	_, err = fm.Update(ctx, &fs.UploadRequest{
 		Props: &fs.UploadProps{
-			Uri:  h.uri,
+			Uri:  uri,
 			Size: size,
 		},
 		Mode: fs.ModeOverwrite,
@@ -223,7 +267,7 @@ func (h *uploadHandle) Close() error {
 	})
 	if err != nil {
 		// Roll back any placeholder created for this upload.
-		_ = fm.CancelUploadSession(ctx, h.uri, "")
+		_ = fm.CancelUploadSession(ctx, uri, "")
 		return mapError(err)
 	}
 	return nil

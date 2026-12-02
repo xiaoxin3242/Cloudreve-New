@@ -1,6 +1,8 @@
 package webdav
 
 import (
+	"errors"
+	"net/http"
 	"strings"
 	"time"
 
@@ -11,8 +13,8 @@ import (
 	"github.com/cloudreve/Cloudreve/v4/pkg/filemanager/fs"
 	"github.com/cloudreve/Cloudreve/v4/pkg/filemanager/manager"
 	"github.com/cloudreve/Cloudreve/v4/pkg/serializer"
-	"github.com/gofrs/uuid"
 	"github.com/gin-gonic/gin"
+	"github.com/gofrs/uuid"
 )
 
 // DavWriteIntentPrefix is the KV key prefix for WebDAV gateway write-intent
@@ -36,8 +38,14 @@ func GatewayPrepare(c *gin.Context, user *ent.User, fm manager.FileManager, davP
 		c.Request.Header.Del("If")
 	}
 
-	_, reqPath, _, err := stripPrefix(davPath, user)
+	_, reqPath, status, err := stripPrefix(davPath, user)
 	if err != nil {
+		// Preserve the denial reason: a dot-path blocked by the
+		// "block system files" option must map to 403 just like it does on
+		// the master's direct WebDAV path, not to a generic 400 param error.
+		if errors.Is(err, errSystemFileDisabled) || status == http.StatusForbidden {
+			return nil, serializer.NewError(serializer.CodeNoPermissionErr, "system files are disabled for this account", err)
+		}
 		return nil, serializer.NewError(serializer.CodeParamErr, "invalid dav path", err)
 	}
 

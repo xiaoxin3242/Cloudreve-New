@@ -21,12 +21,20 @@ const davGatewayProbeCacheTTL = 300
 
 // DavGatewayNode is a WebDAV slave gateway node exposed to the end user.
 type DavGatewayNode struct {
-	ID        string `json:"id"`         // hashid encoded node id
-	Name      string `json:"name"`       // node name
-	ServerURL string `json:"server_url"` // mount URL prefix: <publicURL>/dav/<accountURI>/
-	Weight    int    `json:"weight"`     // allocation weight
-	Preferred bool   `json:"preferred"`  // current persisted default node
-	Available bool   `json:"available"`  // gateway reachability probe result
+	ID string `json:"id"` // hashid encoded node id
+	// Name of the gateway node.
+	Name string `json:"name"`
+	// ServerURL is the mount prefix a client should point at. It deliberately
+	// stops at "/dav/": the gateway relays the request path verbatim to the
+	// master (service/davgateway/gateway.go proxyToMaster), and the master
+	// treats everything after /dav/ as a path relative to the account root
+	// (pkg/webdav/webdav.go stripPrefix -> base.JoinRaw). Appending the
+	// account URI here produced "/dav/cloudreve://my/", which the master
+	// resolves as a literal folder named "cloudreve:" and answers 404.
+	ServerURL string `json:"server_url"`
+	Weight    int    `json:"weight"`    // allocation weight
+	Preferred bool   `json:"preferred"` // current persisted default node
+	Available bool   `json:"available"` // gateway reachability probe result
 }
 
 // DavGatewaySettings is the response for the personal WebDAV gateway page.
@@ -112,7 +120,6 @@ func GetDavGatewayNodes(c *gin.Context) (*DavGatewaySettings, error) {
 	if err != nil {
 		return nil, err
 	}
-	accountURI := strings.Trim(account.URI, "/")
 
 	// Resolve or allocate the preferred node.
 	preferredID := 0
@@ -148,7 +155,7 @@ func GetDavGatewayNodes(c *gin.Context) (*DavGatewaySettings, error) {
 		entry := &DavGatewayNode{
 			ID:        hashid.EncodeNodeID(hasher, n.ID),
 			Name:      n.Name,
-			ServerURL: strings.TrimSuffix(publicURL, "/") + "/dav/" + accountURI + "/",
+			ServerURL: strings.TrimSuffix(publicURL, "/") + "/dav/",
 			Weight:    n.Weight,
 			Preferred: n.ID == preferredID,
 		}

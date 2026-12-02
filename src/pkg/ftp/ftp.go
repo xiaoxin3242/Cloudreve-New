@@ -9,6 +9,7 @@ import (
 	"github.com/cloudreve/Cloudreve/v4/application/dependency"
 	"github.com/cloudreve/Cloudreve/v4/ent"
 	"github.com/cloudreve/Cloudreve/v4/inventory/types"
+	ftpserver "github.com/fclairamb/ftpserverlib"
 	"github.com/spf13/afero"
 )
 
@@ -87,6 +88,23 @@ var (
 	ErrForbidden = errors.New("forbidden")
 	// ErrResumeUpload rejected by design (docs/ftp-plan.md §3).
 	ErrResumeUpload = errors.New("resume upload not supported")
+
+	// errStorageExceeded / errFileNameNotAllowed / errFileBusy are the library's
+	// own sentinels or equivalents: ftpserverlib's getErrorCode switches on
+	// exactly these two (errors.go:17) to emit 552 and 553, which is why they
+	// must be the exact library values rather than local copies.
+	//
+	// errStorageExceeded -> 552 Exceeded storage allocation (quota full, or the
+	//   file is larger than the storage policy permits).
+	// errFileNameNotAllowed -> 553 Requested action not taken, file name not
+	//   allowed (name rejected by Cloudreve's naming policy).
+	errStorageExceeded    = ftpserver.ErrStorageExceeded
+	errFileNameNotAllowed = ftpserver.ErrFileNameNotAllowed
+	// errFileBusy is used for lock conflicts and concurrent uploads of the same
+	// URI. ftpserverlib has no code for it (getErrorCode only special-cases the
+	// two sentinels above), so it surfaces as the generic 550; the error text
+	// is what tells the operator it was a lock, not a bad path.
+	errFileBusy = errors.New("file is busy: locked or upload in progress")
 	// errAuthFailed legacy alias.
 	errAuthFailed = ErrAuthFailed
 	// errRateLimited legacy alias.

@@ -136,6 +136,33 @@ func authenticateCredentials(ctx context.Context, dep dependency.Dep, username, 
 		return nil, serializer.NewError(serializer.CodeInternalSetting, "Failed to get master node", err)
 	}
 
+	// The master site URL and the slave's own node ID must ride on the context
+	// for DavAuth (pkg/cluster/node.go:187 reads it via
+	// MasterSiteUrlFromContext). For a request the master relayed to us they
+	// are already there, injected from the X-Cr-Site-Url / X-Cr-Node-Id
+	// headers by middleware.InitializeHandlingSlave. But a client talking to
+	// the slave directly (which is the whole point of a gateway node) sends no
+	// such headers: without this fallback MasterSiteUrlFromContext returns "",
+	// routes.MasterDavGatewayUrl("") resolves to a host-less path, and the RPC
+	// fails with a bare 500 on every authenticated request.
+	//
+	// The KV cache holds the same pair, persisted the first time the master
+	// contacted this node (config push, ping, or any relayed request), so fall
+	// back to it when the context has no value.
+	if cluster.MasterSiteUrlFromContext(ctx) == "" {
+		meta, ok := getGatewayMeta(dep)
+		if !ok {
+			// Cold slave: the master has never contacted this node, so we do
+			// not know where the master lives. Report CodeMasterNotFound so
+			// applyAuthError answers 503 "retry later" instead of letting
+			// DavAuth fail with an opaque 500 on a host-less URL.
+			return nil, serializer.NewError(serializer.CodeMasterNotFound,
+				"gateway is not ready yet: no master metadata cached", nil)
+		}
+		ctx = context.WithValue(ctx, cluster.SlaveNodeIDCtx{}, meta.NodeID)
+		ctx = context.WithValue(ctx, cluster.MasterSiteUrlCtx{}, meta.MasterURL)
+	}
+
 	res, err := node.DavAuth(ctx, &fs.StatelessDavAuthService{
 		Username: username,
 		Password: password,
@@ -151,7 +178,11 @@ func authenticateCredentials(ctx context.Context, dep dependency.Dep, username, 
 
 var writeMethods = map[string]bool{
 	"PUT": true, "MKCOL": true, "DELETE": true, "MOVE": true,
-	"COPY": true, "LOCK": true, "UNLOCK": true, "PROPPATCH": true, "POST": true,
+	"COPY": true, "LOCK": true, "UNLOCK": true, "PROPPATCH": true,
+	// POST is deliberately absent: on the master it goes through
+	// handleGetHeadPost, i.e. the same read-only path as GET/HEAD. Treating
+	// it as a write here made read-only accounts fail on plain downloads
+	// performed by clients that use POST, while the master allowed them.
 }
 
 // Handler is the entry of the slave WebDAV gateway: Basic auth via master,

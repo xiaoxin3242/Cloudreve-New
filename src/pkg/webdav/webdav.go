@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/url"
 	"path"
+	"strconv"
 	"strings"
 	"time"
 
@@ -31,7 +32,6 @@ import (
 	"github.com/cloudreve/Cloudreve/v4/pkg/serializer"
 	"github.com/cloudreve/Cloudreve/v4/pkg/util"
 	"github.com/gin-gonic/gin"
-	"github.com/samber/lo"
 	"golang.org/x/tools/container/intsets"
 )
 
@@ -48,6 +48,21 @@ func stripPrefix(p string, u *ent.User) (string, *fs.URI, int, error) {
 	prefix := davPrefix
 	if r := strings.TrimPrefix(p, prefix); len(r) < len(p) {
 		r = strings.TrimPrefix(r, fs.Separator)
+		// Enforce "block system files" here, at the single choke point every
+		// WebDAV operation passes through. Previously only handlePut and the
+		// gateway prepare checked it, and only the LAST path segment: a
+		// read-only probe of GET /.secret/config (or PROPFIND of a parent
+		// listing dot-entries) sailed straight through, while FTP rejected
+		// the same path in pathToURI. Match FTP's IsSystemPath semantics:
+		// any dot-prefixed segment anywhere in the path is forbidden.
+		// (docs/ftp-plan.md §8 item 94)
+		if u.Edges.DavAccounts[0].Options.Enabled(int(types.DavAccountDisableSysFiles)) {
+			for _, seg := range strings.Split(r, fs.Separator) {
+				if strings.HasPrefix(seg, ".") {
+					return "", nil, http.StatusForbidden, errSystemFileDisabled
+				}
+			}
+		}
 		candidate := base.JoinRaw(util.RemoveSlash(r))
 		// Malformed paths (e.g. crafted ".." segments) must never escape the
 		// WebDAV account root directory. (upstream 6193d04f)
@@ -103,6 +118,194 @@ func ServeHTTP(c *gin.Context) {
 	}
 }
 
+type ifProbeCtxKey struct{}
+
+// tokenLocksResource probes the lock table for a state token on one resource.
+// ConfirmLock is used as a read-only probe here: it holds the matching node
+// only until release is called, which happens immediately. A private context
+// key lets tests distinguish probes from the real confirmation call.
+func tokenLocksResource(fm manager.FileManager, anc fs.File, uri *fs.URI, token string) bool {
+	if token == "" {
+		return false
+	}
+	ctx := context.WithValue(context.Background(), ifProbeCtxKey{}, true)
+	release, _, err := fm.ConfirmLock(ctx, anc, uri, token)
+	if err != nil {
+		return false
+	}
+	if release != nil {
+		release()
+	}
+	return true
+}
+
+// evaluateIfListOn applies one state list to a single resource. It is used for
+// tagged If lists, whose resource tag names the resource being evaluated.
+func evaluateIfListOn(fm manager.FileManager, anc fs.File, uri *fs.URI, l ifList) ([]string, bool) {
+	var positive []string
+	for _, condition := range l.conditions {
+		if condition.Token == "" {
+			return nil, false
+		}
+		present := tokenLocksResource(fm, anc, uri, condition.Token)
+		if condition.Not {
+			if present {
+				return nil, false
+			}
+			continue
+		}
+		positive = append(positive, condition.Token)
+	}
+	return positive, true
+}
+
+// evaluateIfList applies one state list to the request targets. Positive
+// tokens are returned for the real lock confirmation; a Not condition is
+// satisfied only when its token is absent from every target. ETag conditions
+// are not supported by this server and make the list fail, matching the
+// previous behaviour of passing an empty token to ConfirmLock.
+func evaluateIfList(fm manager.FileManager, srcAnc, dstAnc fs.File, src, dst *fs.URI, l ifList) ([]string, bool) {
+	var positive []string
+	for _, condition := range l.conditions {
+		if condition.Token == "" {
+			return nil, false
+		}
+		present := false
+		if src != nil && tokenLocksResource(fm, srcAnc, src, condition.Token) {
+			present = true
+		}
+		if dst != nil && tokenLocksResource(fm, dstAnc, dst, condition.Token) {
+			present = true
+		}
+		if condition.Not {
+			if present {
+				return nil, false
+			}
+			continue
+		}
+		positive = append(positive, condition.Token)
+	}
+	return positive, true
+}
+
+// confirmLockWithoutTokens checks that the request targets are unlocked by
+// taking temporary locks that are released at the end of the HTTP request.
+func confirmLockWithoutTokens(c context.Context, fm manager.FileManager, user *ent.User, srcAnc, dstAnc fs.File, src, dst *fs.URI) (func(), fs.LockSession, int, error) {
+	_ = srcAnc
+	_ = dstAnc
+	srcToken, dstToken := "", ""
+	ap := fs.LockApp(fs.ApplicationDAV)
+	var (
+		ctx context.Context = c
+		ls  fs.LockSession
+		err error
+	)
+	if src != nil {
+		ls, err = fm.Lock(ctx, -1, user, true, ap, src, "")
+		if err != nil {
+			return nil, nil, purposeStatusCodeFromError(err), err
+		}
+		srcToken = ls.LastToken()
+		ctx = fs.LockSessionToContext(ctx, ls)
+	}
+
+	if dst != nil {
+		ls, err = fm.Lock(ctx, -1, user, true, ap, dst, "")
+		if err != nil {
+			if src != nil {
+				_ = fm.Unlock(ctx, srcToken)
+			}
+			return nil, nil, purposeStatusCodeFromError(err), err
+		}
+		dstToken = ls.LastToken()
+		ctx = fs.LockSessionToContext(ctx, ls)
+	}
+
+	return func() {
+		if dstToken != "" {
+			_ = fm.Unlock(ctx, dstToken)
+		}
+		if srcToken != "" {
+			_ = fm.Unlock(ctx, srcToken)
+		}
+	}, ls, 0, nil
+}
+
+// confirmLockWithTokens confirms positive state tokens on the given targets.
+// A failed confirmation is reported as 412 so the caller can try the next
+// state list; other backend errors are returned as-is.
+func confirmLockWithTokens(c context.Context, fm manager.FileManager, srcAnc, dstAnc fs.File, src, dst *fs.URI, tokens []string) (func(), fs.LockSession, int, error) {
+	var (
+		releaseSrc = func() {}
+		releaseDst = func() {}
+		ls         fs.LockSession
+		err        error
+		// Both ConfirmLock calls must share ONE session. dbfs.ConfirmLock
+		// creates a fresh LockSession if the context has none, so passing
+		// c to both calls left the source token in a session that was
+		// thrown away when dst overwrote ls. The subsequent MoveOrCopy
+		// then saw the still-existing source lock as a conflict (423)
+		// after performCopyMove had already deleted the destination.
+		ctx context.Context = c
+	)
+	if src != nil {
+		releaseSrc, ls, err = fm.ConfirmLock(ctx, srcAnc, src, tokens...)
+		if errors.Is(err, lock.ErrConfirmationFailed) {
+			return nil, nil, http.StatusPreconditionFailed, ErrLocked
+		}
+		if err != nil {
+			return nil, nil, purposeStatusCodeFromError(err), err
+		}
+		if ls != nil {
+			ctx = fs.LockSessionToContext(ctx, ls)
+		}
+	}
+
+	if dst != nil {
+		releaseDst, ls, err = fm.ConfirmLock(ctx, dstAnc, dst, tokens...)
+		if errors.Is(err, lock.ErrConfirmationFailed) {
+			// ConfirmLock holds the matched lock node until its release
+			// func is called. Dropping the source release here would leave
+			// its lock held forever: hold() removes it from the expiry heap,
+			// lookup() skips held nodes, and Unlock() returns ErrLocked.
+			releaseSrc()
+			return nil, nil, http.StatusPreconditionFailed, ErrLocked
+		}
+		if err != nil {
+			releaseSrc()
+			return nil, nil, purposeStatusCodeFromError(err), err
+		}
+		if ls != nil {
+			ctx = fs.LockSessionToContext(ctx, ls)
+		}
+	}
+
+	return func() {
+		releaseDst()
+		releaseSrc()
+	}, ls, 0, nil
+}
+
+// ifResourceTagMatches reports whether an If resource tag names the given
+// request path. Both absolute URIs and bare paths are accepted.
+func ifResourceTagMatches(c *gin.Context, tag, resourcePath string) bool {
+	if tag == "" || resourcePath == "" {
+		return false
+	}
+	u, err := url.Parse(tag)
+	if err != nil {
+		return false
+	}
+	if u.Host != "" && !strings.EqualFold(u.Host, c.Request.Host) {
+		return false
+	}
+	p := u.Path
+	if p == "" {
+		p = tag
+	}
+	return path.Clean(p) == path.Clean(resourcePath)
+}
+
 func confirmLock(c *gin.Context, fm manager.FileManager, user *ent.User, srcAnc, dstAnc fs.File, src, dst *fs.URI) (func(), fs.LockSession, int, error) {
 	hdr := c.Request.Header.Get("If")
 	if hdr == "" {
@@ -111,84 +314,124 @@ func confirmLock(c *gin.Context, fm manager.FileManager, user *ent.User, srcAnc,
 		// the resources aren't locked by another client, so we create temporary
 		// locks that would conflict with another client's locks. These temporary
 		// locks are unlocked at the end of the HTTP request.
-		srcToken, dstToken := "", ""
-		ap := fs.LockApp(fs.ApplicationDAV)
-		var (
-			ctx context.Context = c
-			ls  fs.LockSession
-			err error
-		)
-		if src != nil {
-			ls, err = fm.Lock(ctx, -1, user, true, ap, src, "")
-			if err != nil {
-				return nil, nil, purposeStatusCodeFromError(err), err
-			}
-			srcToken = ls.LastToken()
-			ctx = fs.LockSessionToContext(ctx, ls)
-		}
-
-		if dst != nil {
-			ls, err = fm.Lock(ctx, -1, user, true, ap, dst, "")
-			if err != nil {
-				if src != nil {
-					_ = fm.Unlock(ctx, srcToken)
-				}
-				return nil, nil, purposeStatusCodeFromError(err), err
-			}
-			dstToken = ls.LastToken()
-			ctx = fs.LockSessionToContext(ctx, ls)
-		}
-
-		return func() {
-			if dstToken != "" {
-				_ = fm.Unlock(ctx, dstToken)
-			}
-			if srcToken != "" {
-				_ = fm.Unlock(ctx, srcToken)
-			}
-		}, ls, 0, nil
+		return confirmLockWithoutTokens(c, fm, user, srcAnc, dstAnc, src, dst)
 	}
 
 	ih, ok := parseIfHeader(hdr)
 	if !ok {
 		return nil, nil, http.StatusBadRequest, errInvalidIfHeader
 	}
+	dstPath := ""
+	if dest := c.Request.Header.Get("Destination"); dest != "" {
+		if u, err := url.Parse(dest); err == nil {
+			dstPath = u.Path
+		}
+	}
+
 	// ih is a disjunction (OR) of ifLists, so any ifList will do.
+	var lastConflict error
 	for _, l := range ih.lists {
-		var (
-			releaseSrc = func() {}
-			releaseDst = func() {}
-			ls         fs.LockSession
-			err        error
-		)
-		if src != nil {
-			releaseSrc, ls, err = fm.ConfirmLock(c, srcAnc, src, lo.Map(l.conditions, func(c Condition, index int) string {
-				return c.Token
-			})...)
-			if errors.Is(err, lock.ErrConfirmationFailed) {
+		if l.resourceTag != "" {
+			// A tagged state list is evaluated against the tagged resource,
+			// not against every target of the request (RFC 4918 §10.4.2).
+			srcTagged := ifResourceTagMatches(c, l.resourceTag, c.Request.URL.Path)
+			dstTagged := ifResourceTagMatches(c, l.resourceTag, dstPath)
+			if !srcTagged && !dstTagged {
 				continue
 			}
-			if err != nil {
-				return nil, nil, purposeStatusCodeFromError(err), err
-			}
-		}
 
-		if dst != nil {
-			releaseDst, ls, err = fm.ConfirmLock(c, dstAnc, dst, lo.Map(l.conditions, func(c Condition, index int) string {
-				return c.Token
-			})...)
-			if errors.Is(err, lock.ErrConfirmationFailed) {
+			var (
+				anc, otherAnc fs.File
+				target, other *fs.URI
+			)
+			if srcTagged {
+				anc, target = srcAnc, src
+				otherAnc, other = dstAnc, dst
+			} else {
+				anc, target = dstAnc, dst
+				otherAnc, other = srcAnc, src
+			}
+
+			tokens, ok := evaluateIfListOn(fm, anc, target, l)
+			if !ok {
 				continue
 			}
-			if err != nil {
-				return nil, nil, purposeStatusCodeFromError(err), err
+			var (
+				releaseConfirmed func()
+				ls               fs.LockSession
+				status           int
+				err              error
+			)
+			if len(tokens) == 0 {
+				releaseConfirmed, ls, status, err = confirmLockWithoutTokens(c, fm, user, anc, nil, target, nil)
+			} else {
+				releaseConfirmed, ls, status, err = confirmLockWithTokens(c, fm, anc, nil, target, nil, tokens)
 			}
+			if err != nil {
+				if status == http.StatusLocked {
+					lastConflict = err
+					continue
+				}
+				if status == http.StatusPreconditionFailed {
+					continue
+				}
+				return nil, nil, status, err
+			}
+
+			// The untagged resource still needs an ordinary lock-conflict
+			// check; a token belonging only to the tagged resource must not
+			// authorise a write to a locked source or destination.
+			releaseOther := func() {}
+			if other != nil {
+				releaseOther, _, status, err = confirmLockWithoutTokens(c, fm, user, otherAnc, nil, other, nil)
+				if err != nil {
+					releaseConfirmed()
+					if status == http.StatusLocked {
+						lastConflict = err
+						continue
+					}
+					return nil, nil, status, err
+				}
+			}
+			return func() {
+				releaseConfirmed()
+				releaseOther()
+			}, ls, 0, nil
 		}
 
-		return func() {
-			releaseDst()
-			releaseSrc()
-		}, ls, 0, nil
+		tokens, ok := evaluateIfList(fm, srcAnc, dstAnc, src, dst, l)
+		if !ok {
+			continue
+		}
+		if len(tokens) == 0 {
+			// A state list made only of satisfied Not conditions still needs
+			// the ordinary lock-conflict check; without it a client could
+			// modify a locked resource by claiming that some unrelated token
+			// is absent.
+			release, ls, status, err := confirmLockWithoutTokens(c, fm, user, srcAnc, dstAnc, src, dst)
+			if err != nil {
+				if status == http.StatusLocked {
+					lastConflict = err
+					continue
+				}
+				return nil, nil, status, err
+			}
+			return release, ls, 0, nil
+		}
+
+		release, ls, status, err := confirmLockWithTokens(c, fm, srcAnc, dstAnc, src, dst, tokens)
+		if err != nil {
+			if status == http.StatusPreconditionFailed {
+				continue
+			}
+			return nil, nil, status, err
+		}
+		return release, ls, 0, nil
+	}
+	// A state list that evaluated true but hit a real lock conflict should
+	// report 423, not collapse into the generic 412 for failed state lists.
+	if lastConflict != nil {
+		return nil, nil, http.StatusLocked, lastConflict
 	}
 	// Section 10.4.1 says that "If this header is evaluated and all state lists
 	// fail, then the request must fail with a 412 (Precondition Failed) status."
@@ -234,6 +477,16 @@ func handleMkcol(c *gin.Context, user *ent.User, fm manager.FileManager) (status
 }
 
 func handlePut(c *gin.Context, user *ent.User, fm manager.FileManager) (status int, err error) {
+	// Partial PUT (Content-Range) is not part of WebDAV (RFC 4918). The
+	// full-overwrite pipeline below cannot honor it: SniffContentLength reads
+	// only Content-Length, so a partial body would silently replace the whole
+	// file with the fragment and truncate it. The slave gateway already
+	// rejects Content-Range (davgateway/gateway.go); do the same here so the
+	// master and relay behave identically and no data is lost.
+	if c.Request.Header.Get("Content-Range") != "" {
+		return http.StatusBadRequest, errUnsupportedPartialPut
+	}
+
 	_, reqPath, status, err := stripPrefix(c.Request.URL.Path, user)
 	if err != nil {
 		return status, err
@@ -410,7 +663,24 @@ func handleUnlock(c *gin.Context, user *ent.User, fm manager.FileManager) (retSt
 		return http.StatusBadRequest, errInvalidLockToken
 	}
 	t = t[1 : len(t)-1]
-	err := fm.Unlock(c, t)
+
+	// The token must identify a lock covering the resource named by the
+	// Request-URI. memLS.Unlock accepts any valid token, so without this
+	// check UNLOCK on B silently removed the lock held on A (verified:
+	// UNLOCK /b.txt with a's token returned 204, then /a.txt was writable).
+	_, reqPath, status, err := stripPrefix(c.Request.URL.Path, user)
+	if err != nil {
+		return status, err
+	}
+	ancestor, uri, err := fm.SharedAddressTranslation(c, reqPath)
+	if err != nil {
+		return purposeStatusCodeFromError(err), err
+	}
+	if !tokenLocksResource(fm, ancestor, uri, t) {
+		return http.StatusConflict, errInvalidLockToken
+	}
+
+	err = fm.Unlock(c, t)
 	if err != nil {
 		return purposeStatusCodeFromError(err), err
 	}
@@ -440,18 +710,52 @@ func handleLock(c *gin.Context, user *ent.User, fm manager.FileManager) (retStat
 		if !ok {
 			return http.StatusBadRequest, errInvalidIfHeader
 		}
-		if len(ih.lists) == 1 && len(ih.lists[0].conditions) == 1 {
-			token = ih.lists[0].conditions[0].Token
+
+		// A LOCK refresh must act on the resource that owns the token.
+		// memLS.Refresh looks the token up globally, so without a target
+		// check a token for A could be "refreshed" by LOCK on B: the
+		// response would misreport B as the lock root while actually
+		// extending A's lock.
+		ancestor, uri, err := fm.SharedAddressTranslation(c, reqPath)
+		if err != nil {
+			return purposeStatusCodeFromError(err), err
+		}
+		lockURI := ancestor.RootUri().JoinRaw(uri.PathTrimmed())
+		expectedKey := webdavLockKey(lockURI, user, dependency.FromContext(c).HashIDEncoder())
+
+		// Apply ordinary If semantics: tagged lists only apply to the tagged
+		// resource, and a Not condition is satisfied only when the token is
+		// absent. Previously both were ignored, so a refresh could be driven
+		// by a token named in a Not condition or under a foreign resource tag.
+		var candidates []string
+		for _, l := range ih.lists {
+			if l.resourceTag != "" && !ifResourceTagMatches(c, l.resourceTag, c.Request.URL.Path) {
+				continue
+			}
+			tokens, listOK := evaluateIfListOn(fm, ancestor, uri, l)
+			if listOK && len(tokens) > 0 {
+				candidates = append(candidates, tokens...)
+			}
+		}
+		if len(candidates) == 0 {
+			return http.StatusPreconditionFailed, errInvalidLockToken
+		}
+
+		for _, token = range candidates {
+			ld, err = fm.Refresh(c, duration, token)
+			if err != nil {
+				if errors.Is(err, lock.ErrNoSuchLock) {
+					continue
+				}
+				return http.StatusInternalServerError, err
+			}
+			if ld.Key() == expectedKey {
+				break
+			}
+			token = ""
 		}
 		if token == "" {
-			return http.StatusBadRequest, errInvalidLockToken
-		}
-		ld, err = fm.Refresh(c, duration, token)
-		if err != nil {
-			if errors.Is(err, lock.ErrNoSuchLock) {
-				return http.StatusPreconditionFailed, err
-			}
-			return http.StatusInternalServerError, err
+			return http.StatusPreconditionFailed, errInvalidLockToken
 		}
 		ld.Root = href
 	} else {
@@ -497,11 +801,19 @@ func handleLock(c *gin.Context, user *ent.User, fm manager.FileManager) (retStat
 			}
 		}()
 
-		// Create the resource if it didn't previously exist.
+		// Create the resource if it didn't previously exist. LOCK may create
+		// the locked resource itself (a null resource), but it must not create
+		// missing ancestor collections: with chained creation a LOCK on
+		// /a/b/c.txt silently created /a/b as well (verified live). RFC 4918
+		// §9.10.4 treats a missing parent as 409 Conflict.
 		hasher := dependency.FromContext(c).HashIDEncoder()
 		if !ancestor.Uri(false).IsSame(uri, hashid.EncodeUserID(hasher, user.ID)) {
-			if _, err = fm.Create(ctx, uri, types.FileTypeFile); err != nil {
-				return purposeStatusCodeFromError(err), err
+			if _, err = fm.Create(ctx, uri, types.FileTypeFile, dbfs.WithNoChainedCreation()); err != nil {
+				code := purposeStatusCodeFromError(err)
+				if code == http.StatusNotFound {
+					return http.StatusConflict, err
+				}
+				return code, err
 			}
 
 			created = true
@@ -548,6 +860,23 @@ func handlePropfind(c *gin.Context, user *ent.User, fm manager.FileManager) (sta
 
 	mw := multistatusWriter{w: c.Writer}
 	walkFn := func(f fs.File, level int) error {
+		// Hide dot-prefixed entries when "block system files" is on, matching
+		// FTP's ReadDir filter (pkg/ftp/session.go). stripPrefix rejects direct
+		// requests to dot paths, but a listing of the parent must not reveal
+		// their names either — otherwise the option hides nothing.
+		//
+		// Check the WHOLE path, not just f.Name(): Walk expands children of a
+		// filtered-out dot directory anyway, so ".hiddendir/visible.txt"
+		// arrives here with a perfectly ordinary Name and would otherwise
+		// leak both its existence and contents through a recursive PROPFIND.
+		if user.Edges.DavAccounts[0].Options.Enabled(int(types.DavAccountDisableSysFiles)) {
+			for _, seg := range f.Uri(false).Elements() {
+				if strings.HasPrefix(seg, ".") {
+					return nil
+				}
+			}
+		}
+
 		// File audit guard: a violating file hidden from WebDAV is skipped
 		// from the listing entirely (its own entry; children are unaffected).
 		if f.Type() == types.FileTypeFile {
@@ -678,8 +1007,27 @@ func handleCopyMove(c *gin.Context, user *ent.User, fm manager.FileManager) (sta
 	}
 
 	hasher := dependency.FromContext(c).HashIDEncoder()
-	if srcUri.IsSame(dstUri, hashid.EncodeUserID(hasher, user.ID)) {
+	uid := hashid.EncodeUserID(hasher, user.ID)
+	if srcUri.IsSame(dstUri, uid) {
 		return http.StatusForbidden, errDestinationEqualsSource
+	}
+	// performCopyMove deletes an existing destination BEFORE invoking the
+	// manager's MoveOrCopy. If the two paths overlap, that delete takes out
+	// part (or all) of the source first, and the subsequent copy/move either
+	// fails with the source gone or silently turns into a move:
+	//
+	//   MOVE/COPY /a/b -> /a  : deleting /a also soft-deletes /a/b, and every
+	//                            sibling of b in /a is lost to the trash.
+	//   MOVE/COPY /a    -> /a/b: deleting an existing /a/b removes data from
+	//                            inside the source before the manager gets a
+	//                            chance to reject folder-to-descendant.
+	//
+	// RFC 4918 §9.8.3/§9.9.2 requires a 403 for an ancestor destination; the
+	// descendant case is rejected for the same reason before any destructive
+	// step. dbfs.MoveOrCopy has its own ancestor check, but by then it is too
+	// late — the destination has already been deleted.
+	if dstUri.EqualOrIsDescendantOf(srcUri, uid) || srcUri.EqualOrIsDescendantOf(dstUri, uid) {
+		return http.StatusForbidden, errDestinationOverlapsSource
 	}
 
 	if c.Request.Method == "COPY" {
@@ -705,6 +1053,15 @@ func handleCopyMove(c *gin.Context, user *ent.User, fm manager.FileManager) (sta
 				// COPY on a collection with a value of "0" or "infinity"."
 				return http.StatusBadRequest, errInvalidDepth
 			}
+		}
+
+		// A Depth:0 COPY of a collection copies the collection itself but
+		// none of its members (RFC 4918 §9.8.3). The manager's copy pipeline
+		// always walks with depth=infinity, so using it here would silently
+		// duplicate the entire subtree. Create just the empty folder instead.
+		// Depth is ignored for non-collection sources, as required by RFC.
+		if depth == 0 && srcTarget.Type() == types.FileTypeFolder {
+			return performCopyCollectionDepthZero(ctx, fm, dstUri, overwrite, dstExists)
 		}
 
 		return performCopyMove(ctx, fm, srcUri, dstUri, dstFolderUri, true, overwrite, dstExists)
@@ -745,6 +1102,41 @@ func performCopyMoveOpts(isCopy bool, srcUri, dstUri *fs.URI) []fs.Option {
 	return []fs.Option{fs.WithCopyNameOverrides(map[string]string{
 		srcUri.String(): dstUri.Name(),
 	})}
+}
+
+type copyCollectionDepthZeroOperations interface {
+	Delete(ctx context.Context, path []*fs.URI, opts ...fs.Option) error
+	Create(ctx context.Context, path *fs.URI, fileType types.FileType, opts ...fs.Option) (fs.File, error)
+}
+
+// performCopyCollectionDepthZero implements RFC 4918 §9.8.3 for a COPY of a
+// collection with Depth: 0: the destination collection is created, but its
+// members are not copied. dbfs.MoveOrCopy always walks descendants with
+// depth=infinity, so it cannot express this request.
+func performCopyCollectionDepthZero(
+	ctx context.Context,
+	fm copyCollectionDepthZeroOperations,
+	dstUri *fs.URI,
+	overwrite, dstExists bool,
+) (int, error) {
+	if dstExists {
+		if !overwrite {
+			return http.StatusPreconditionFailed, errDestinationExists
+		}
+		if err := fm.Delete(ctx, []*fs.URI{dstUri}); err != nil {
+			return purposeStatusCodeFromError(err), err
+		}
+	}
+
+	if _, err := fm.Create(ctx, dstUri, types.FileTypeFolder,
+		dbfs.WithNoChainedCreation(), dbfs.WithErrorOnConflict()); err != nil {
+		return purposeStatusCodeFromError(err), err
+	}
+
+	if dstExists {
+		return http.StatusNoContent, nil
+	}
+	return http.StatusCreated, nil
 }
 
 func parseOverwrite(value string) (bool, error) {
@@ -830,6 +1222,18 @@ func handleProppatch(c *gin.Context, user *ent.User, fm manager.FileManager) (st
 	return 0, nil
 }
 
+// webdavLockKey mirrors dbfs.lockTupleFromUri so a LOCK refresh can verify
+// that the token being refreshed belongs to the requested resource. The
+// dbfs helper is unexported; keeping the derivation here makes the coupling
+// explicit and keeps the check on the protocol side.
+func webdavLockKey(uri *fs.URI, user *ent.User, hasher hashid.Encoder) string {
+	id := uri.ID(hashid.EncodeUserID(hasher, user.ID))
+	if id == "" {
+		id = strconv.Itoa(user.ID)
+	}
+	return id + "/" + string(uri.FileSystem()) + "/" + uri.Path()
+}
+
 func purposeStatusCodeFromError(err error) int {
 	if ent.IsNotFound(err) {
 		return http.StatusNotFound
@@ -851,14 +1255,19 @@ func purposeStatusCodeFromError(err error) int {
 		switch appErr.Code {
 		case serializer.CodeNotFound, serializer.CodeParentNotExist, serializer.CodeEntityNotExist:
 			return http.StatusNotFound
-		case serializer.CodeNoPermissionErr:
+		case serializer.CodeNoPermissionErr, serializer.CodeGroupNotAllowed, serializer.CodeFileViolated:
 			return http.StatusForbidden
 		case serializer.CodeLockConflict:
 			return http.StatusLocked
 		case serializer.CodeObjectExist:
 			return http.StatusMethodNotAllowed
-		case serializer.CodeFileViolated:
-			return http.StatusForbidden
+		case serializer.CodeInsufficientCapacity:
+			// RFC 4918 §9.7.1 / §11.13: 507 Insufficient Storage. The gateway
+			// already maps this code to 507 (davgateway applyPrepareError);
+			// without it the master returns 500 for a quota rejection, so a
+			// WebDAV client sees different failures from the same account
+			// depending on whether it hits the master or a slave relay.
+			return StatusInsufficientStorage
 		}
 	}
 
@@ -938,24 +1347,27 @@ func StatusText(code int) string {
 }
 
 var (
-	errDestinationEqualsSource = errors.New("webdav: destination equals source")
-	errDestinationExists       = errors.New("webdav: destination exists")
-	errDirectoryNotEmpty       = errors.New("webdav: directory not empty")
-	errInvalidDepth            = errors.New("webdav: invalid depth")
-	errInvalidDestination      = errors.New("webdav: invalid destination")
-	errInvalidIfHeader         = errors.New("webdav: invalid If header")
-	errInvalidLockInfo         = errors.New("webdav: invalid lock info")
-	errInvalidLockToken        = errors.New("webdav: invalid lock token")
-	errInvalidOverwrite        = errors.New("webdav: invalid overwrite")
-	errInvalidPropfind         = errors.New("webdav: invalid propfind")
-	errInvalidProppatch        = errors.New("webdav: invalid proppatch")
-	errInvalidResponse         = errors.New("webdav: invalid response")
-	errInvalidTimeout          = errors.New("webdav: invalid timeout")
-	errNoFileSystem            = errors.New("webdav: no file system")
-	errNoLockSystem            = errors.New("webdav: no lock system")
-	errNotADirectory           = errors.New("webdav: not a directory")
-	errPrefixMismatch          = errors.New("webdav: prefix mismatch")
-	errRecursionTooDeep        = errors.New("webdav: recursion too deep")
-	errUnsupportedLockInfo     = errors.New("webdav: unsupported lock info")
-	errUnsupportedMethod       = errors.New("webdav: unsupported method")
+	errDestinationEqualsSource   = errors.New("webdav: destination equals source")
+	errDestinationOverlapsSource = errors.New("webdav: destination overlaps source")
+	errDestinationExists         = errors.New("webdav: destination exists")
+	errDirectoryNotEmpty         = errors.New("webdav: directory not empty")
+	errInvalidDepth              = errors.New("webdav: invalid depth")
+	errInvalidDestination        = errors.New("webdav: invalid destination")
+	errInvalidIfHeader           = errors.New("webdav: invalid If header")
+	errInvalidLockInfo           = errors.New("webdav: invalid lock info")
+	errInvalidLockToken          = errors.New("webdav: invalid lock token")
+	errInvalidOverwrite          = errors.New("webdav: invalid overwrite")
+	errInvalidPropfind           = errors.New("webdav: invalid propfind")
+	errInvalidProppatch          = errors.New("webdav: invalid proppatch")
+	errInvalidResponse           = errors.New("webdav: invalid response")
+	errUnsupportedPartialPut     = errors.New("webdav: partial PUT (Content-Range) is not supported")
+	errSystemFileDisabled        = errors.New("webdav: system files are disabled for this account")
+	errInvalidTimeout            = errors.New("webdav: invalid timeout")
+	errNoFileSystem              = errors.New("webdav: no file system")
+	errNoLockSystem              = errors.New("webdav: no lock system")
+	errNotADirectory             = errors.New("webdav: not a directory")
+	errPrefixMismatch            = errors.New("webdav: prefix mismatch")
+	errRecursionTooDeep          = errors.New("webdav: recursion too deep")
+	errUnsupportedLockInfo       = errors.New("webdav: unsupported lock info")
+	errUnsupportedMethod         = errors.New("webdav: unsupported method")
 )
