@@ -427,3 +427,126 @@ func mustWebDAVTestURI(t *testing.T, raw string) *fs.URI {
 	}
 	return uri
 }
+
+// TestDavPrepareMustFallback locks down which storage policies a slave gateway
+// must relay to master instead of writing locally. Missing a case here means
+// every gateway PUT to that policy returns 500 (the client then sees a hang
+// while it retries).
+func TestDavPrepareMustFallback(t *testing.T) {
+	const selfNode = 5
+
+	cases := []struct {
+		name   string
+		policy *ent.StoragePolicy
+		node   int
+		want   bool
+	}{
+		{
+			name:   "nil policy never falls back",
+			policy: nil,
+			node:   selfNode,
+			want:   false,
+		},
+		{
+			name:   "onedrive always falls back (oauth token is master-only)",
+			policy: &ent.StoragePolicy{Type: types.PolicyTypeOd, NodeID: 3},
+			node:   selfNode,
+			want:   true,
+		},
+		{
+			name: "onedrive with relay disabled still falls back",
+			policy: &ent.StoragePolicy{Type: types.PolicyTypeOd,
+				Settings: &types.PolicySetting{Relay: false}},
+			node: selfNode,
+			want: true,
+		},
+		{
+			name:   "master local disk falls back",
+			policy: &ent.StoragePolicy{Type: types.PolicyTypeLocal, NodeID: 0},
+			node:   selfNode,
+			want:   true,
+		},
+		{
+			name:   "slave local disk writes locally",
+			policy: &ent.StoragePolicy{Type: types.PolicyTypeLocal, NodeID: selfNode},
+			node:   selfNode,
+			want:   false,
+		},
+		{
+			name: "relay setting forces fallback for oss",
+			policy: &ent.StoragePolicy{Type: types.PolicyTypeOss,
+				Settings: &types.PolicySetting{Relay: true}},
+			node: selfNode,
+			want: true,
+		},
+		{
+			name: "oss without relay writes locally",
+			policy: &ent.StoragePolicy{Type: types.PolicyTypeOss,
+				Settings: &types.PolicySetting{}},
+			node: selfNode,
+			want: false,
+		},
+		{
+			name:   "s3 without settings writes locally",
+			policy: &ent.StoragePolicy{Type: types.PolicyTypeS3},
+			node:   selfNode,
+			want:   false,
+		},
+		{
+			name:   "cos writes locally",
+			policy: &ent.StoragePolicy{Type: types.PolicyTypeCos, Settings: &types.PolicySetting{}},
+			node:   selfNode,
+			want:   false,
+		},
+		{
+			name:   "ks3 writes locally",
+			policy: &ent.StoragePolicy{Type: types.PolicyTypeKs3, Settings: &types.PolicySetting{}},
+			node:   selfNode,
+			want:   false,
+		},
+		{
+			name:   "obs writes locally",
+			policy: &ent.StoragePolicy{Type: types.PolicyTypeObs, Settings: &types.PolicySetting{}},
+			node:   selfNode,
+			want:   false,
+		},
+		{
+			name:   "qiniu writes locally",
+			policy: &ent.StoragePolicy{Type: types.PolicyTypeQiniu, Settings: &types.PolicySetting{}},
+			node:   selfNode,
+			want:   false,
+		},
+		{
+			name:   "upyun writes locally",
+			policy: &ent.StoragePolicy{Type: types.PolicyTypeUpyun, Settings: &types.PolicySetting{}},
+			node:   selfNode,
+			want:   false,
+		},
+		{
+			name:   "node storage owned by this node writes locally",
+			policy: &ent.StoragePolicy{Type: types.PolicyTypeRemote, NodeID: selfNode, Settings: &types.PolicySetting{}},
+			node:   selfNode,
+			want:   false,
+		},
+		{
+			name:   "node storage owned by another node falls back",
+			policy: &ent.StoragePolicy{Type: types.PolicyTypeRemote, NodeID: 9, Settings: &types.PolicySetting{}},
+			node:   selfNode,
+			want:   true,
+		},
+		{
+			name:   "unknown self node id falls back for node storage",
+			policy: &ent.StoragePolicy{Type: types.PolicyTypeRemote, NodeID: 9, Settings: &types.PolicySetting{}},
+			node:   0,
+			want:   true,
+		},
+	}
+
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if got := davPrepareMustFallback(c.policy, c.node); got != c.want {
+				t.Fatalf("davPrepareMustFallback = %v, want %v", got, c.want)
+			}
+		})
+	}
+}

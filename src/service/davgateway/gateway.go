@@ -375,8 +375,12 @@ func handleGatewayPut(c *gin.Context, dep dependency.Dep, authInfo *fs.Stateless
 		Mode:   fs.ModeOverwrite,
 	}
 
-	upCtx := context.WithValue(ctx, cluster.SlaveNodeIDCtx{}, strconv.Itoa(prepare.Session.Policy.NodeID))
-	if err := m.Upload(upCtx, req, prepare.Session.Policy, prepare.Session); err != nil {
+	// Keep the caller (this slave) node ID from gatewayRPCContext: it drives
+	// CastStoragePolicyOnSlave, which rewrites a remote policy to local only
+	// when the policy actually belongs to this node. Overwriting it with the
+	// policy's own NodeID would make every policy look local and write data to
+	// this node's disk even when the policy targets a different one.
+	if err := m.Upload(ctx, req, prepare.Session.Policy, prepare.Session); err != nil {
 		l.Warning("DavGateway: failed to upload file: %s", err)
 		if err := node.OnUploadFailed(ctx, &fs.StatelessOnUploadFailedService{
 			UploadSession: prepare.Session,

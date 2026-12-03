@@ -10,6 +10,7 @@ import (
 	"github.com/cloudreve/Cloudreve/v4/ent"
 	"github.com/cloudreve/Cloudreve/v4/inventory"
 	"github.com/cloudreve/Cloudreve/v4/inventory/types"
+	"github.com/cloudreve/Cloudreve/v4/pkg/cluster"
 	"github.com/cloudreve/Cloudreve/v4/pkg/filemanager/fs"
 	"github.com/cloudreve/Cloudreve/v4/pkg/filemanager/manager"
 	"github.com/cloudreve/Cloudreve/v4/pkg/serializer"
@@ -22,6 +23,47 @@ import (
 // gateway prepares on the same URI, eliminating the TOCTOU window between the
 // prepare-time lock/audit checks and the actual storage write.
 const DavWriteIntentPrefix = "cr_dav_write_intent/"
+
+// davPrepareMustFallback reports whether a gateway PUT against policy must be
+// relayed to master instead of executed on the slave. slaveNodeID is the ID of
+// the node running this gateway (0 when unknown).
+//
+// Four cases qualify:
+//   - policy-level relay: the operator asked for server-relayed transfers;
+//   - master local disk (NodeID == 0): the files live on the master's own
+//     filesystem, which the slave cannot reach;
+//   - OneDrive: the OAuth token lives in the master's credmanager and is never
+//     shipped to slaves, so a slave-local write fails at token acquisition;
+//   - node storage (remote) belonging to a different node: this slave would
+//     have to proxy the body to another slave, and the policy's node edge is
+//     not part of the prepare payload, so the remote driver has no target.
+//
+// Every other backend (oss/cos/s3/ks3/obs/qiniu/upyun) carries its credentials
+// inside the storage policy record, which master includes in the prepare
+// response, so the slave can talk to the backend directly.
+func davPrepareMustFallback(policy *ent.StoragePolicy, slaveNodeID int) bool {
+	if policy == nil {
+		return false
+	}
+
+	if policy.Settings != nil && policy.Settings.Relay {
+		return true
+	}
+
+	switch policy.Type {
+	case types.PolicyTypeOd:
+		return true
+	case types.PolicyTypeLocal:
+		return policy.NodeID == 0
+	case types.PolicyTypeRemote:
+		// Belongs to this very node: CastStoragePolicyOnSlave rewrites it to
+		// local, so writing locally is correct (and free of an extra hop).
+		// Anything else must be handled by master.
+		return slaveNodeID == 0 || policy.NodeID != slaveNodeID
+	}
+
+	return false
+}
 
 // GatewayPrepare runs the same pre-flight checks as the master-side WebDAV PUT
 // handler (lock conflict validation + file audit interception) and creates an
@@ -115,9 +157,18 @@ func GatewayPrepare(c *gin.Context, user *ent.User, fm manager.FileManager, davP
 
 	// Decide whether the slave can execute the upload locally. A master
 	// local-disk policy or a policy with relay enabled must fall back to
-	// master-side handling (relay through slave transparently).
-	fallback := session.Policy.Settings != nil && session.Policy.Settings.Relay ||
-		(session.Policy.Type == types.PolicyTypeLocal && session.Policy.NodeID == 0)
+	// master-side handling (relay through slave transparently). OAuth-backed
+	// storage (OneDrive) relays too: its tokens live only in the master's
+	// database, so a slave-local attempt fails outright.
+	fallback := davPrepareMustFallback(session.Policy, cluster.NodeIdFromContext(ctx))
+
+	// The fallback branch relays the whole PUT to master, which prepares its
+	// own session. Release this prepare-only session (placeholder file, entity
+	// row, reserved quota and lock) before returning, otherwise every fallback
+	// PUT leaks a placeholder + quota reservation that no one ever completes.
+	if fallback && uri != nil {
+		_ = fm.CancelUploadSession(ctx, uri, session.Props.UploadSessionID)
+	}
 
 	// Only create the write-intent marker for the local-execution branch.
 	// The fallback branch relays the PUT to master; creating a marker here
