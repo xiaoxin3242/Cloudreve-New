@@ -33,10 +33,12 @@ const ErrorTable = (props: ErrorTableProps) => {
   const { t } = useTranslation();
   return (
     <TableContainer component={StyledTableContainerPaper}>
-      <Table sx={{ width: "100%" }} size="small">
+      {/* Two columns, so fixed layout is enough to stop a long error message
+          from widening the dialog; the second cell wraps instead of overflowing. */}
+      <Table sx={{ width: "100%", tableLayout: "fixed" }} size="small">
         <TableHead>
           <TableRow>
-            <TableCell>{t("common:object")}</TableCell>
+            <TableCell sx={{ width: "40%" }}>{t("common:object")}</TableCell>
             <TableCell>{t("common:error")}</TableCell>
           </TableRow>
         </TableHead>
@@ -56,7 +58,9 @@ const ErrorTable = (props: ErrorTableProps) => {
                   />
                 )}
               </TableCell>
-              <TableCell>{props.errors[id].message}</TableCell>
+              <TableCell sx={{ wordBreak: "break-word", overflowWrap: "anywhere" }}>
+                {props.errors[id].message}
+              </TableCell>
             </TableRow>
           ))}
         </TableBody>

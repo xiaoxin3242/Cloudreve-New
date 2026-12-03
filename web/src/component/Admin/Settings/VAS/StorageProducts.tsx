@@ -374,7 +374,10 @@ const StorageProducts = ({
       </Box>
 
       <TableContainer component={StyledTableContainerPaper}>
-        <Table sx={{ width: "100%" }} size="small">
+        {/* tableLayout: fixed keeps a long product description from widening
+            the whole table; minWidth gives phones a horizontal scroll instead
+            of collapsing every column to a few characters. */}
+        <Table sx={{ width: "100%", minWidth: 720, tableLayout: "fixed" }} size="small">
           <TableHead>
             <TableRow>
               <NoWrapTableCell>{t("settings.displayName")}</NoWrapTableCell>

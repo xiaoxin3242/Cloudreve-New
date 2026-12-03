@@ -51,6 +51,9 @@ type (
 		// DavPrepare runs lock/audit checks and creates an upload session on master
 		// for a slave WebDAV gateway PUT. Only implemented on master node.
 		DavPrepare(ctx context.Context, args *fs.StatelessDavPrepareService) (*fs.StatelessDavPrepareResponse, error)
+		// ReportProtocolLog forwards a slave-side WebDAV/FTP failure to master so
+		// it lands on /admin/diagnostics. Only implemented on master node.
+		ReportProtocolLog(ctx context.Context, args *fs.StatelessLogService) error
 	}
 
 	// Request body for creating tasks on slave node
@@ -80,7 +83,7 @@ type (
 	// WebDAV handler to skip account-level proxy enforcement (avoiding the
 	// master→slave→client three-hop) and pick protocol-specific checks.
 	DavGatewayCtx struct{}
-	masterNode           struct {
+	masterNode    struct {
 		nodeBase
 		client request.Client
 	}
@@ -236,6 +239,31 @@ func (b *masterNode) DavPrepare(ctx context.Context, args *fs.StatelessDavPrepar
 	resp.GobDecode(res)
 
 	return res, nil
+}
+
+// ReportProtocolLog forwards a slave-side protocol failure to master, which
+// stores it on /admin/diagnostics. Errors are returned so the caller can decide
+// to swallow them (it always does: logging must not break the operation).
+func (b *masterNode) ReportProtocolLog(ctx context.Context, args *fs.StatelessLogService) error {
+	reqBody, err := json.Marshal(args)
+	if err != nil {
+		return fmt.Errorf("failed to marshal request body: %w", err)
+	}
+
+	requestDst := routes.MasterDavGatewayUrl(MasterSiteUrlFromContext(ctx), "log")
+	if requestDst == nil {
+		return fmt.Errorf("failed to build log URL")
+	}
+
+	_, err = b.client.Request(
+		"POST",
+		requestDst.String(),
+		bytes.NewReader(reqBody),
+		request.WithContext(ctx),
+		request.WithSlaveMeta(NodeIdFromContext(ctx)),
+		request.WithLogger(logging.FromContext(ctx)),
+	).CheckHTTPResponse(200).DecodeResponse()
+	return err
 }
 
 func (b *masterNode) OnUploadFailed(ctx context.Context, args *fs.StatelessOnUploadFailedService) error {
@@ -472,6 +500,10 @@ func (b *nodeBase) DavAuth(ctx context.Context, args *fs.StatelessDavAuthService
 
 func (b *nodeBase) DavPrepare(ctx context.Context, args *fs.StatelessDavPrepareService) (*fs.StatelessDavPrepareResponse, error) {
 	return nil, errors.New("not implemented")
+}
+
+func (b *nodeBase) ReportProtocolLog(ctx context.Context, args *fs.StatelessLogService) error {
+	return errors.New("not implemented")
 }
 
 func (b *nodeBase) CreateDownloader(ctx context.Context, c request.Client, settings setting.Provider) (downloader.Downloader, error) {

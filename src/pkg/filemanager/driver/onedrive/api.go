@@ -461,10 +461,13 @@ func (client *client) GetThumbURL(ctx context.Context, dst string) (string, erro
 }
 
 func sysError(err error) *RespError {
-	return &RespError{APIError: APIError{
-		Code:    "system",
-		Message: err.Error(),
-	}}
+	return &RespError{
+		APIError: APIError{
+			Code:    "system",
+			Message: err.Error(),
+		},
+		cause: err,
+	}
 }
 
 func (client *client) request(ctx context.Context, method string, url string, body io.Reader, option ...request.Option) (string, error) {

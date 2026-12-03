@@ -137,4 +137,56 @@ func TestBuildWhere(t *testing.T) {
 	if cond, args := buildWhere(Filter{}); cond != "1 = 1" || len(args) != 0 {
 		t.Fatalf("empty filter must not narrow anything: %s %#v", cond, args)
 	}
+
+	// Source narrows to one origin. WebDAV and FTP entries carry an HTTP-ish
+	// status in Code, so without this an operator cannot ask for "only FTP".
+	cond, args = buildWhere(Filter{Source: "ftp"})
+	if !strings.Contains(cond, "source = ?") {
+		t.Fatalf("source condition missing: %s", cond)
+	}
+	if len(args) != 1 || args[0] != "ftp" {
+		t.Fatalf("unexpected source args: %#v", args)
+	}
+
+	// Blank source must not add a condition, otherwise clearing the dropdown
+	// would filter everything out.
+	if cond, args := buildWhere(Filter{Source: "   "}); cond != "1 = 1" || len(args) != 0 {
+		t.Fatalf("blank source must be ignored: %s %#v", cond, args)
+	}
+}
+
+// TestReportKeepsProtocolSources makes sure the WebDAV/FTP hooks are not
+// silently filtered out. Both write through Report with the HTTP status as the
+// code, so a code-range filter would drop them and leave an administrator with
+// no trace of a broken mount.
+func TestReportKeepsProtocolSources(t *testing.T) {
+	prevError, prevWarning := dedupeWindow, warningWindow
+	dedupeWindow, warningWindow = time.Second, time.Second
+	dedupeMu.Lock()
+	dedupe = map[string]time.Time{}
+	dedupeMu.Unlock()
+	defer func() {
+		dedupeWindow, warningWindow = prevError, prevWarning
+		dedupeMu.Lock()
+		dedupe = map[string]time.Time{}
+		dedupeMu.Unlock()
+	}()
+
+	// Report is a no-op without a collector, so exercise the same guard the
+	// collector relies on. The point is that protocol entries are allowed.
+	cases := []Entry{
+		{Source: "webdav", Level: "error", Code: 500, Path: "/dav/disk/a.txt", Message: "write failed"},
+		{Source: "ftp", Level: "warning", Code: 550, Path: "docs/a.txt", Message: "not found"},
+		{Source: "webdav", Level: "warning", Code: 401, Path: "/dav", Message: "bad password"},
+	}
+	for _, e := range cases {
+		if !allow(e) {
+			t.Fatalf("protocol entry %s/%d must reach the admin page", e.Source, e.Code)
+		}
+	}
+
+	// The same failure repeated by a client loop must still be throttled.
+	if allow(cases[0]) {
+		t.Fatal("repeated protocol failure inside the window must be throttled")
+	}
 }

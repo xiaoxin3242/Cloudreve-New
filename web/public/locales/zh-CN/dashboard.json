@@ -432,7 +432,14 @@
     "confirmDeleteRules": "删除",
     "statusUpdated": "已更新 {{count}} 条规则状态",
     "statusFailed": "更新规则状态失败",
-    "selectedCount": "已选 {{count}} 项"
+    "selectedCount": "已选 {{count}} 项",
+    "source": "来源",
+    "allSources": "全部来源",
+    "sourceWebdav": "WebDAV",
+    "sourceFtp": "FTP",
+    "sourceHttp": "接口",
+    "sourceLogger": "日志",
+    "sourcePanic": "崩溃"
   },
   "oauth": {
     "oauthClients": "OAuth 应用",

@@ -1,6 +1,16 @@
 import * as React from "react";
 import { useCallback, useState } from "react";
-import { Box, Table, TableBody, TableContainer, TableHead, TableRow, Typography } from "@mui/material";
+import {
+  Box,
+  Table,
+  TableBody,
+  TableContainer,
+  TableHead,
+  TableRow,
+  Typography,
+  useMediaQuery,
+  useTheme,
+} from "@mui/material";
 import { useTranslation } from "react-i18next";
 import { getDavAccounts } from "../../../api/api.ts";
 import { useAppDispatch } from "../../../redux/hooks.ts";
@@ -22,6 +32,11 @@ export interface DavAccountListProps {
 const DavAccountList = ({ protocol, creatAccountDialog, setCreateAccountDialog }: DavAccountListProps) => {
   const { t } = useTranslation();
   const dispatch = useAppDispatch();
+  const theme = useTheme();
+  // Below md the proxy and creation-time columns are dropped. With all six
+  // columns the table carried minWidth 1000, so a 360px phone had to scroll
+  // 640px horizontally just to reach the action menu.
+  const isNarrow = useMediaQuery(theme.breakpoints.down("md"));
 
   const [nextPageToken, setNextPageToken] = useState<string | undefined>("");
   const [accounts, setAccounts] = useState<DavAccount[]>([]);
@@ -99,17 +114,20 @@ const DavAccountList = ({ protocol, creatAccountDialog, setCreateAccountDialog }
         onClose={() => setAccountInfoTarget(undefined)}
       />
       <TableContainer sx={{ mt: 1, overflowX: "auto", maxWidth: "100%" }}>
-        <Table sx={{ width: "100%", minWidth: 1000, tableLayout: "fixed" }} size="small">
+        <Table
+          sx={{ width: "100%", minWidth: isNarrow ? 560 : 1000, tableLayout: "fixed" }}
+          size="small"
+        >
           <TableHead>
             <TableRow>
-              <NoWrapTableCell width={200}>{t("setting.annotation")}</NoWrapTableCell>
-              <NoWrapTableCell width={200}>
+              <NoWrapTableCell width={isNarrow ? 140 : 200}>{t("setting.annotation")}</NoWrapTableCell>
+              <NoWrapTableCell width={isNarrow ? 140 : 200}>
                 <CellHeaderWithPadding>{t("setting.rootFolder")}</CellHeaderWithPadding>
               </NoWrapTableCell>
-              <NoWrapTableCell width={150}>{t("fileManager.permissions")}</NoWrapTableCell>
-              <NoWrapTableCell width={150}>{t("setting.proxy")}</NoWrapTableCell>
-              <NoWrapTableCell width={200}>{t("fileManager.createdAt")}</NoWrapTableCell>
-              <NoWrapTableCell width={100}>{t("fileManager.actions")}</NoWrapTableCell>
+              <NoWrapTableCell width={isNarrow ? 110 : 150}>{t("fileManager.permissions")}</NoWrapTableCell>
+              {!isNarrow && <NoWrapTableCell width={150}>{t("setting.proxy")}</NoWrapTableCell>}
+              {!isNarrow && <NoWrapTableCell width={200}>{t("fileManager.createdAt")}</NoWrapTableCell>}
+              <NoWrapTableCell width={isNarrow ? 48 : 100}>{t("fileManager.actions")}</NoWrapTableCell>
             </TableRow>
           </TableHead>
           <TableBody>
@@ -118,6 +136,7 @@ const DavAccountList = ({ protocol, creatAccountDialog, setCreateAccountDialog }
                 onClick={() => setAccountInfoTarget(account)}
                 key={account.id}
                 account={account}
+                isNarrow={isNarrow}
                 onAccountDeleted={onAccountDeleted}
                 onEditClicked={() => onEditOpen(account)}
               />
@@ -128,6 +147,7 @@ const DavAccountList = ({ protocol, creatAccountDialog, setCreateAccountDialog }
                   <DavAccountRow
                     onLoad={i == 0 ? loadNextPage(accounts, nextPageToken) : undefined}
                     loading={true}
+                    isNarrow={isNarrow}
                     key={i}
                     onAccountDeleted={onAccountDeleted}
                   />

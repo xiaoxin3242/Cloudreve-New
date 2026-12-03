@@ -38,6 +38,8 @@ export interface DiagnosticFilterParams {
   page_size?: number;
   code?: number;
   level?: string;
+  /** 来源：http / logger / panic / webdav / ftp */
+  source?: string;
   keyword?: string;
   /** 相对范围：最近 N 天，与 from/to 同时给出时以 from/to 为准 */
   days?: number;

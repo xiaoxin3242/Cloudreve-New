@@ -409,7 +409,10 @@ const GiftCodes = ({ storageProductsConfig, groupProductsConfig }: GiftCodesProp
 
       <StyledTableContainerPaper>
         <TableContainer>
-          <Table size="small">
+          {/* A gift code is a long opaque string; without fixed layout one row
+              stretched the table past the viewport. minWidth keeps the columns
+              readable on a phone via horizontal scroll. */}
+          <Table sx={{ minWidth: 760, tableLayout: "fixed", width: "100%" }} size="small">
             <TableHead>
               <TableRow>
                 <NoWrapTableCell>#</NoWrapTableCell>

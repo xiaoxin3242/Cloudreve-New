@@ -40,7 +40,11 @@ type Config struct {
 
 // Credential is the authenticated session info produced by an Authenticator.
 type Credential struct {
-	User       *ent.User
+	User *ent.User
+	// UserID is the fallback identity for sessions authenticated over RPC
+	// (slave FTP): StatelessDavAuth returns the ID but not the full user edge,
+	// and diagnostics entries need at least the ID to link back to an account.
+	UserID     int
 	AccountID  int
 	AccountURI string
 	ReadOnly   bool
@@ -88,6 +92,15 @@ var (
 	ErrForbidden = errors.New("forbidden")
 	// ErrResumeUpload rejected by design (docs/ftp-plan.md §3).
 	ErrResumeUpload = errors.New("resume upload not supported")
+	// ErrStorageExceeded maps to "552 Exceeded storage allocation". Exported so
+	// the slave gateway can translate a master 507 into the same sentinel the
+	// local session returns, keeping the diagnostics classification identical.
+	ErrStorageExceeded = ftpserver.ErrStorageExceeded
+	// ErrFileTooLarge is a quota rejection by size. ftpserverlib has no dedicated
+	// code, so it surfaces as 552 through ErrStorageExceeded's mapping; it exists
+	// as a distinct value so the log text can say "too large" rather than
+	// "quota exceeded".
+	ErrFileTooLarge = errors.New("file too large for the storage policy")
 
 	// errStorageExceeded / errFileNameNotAllowed / errFileBusy are the library's
 	// own sentinels or equivalents: ftpserverlib's getErrorCode switches on

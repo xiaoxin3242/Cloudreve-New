@@ -25,18 +25,23 @@ import (
 const DavWriteIntentPrefix = "cr_dav_write_intent/"
 
 // davPrepareMustFallback reports whether a gateway PUT against policy must be
-// relayed to master instead of executed on the slave. slaveNodeID is the ID of
-// the node running this gateway (0 when unknown).
+// relayed to master up front instead of attempted on the slave. slaveNodeID is
+// the ID of the node running this gateway (0 when unknown).
 //
-// Four cases qualify:
-//   - policy-level relay: the operator asked for server-relayed transfers;
+// Only cases that the slave can never serve qualify:
+//   - policy-level relay: the operator explicitly asked for server-relayed
+//     transfers;
 //   - master local disk (NodeID == 0): the files live on the master's own
 //     filesystem, which the slave cannot reach;
-//   - OneDrive: the OAuth token lives in the master's credmanager and is never
-//     shipped to slaves, so a slave-local write fails at token acquisition;
 //   - node storage (remote) belonging to a different node: this slave would
-//     have to proxy the body to another slave, and the policy's node edge is
-//     not part of the prepare payload, so the remote driver has no target.
+//     have to proxy the body through a third node, and the policy's node edge
+//     is not part of the prepare payload, so the remote driver has no target.
+//
+// OneDrive deliberately does NOT qualify: slaves ship a slaveCredManager that
+// fetches the OAuth access token from master over a signed RPC and then talks
+// to Microsoft Graph directly, so the file body never touches the master. It
+// relays only when that token fetch fails at write time (see
+// IsCredentialUnavailable).
 //
 // Every other backend (oss/cos/s3/ks3/obs/qiniu/upyun) carries its credentials
 // inside the storage policy record, which master includes in the prepare
@@ -51,8 +56,6 @@ func davPrepareMustFallback(policy *ent.StoragePolicy, slaveNodeID int) bool {
 	}
 
 	switch policy.Type {
-	case types.PolicyTypeOd:
-		return true
 	case types.PolicyTypeLocal:
 		return policy.NodeID == 0
 	case types.PolicyTypeRemote:

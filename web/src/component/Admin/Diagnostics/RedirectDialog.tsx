@@ -73,7 +73,10 @@ const RedirectDialog = ({ open, sources, initialTarget, onClose, onSaved }: Redi
               {t("diagnostics.redirectSource")}
             </Typography>
             {sources.slice(0, 5).map((source) => (
-              <Typography key={source} variant="body2" fontFamily="monospace" noWrap title={source}>
+              // break-all instead of noWrap: a long URL used to widen the dialog
+              // and force horizontal scrolling on a phone, where the path cannot
+              // be read at all once it is clipped.
+              <Typography key={source} variant="body2" fontFamily="monospace" sx={{ wordBreak: "break-all" }}>
                 {source}
               </Typography>
             ))}

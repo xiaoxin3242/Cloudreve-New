@@ -1,11 +1,17 @@
 package ftp
 
 import (
+	"context"
 	"errors"
+	"fmt"
+	"io"
+	"net"
 	"os"
+	"strings"
 	"testing"
 
 	"github.com/cloudreve/Cloudreve/v4/pkg/filemanager/fs"
+	"github.com/cloudreve/Cloudreve/v4/pkg/serializer"
 )
 
 func newTestSession(t *testing.T) *session {
@@ -191,5 +197,216 @@ func TestIsSystemPath(t *testing.T) {
 		if got := IsSystemPath(c.path); got != c.want {
 			t.Errorf("IsSystemPath(%q) = %v, want %v", c.path, got, c.want)
 		}
+	}
+}
+
+// TestIsClientFault classifies FTP failures for the admin diagnostics page.
+// A client looping over a path it may not read must not drown the "real"
+// server errors, so every request-shaped failure has to be a warning.
+func TestIsClientFault(t *testing.T) {
+	cases := []struct {
+		name string
+		err  error
+		want bool
+	}{
+		{name: "nil", err: nil, want: false},
+		{name: "forbidden path", err: errForbidden, want: true},
+		{name: "read only account", err: errReadOnly, want: true},
+		{name: "unsupported operation", err: errUnsupported, want: true},
+		{name: "resume upload", err: errResumeUpload, want: true},
+		{name: "missing file", err: os.ErrNotExist, want: true},
+		{name: "already exists", err: os.ErrExist, want: true},
+		{name: "quota exceeded", err: errStorageExceeded, want: true},
+		{name: "illegal file name", err: errFileNameNotAllowed, want: true},
+		{
+			name: "wrapped quota error",
+			err:  fmt.Errorf("upload rejected: %w", errStorageExceeded),
+			want: true,
+		},
+		{
+			name: "insufficient capacity app error",
+			err:  serializer.NewError(serializer.CodeInsufficientCapacity, "no space", nil),
+			want: true,
+		},
+		{
+			name: "file too large app error",
+			err:  serializer.NewError(serializer.CodeFileTooLarge, "too big", nil),
+			want: true,
+		},
+		{
+			name: "storage backend failure is a server fault",
+			err:  errors.New("dial tcp 10.0.0.1:443: connection refused"),
+			want: false,
+		},
+		{
+			name: "unknown app error is a server fault",
+			err:  serializer.NewError(serializer.CodeDBError, "db down", nil),
+			want: false,
+		},
+	}
+
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if got := isClientFault(c.err); got != c.want {
+				t.Fatalf("isClientFault(%v) = %v, want %v", c.err, got, c.want)
+			}
+		})
+	}
+}
+
+// TestFtpTarget makes sure logged paths read as account-relative and cannot be
+// used to smuggle a traversal into the log page.
+func TestFtpTarget(t *testing.T) {
+	cases := map[string]string{
+		"/a/b.txt":       "a/b.txt",
+		"a/b.txt":        "a/b.txt",
+		"//a//b":         "a/b",
+		"/../etc/passwd": "etc/passwd",
+		"/":              "",
+		"/a\\b":          "a/b",
+	}
+
+	for in, want := range cases {
+		if got := ftpTarget(in); got != want {
+			t.Fatalf("ftpTarget(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+// fakeTransfer is the minimal FileTransfer the library would hand back. It
+// records whether TransferError was forwarded so the wrapper's pass-through can
+// be verified.
+type fakeTransfer struct {
+	closed    bool
+	closeErr  error
+	tferrSeen error
+}
+
+func (f *fakeTransfer) Read(p []byte) (int, error)  { return 0, io.EOF }
+func (f *fakeTransfer) Write(p []byte) (int, error) { return len(p), nil }
+func (f *fakeTransfer) Seek(int64, int) (int64, error) {
+	return 0, nil
+}
+func (f *fakeTransfer) Close() error {
+	f.closed = true
+	return f.closeErr
+}
+func (f *fakeTransfer) TransferError(err error) { f.tferrSeen = err }
+
+// TestAuditedTransferReportsInterruption covers the failure mode the library
+// expresses without an error return: a STOR/RETR that dies mid-transfer calls
+// TransferError then Close. Missing it would hide the single most common FTP
+// complaint behind an empty diagnostics page.
+func TestAuditedTransferReportsInterruption(t *testing.T) {
+	var reported []string
+	wrapped := &auditedFs{dep: nil, cred: nil, source: "ftp"}
+	// Capture the report instead of pushing it into the collector.
+	wrapped.reportHook = func(op, target string, err error) {
+		reported = append(reported, op+" "+target+" "+err.Error())
+	}
+
+	inner := &fakeTransfer{}
+	tr := &auditedTransfer{FileTransfer: inner, fs: wrapped, name: "/docs/a.bin", op: opStor}
+
+	interrupt := errors.New("client dropped the data connection")
+	tr.TransferError(interrupt)
+	if inner.tferrSeen != interrupt {
+		t.Fatal("TransferError must be forwarded to the inner handle")
+	}
+
+	if err := tr.Close(); err != nil {
+		t.Fatalf("close must not invent an error: %v", err)
+	}
+	if len(reported) != 1 {
+		t.Fatalf("expected exactly one diagnostics entry, got %d: %v", len(reported), reported)
+	}
+	if !strings.Contains(reported[0], "STOR") || !strings.Contains(reported[0], "client dropped") {
+		t.Fatalf("entry lost the operation or cause: %q", reported[0])
+	}
+
+	// A second Close (or a double signal) must not duplicate the entry.
+	tr.Close()
+	if len(reported) != 1 {
+		t.Fatalf("entry duplicated on repeated close: %v", reported)
+	}
+}
+
+// TestAuditedTransferCleanCloseSilent is the counter-case: a normal transfer
+// also goes through Close, and reporting it would fill the page with successes.
+func TestAuditedTransferCleanCloseSilent(t *testing.T) {
+	var reported int
+	wrapped := &auditedFs{dep: nil, cred: nil, source: "ftp"}
+	wrapped.reportHook = func(op, target string, err error) { reported++ }
+
+	tr := &auditedTransfer{FileTransfer: &fakeTransfer{}, fs: wrapped, name: "/docs/a.bin", op: opRetr}
+	if err := tr.Close(); err != nil {
+		t.Fatalf("unexpected close error: %v", err)
+	}
+	if reported != 0 {
+		t.Fatalf("a clean transfer must not be reported, got %d entries", reported)
+	}
+}
+
+// TestFtpReplyCode pins the code that lands in the diagnostics table. Without
+// it every FTP row carried 0, which broke the code filter, the CSV export and
+// the dedupe key.
+func TestFtpReplyCode(t *testing.T) {
+	cases := []struct {
+		name string
+		err  error
+		want int
+	}{
+		{name: "nil", err: nil, want: 0},
+		{name: "quota exceeded", err: errStorageExceeded, want: 552},
+		{name: "illegal name", err: errFileNameNotAllowed, want: 553},
+		{name: "read only", err: errReadOnly, want: 550},
+		{name: "forbidden", err: errForbidden, want: 550},
+		{name: "missing", err: os.ErrNotExist, want: 550},
+		{name: "exists", err: os.ErrExist, want: 550},
+		{name: "resume upload", err: errResumeUpload, want: 504},
+		{name: "unsupported", err: errUnsupported, want: 502},
+		{name: "backend failure", err: errors.New("dial tcp: refused"), want: 451},
+		{
+			name: "wrapped quota error keeps its mapping",
+			err:  fmt.Errorf("upload rejected: %w", errStorageExceeded),
+			want: 552,
+		},
+		{
+			name: "business error keeps the serializer code",
+			err:  serializer.NewError(serializer.CodeInsufficientCapacity, "no space", nil),
+			want: serializer.CodeInsufficientCapacity,
+		},
+	}
+
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if got := ftpReplyCode(c.err); got != c.want {
+				t.Fatalf("ftpReplyCode(%v) = %d, want %d", c.err, got, c.want)
+			}
+		})
+	}
+}
+
+// TestCancelledTransferIsNotServerFault keeps user-aborted transfers out of the
+// error bucket. A user pressing cancel closes the data connection, which the
+// library reports as an interruption; recording it as level=error would bury
+// the real storage failures behind a wall of "someone cancelled a download".
+func TestCancelledTransferIsNotServerFault(t *testing.T) {
+	cases := []error{
+		io.EOF,
+		context.Canceled,
+		net.ErrClosed,
+		fmt.Errorf("read tcp: %w", net.ErrClosed),
+	}
+
+	for _, err := range cases {
+		if !isClientFault(err) {
+			t.Fatalf("isClientFault(%v) must be true: a cancelled transfer is not a server fault", err)
+		}
+	}
+
+	// The counter-case: a genuine backend failure stays a server fault.
+	if isClientFault(errors.New("dial tcp 10.0.0.1:443: connection refused")) {
+		t.Fatal("a backend connection failure must not be classified as a client fault")
 	}
 }

@@ -11,6 +11,8 @@ node_modules
 dist
 # same build output folder as fe v3
 build
+# backups of the build folder made while rebuilding (build.bak.<ts>)
+build.bak*
 dist-ssr
 dev-dist
 *.local

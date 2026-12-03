@@ -597,6 +597,10 @@ func initMasterRouter(dep dependency.Dep) *gin.Engine {
 				davGateway.PUT("prepare",
 					controllers.FromJSON[fs.StatelessDavPrepareService](node.StatelessDavPrepareParamCtx{}),
 					controllers.StatelessDavPrepare)
+				// Persist a slave-side protocol failure on /admin/diagnostics
+				davGateway.POST("log",
+					controllers.FromJSON[fs.StatelessLogService](node.StatelessLogParamCtx{}),
+					controllers.StatelessLog)
 			}
 		}
 

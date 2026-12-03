@@ -8,6 +8,20 @@ import (
 // RespError 接口返回错误
 type RespError struct {
 	APIError APIError `json:"error"`
+
+	// cause keeps the underlying error so callers can tell a credential
+	// problem apart from a genuine API rejection with errors.Is/As. It is
+	// never serialised: the error body stays exactly what the Graph API
+	// returned.
+	cause error
+}
+
+// Unwrap exposes the underlying error to errors.Is/errors.As.
+func (e *RespError) Unwrap() error {
+	if e == nil {
+		return nil
+	}
+	return e.cause
 }
 
 // APIError 接口返回的错误内容

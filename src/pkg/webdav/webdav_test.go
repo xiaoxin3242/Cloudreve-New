@@ -448,15 +448,15 @@ func TestDavPrepareMustFallback(t *testing.T) {
 			want:   false,
 		},
 		{
-			name:   "onedrive always falls back (oauth token is master-only)",
-			policy: &ent.StoragePolicy{Type: types.PolicyTypeOd, NodeID: 3},
+			name:   "onedrive writes locally (slave fetches its own token)",
+			policy: &ent.StoragePolicy{Type: types.PolicyTypeOd, NodeID: 3, Settings: &types.PolicySetting{}},
 			node:   selfNode,
-			want:   true,
+			want:   false,
 		},
 		{
-			name: "onedrive with relay disabled still falls back",
+			name: "onedrive with relay enabled falls back",
 			policy: &ent.StoragePolicy{Type: types.PolicyTypeOd,
-				Settings: &types.PolicySetting{Relay: false}},
+				Settings: &types.PolicySetting{Relay: true}},
 			node: selfNode,
 			want: true,
 		},
@@ -548,5 +548,84 @@ func TestDavPrepareMustFallback(t *testing.T) {
 				t.Fatalf("davPrepareMustFallback = %v, want %v", got, c.want)
 			}
 		})
+	}
+}
+
+// TestShouldRecordWebDAVFailure pins down which responses reach the admin
+// diagnostics page. Recording normal protocol outcomes (304, 412 on a stale If
+// token) or successes would bury real failures; missing a failure code means an
+// administrator cannot see that a mount is broken.
+func TestShouldRecordWebDAVFailure(t *testing.T) {
+	cases := []struct {
+		name   string
+		method string
+		status int
+		err    error
+		want   bool
+	}{
+		{name: "success is not recorded", method: "GET", status: http.StatusOK},
+		{name: "created is not recorded", method: "PUT", status: http.StatusCreated},
+		{name: "no content is not recorded", method: "DELETE", status: http.StatusNoContent},
+		{name: "multistatus is not recorded", method: "PROPFIND", status: 207},
+		{name: "redirect is not recorded", method: "GET", status: http.StatusFound},
+		{name: "not modified is not recorded", method: "GET", status: http.StatusNotModified},
+		{name: "zero status (unhandled) is not recorded", method: "GET", status: 0},
+
+		{name: "unauthorized is recorded", method: "PROPFIND", status: http.StatusUnauthorized, want: true},
+		{name: "forbidden is recorded", method: "PUT", status: http.StatusForbidden, want: true},
+		{name: "not found is recorded", method: "GET", status: http.StatusNotFound, want: true},
+		{name: "conflict is recorded", method: "MKCOL", status: http.StatusConflict, want: true},
+		{name: "locked is recorded", method: "PUT", status: http.StatusLocked, want: true},
+		{name: "precondition failed is recorded", method: "PUT", status: http.StatusPreconditionFailed, want: true},
+		{name: "payload too large is recorded", method: "PUT", status: http.StatusRequestEntityTooLarge, want: true},
+		{name: "too many requests is recorded", method: "GET", status: http.StatusTooManyRequests, want: true},
+		{name: "server error is recorded", method: "PUT", status: http.StatusInternalServerError, want: true},
+		{name: "service unavailable is recorded", method: "GET", status: http.StatusServiceUnavailable, want: true},
+		{name: "insufficient storage is recorded", method: "PUT", status: http.StatusInsufficientStorage, want: true},
+
+		// OPTIONS is the client probing capabilities; a failed probe is noise.
+		{name: "options is never recorded", method: "OPTIONS", status: http.StatusUnauthorized},
+	}
+
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if got := shouldRecordWebDAVFailure(c.method, c.status, c.err); got != c.want {
+				t.Fatalf("shouldRecordWebDAVFailure(%s, %d) = %v, want %v",
+					c.method, c.status, got, c.want)
+			}
+		})
+	}
+}
+
+// TestWebDAVFailureLevel checks severity mapping: client mistakes are warnings,
+// server-side breakage is an error.
+func TestWebDAVFailureLevel(t *testing.T) {
+	cases := map[int]string{
+		http.StatusUnauthorized:        "warning",
+		http.StatusForbidden:           "warning",
+		http.StatusNotFound:            "warning",
+		http.StatusConflict:            "warning",
+		http.StatusPreconditionFailed:  "warning",
+		http.StatusLocked:              "warning",
+		http.StatusInternalServerError: "error",
+		http.StatusServiceUnavailable:  "error",
+		http.StatusInsufficientStorage: "error",
+	}
+
+	for status, want := range cases {
+		if got := webDAVFailureLevel(status); got != want {
+			t.Fatalf("webDAVFailureLevel(%d) = %q, want %q", status, got, want)
+		}
+	}
+}
+
+// TestWebDAVErrorText verifies the log detail prefers the real error and falls
+// back to the status text when the handler only produced a code.
+func TestWebDAVErrorText(t *testing.T) {
+	if got := webDAVErrorText(errors.New("boom"), http.StatusInternalServerError); got != "boom" {
+		t.Fatalf("expected the error text, got %q", got)
+	}
+	if got := webDAVErrorText(nil, http.StatusNotFound); got == "" {
+		t.Fatal("expected status text fallback, got empty")
 	}
 }

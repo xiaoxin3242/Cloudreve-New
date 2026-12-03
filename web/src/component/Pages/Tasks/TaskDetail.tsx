@@ -82,7 +82,11 @@ const TaskDetail = ({ task, downloading }: TaskDetailProps) => {
                     <TableCell component="th" scope="row">
                       {index + 1}
                     </TableCell>
-                    <TableCell>{error}</TableCell>
+                    {/* An error string can be one long unbroken token (a signed
+                        URL, a base64 payload). Without word-break it overflows
+                        the cell instead of wrapping, forcing the whole page to
+                        scroll sideways. */}
+                    <TableCell sx={{ wordBreak: "break-word", overflowWrap: "anywhere" }}>{error}</TableCell>
                   </TableRow>
                 ))}
               </TableBody>

@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"os"
@@ -16,11 +17,13 @@ import (
 	"github.com/cloudreve/Cloudreve/v4/inventory/types"
 	"github.com/cloudreve/Cloudreve/v4/pkg/auth"
 	"github.com/cloudreve/Cloudreve/v4/pkg/cluster"
+	"github.com/cloudreve/Cloudreve/v4/pkg/filemanager/driver/onedrive"
 	"github.com/cloudreve/Cloudreve/v4/pkg/filemanager/fs"
 	"github.com/cloudreve/Cloudreve/v4/pkg/filemanager/manager"
 	"github.com/cloudreve/Cloudreve/v4/pkg/logging"
 	"github.com/cloudreve/Cloudreve/v4/pkg/request"
 	"github.com/cloudreve/Cloudreve/v4/pkg/serializer"
+	"github.com/cloudreve/Cloudreve/v4/service/diagnostics"
 	"github.com/gin-gonic/gin"
 )
 
@@ -187,9 +190,42 @@ var writeMethods = map[string]bool{
 
 // Handler is the entry of the slave WebDAV gateway: Basic auth via master,
 // PUT handled locally, everything else transparently relayed to master.
+//
+// Every non-2xx outcome is reported to master so it lands on
+// /admin/diagnostics: the slave has no diagnostics collector of its own, so this
+// is the only way an administrator sees why a client's mount failed.
 func Handler(c *gin.Context) {
 	dep := dependency.FromContext(c)
 	protocol := types.DavAccountProtocolWebDAV
+
+	defer func() {
+		status := c.Writer.Status()
+		// proxyToMaster streams the master's response through: a failure there
+		// is already recorded by master itself, so recording it again would
+		// duplicate every entry.
+		if c.GetBool(relayedToMasterKey) {
+			return
+		}
+		if status < 400 {
+			return
+		}
+		// OPTIONS is the capability probe; a failed probe is not worth an entry.
+		if c.Request.Method == http.MethodOptions {
+			return
+		}
+
+		reportProtocolFailure(c.Request.Context(), dep, diagnostics.Entry{
+			Source:    "webdav",
+			Level:     gatewayFailureLevel(status),
+			Code:      status,
+			Message:   fmt.Sprintf("WebDAV %s %s failed: %d", c.Request.Method, c.Request.URL.Path, status),
+			Detail:    c.GetString(gatewayFailureDetailKey),
+			Path:      c.Request.URL.Path,
+			Method:    c.Request.Method,
+			UserAgent: c.Request.UserAgent(),
+			IP:        c.ClientIP(),
+		})
+	}()
 
 	// OPTIONS is unauthenticated on the master endpoint as well.
 	if c.Request.Method == "OPTIONS" {
@@ -206,6 +242,7 @@ func Handler(c *gin.Context) {
 	// Enforce read-only accounts locally: the local PUT branch bypasses the
 	// master handler that would normally reject write methods.
 	if authInfo.ReadOnly && writeMethods[c.Request.Method] {
+		c.Set(gatewayFailureDetailKey, "account is read-only")
 		c.Status(http.StatusForbidden)
 		c.Abort()
 		return
@@ -217,6 +254,25 @@ func Handler(c *gin.Context) {
 	}
 
 	proxyToMaster(c, dep, nil, 0, protocol)
+}
+
+const (
+	// relayedToMasterKey marks a request whose response came from master, so the
+	// deferred reporter does not duplicate master's own diagnostics entry.
+	relayedToMasterKey = "cr_dav_relayed_to_master"
+	// gatewayFailureDetailKey carries the error text from the failure site to the
+	// deferred reporter.
+	gatewayFailureDetailKey = "cr_dav_failure_detail"
+)
+
+// gatewayFailureLevel maps the response to a severity: 5xx means this node or
+// its storage is broken, everything else is a client-side problem worth a
+// warning.
+func gatewayFailureLevel(status int) string {
+	if status >= 500 {
+		return "error"
+	}
+	return "warning"
 }
 
 // asAppError unwraps an error into a *serializer.AppError. AppError implements
@@ -236,6 +292,10 @@ func asAppError(err error) (*serializer.AppError, bool) {
 }
 
 func applyAuthError(c *gin.Context, err error) {
+	if err != nil {
+		c.Set(gatewayFailureDetailKey, "authentication failed: "+err.Error())
+	}
+
 	if se, ok := asAppError(err); ok {
 		switch se.Code {
 		case serializer.CodeMasterNotFound:
@@ -309,18 +369,21 @@ func handleGatewayPut(c *gin.Context, dep dependency.Dep, authInfo *fs.Stateless
 	// Partial PUT (Content-Range) is not part of the WebDAV standard and the
 	// full-overwrite pipeline below cannot honor it.
 	if c.Request.Header.Get("Content-Range") != "" {
+		c.Set(gatewayFailureDetailKey, "partial PUT (Content-Range) is not supported")
 		c.Status(http.StatusBadRequest)
 		return
 	}
 
 	node, err := masterNode(c, dep)
 	if err != nil {
+		c.Set(gatewayFailureDetailKey, "no master node available: "+err.Error())
 		c.Status(http.StatusInternalServerError)
 		return
 	}
 
 	ctx, err := gatewayRPCContext(c, dep)
 	if err != nil {
+		c.Set(gatewayFailureDetailKey, "failed to build gateway RPC context: "+err.Error())
 		c.Status(http.StatusServiceUnavailable)
 		return
 	}
@@ -330,6 +393,7 @@ func handleGatewayPut(c *gin.Context, dep dependency.Dep, authInfo *fs.Stateless
 	tmp, size, err := bufferRequestBody(c)
 	if err != nil {
 		l.Warning("DavGateway: failed to buffer request body: %s", err)
+		c.Set(gatewayFailureDetailKey, "failed to buffer request body: "+err.Error())
 		c.Status(http.StatusInternalServerError)
 		return
 	}
@@ -381,7 +445,40 @@ func handleGatewayPut(c *gin.Context, dep dependency.Dep, authInfo *fs.Stateless
 	// policy's own NodeID would make every policy look local and write data to
 	// this node's disk even when the policy targets a different one.
 	if err := m.Upload(ctx, req, prepare.Session.Policy, prepare.Session); err != nil {
+		// A slave writes to OAuth-backed storage (OneDrive) with a token it
+		// fetches from master on demand. When that fetch fails — master
+		// unreachable, master not ready to hand out credentials, transient
+		// network error — the storage itself is fine and master can serve the
+		// write. Relay instead of failing the client, which would otherwise
+		// retry the same doomed local path.
+		if onedrive.IsCredentialUnavailable(err) {
+			l.Warning("DavGateway: credential unavailable on slave, relaying to master: %s", err)
+
+			// Release this prepare-only session before relaying. The relayed
+			// PUT makes master prepare its own session, and leaving this one
+			// behind would leak a placeholder entity, a quota reservation, the
+			// upload lock and the write-intent marker forever. Master's
+			// StatelessOnUploadFailed does all four: OnUploadFailed removes the
+			// placeholder / rolls back the version and releases the lock, then
+			// releaseDavWriteIntent drops the marker. The marker must go too,
+			// otherwise master's own DavPrepare sees it and answers 409/423 to
+			// the very request being relayed.
+			if e := node.OnUploadFailed(ctx, &fs.StatelessOnUploadFailedService{
+				UploadSession: prepare.Session,
+				UserID:        authInfo.UserID,
+			}); e != nil {
+				l.Warning("DavGateway: failed to release session before relay: %s", e)
+			}
+
+			if _, seekErr := tmp.Seek(0, io.SeekStart); seekErr == nil {
+				proxyToMaster(c, dep, tmp, size, types.DavAccountProtocolWebDAV)
+				return
+			}
+			l.Warning("DavGateway: failed to rewind body for relay after credential failure")
+		}
+
 		l.Warning("DavGateway: failed to upload file: %s", err)
+		c.Set(gatewayFailureDetailKey, "storage write failed: "+err.Error())
 		if err := node.OnUploadFailed(ctx, &fs.StatelessOnUploadFailedService{
 			UploadSession: prepare.Session,
 			UserID:        authInfo.UserID,
@@ -397,6 +494,7 @@ func handleGatewayPut(c *gin.Context, dep dependency.Dep, authInfo *fs.Stateless
 		UserID:        authInfo.UserID,
 	}); err != nil {
 		l.Warning("DavGateway: failed to complete upload: %s", err)
+		c.Set(gatewayFailureDetailKey, "upload completion failed: "+err.Error())
 		if err := node.OnUploadFailed(ctx, &fs.StatelessOnUploadFailedService{
 			UploadSession: prepare.Session,
 			UserID:        authInfo.UserID,
@@ -412,6 +510,10 @@ func handleGatewayPut(c *gin.Context, dep dependency.Dep, authInfo *fs.Stateless
 
 // applyPrepareError maps master prepare errors to HTTP statuses.
 func applyPrepareError(c *gin.Context, err error) {
+	if err != nil {
+		c.Set(gatewayFailureDetailKey, "upload preparation failed: "+err.Error())
+	}
+
 	if se, ok := asAppError(err); ok {
 		switch se.Code {
 		case serializer.CodeLockConflict, serializer.CodeConflictUploadOngoing:
@@ -439,10 +541,24 @@ func applyPrepareError(c *gin.Context, err error) {
 func proxyToMaster(c *gin.Context, dep dependency.Dep, body io.ReadSeeker, size int64, protocol types.DavAccountProtocol) {
 	l := logging.FromContext(c)
 
+	// Mark the request as relayed before anything can fail: from here on, any
+	// response either comes from master (which records its own failures) or is
+	// a transport problem covered by the explicit detail set below.
+	c.Set(relayedToMasterKey, true)
+
 	meta, ok := getGatewayMeta(dep)
 	if !ok {
+		c.Set(relayedToMasterKey, false)
+		c.Set(gatewayFailureDetailKey, "slave gateway has no cached master metadata")
 		c.Status(http.StatusServiceUnavailable)
 		return
+	}
+
+	// A transport error is not a client mistake and master never sees it, so it
+	// is reported by this node.
+	reportRelayFailure := func(detail string) {
+		c.Set(relayedToMasterKey, false)
+		c.Set(gatewayFailureDetailKey, detail)
 	}
 
 	// Use the escaped path: URL.Path is the decoded form, and rebuilding a
@@ -455,6 +571,7 @@ func proxyToMaster(c *gin.Context, dep dependency.Dep, body io.ReadSeeker, size 
 	var reqBody io.Reader = c.Request.Body
 	if body != nil {
 		if _, err := body.Seek(0, io.SeekStart); err != nil {
+			reportRelayFailure("failed to rewind request body: " + err.Error())
 			c.Status(http.StatusInternalServerError)
 			return
 		}
@@ -464,6 +581,7 @@ func proxyToMaster(c *gin.Context, dep dependency.Dep, body io.ReadSeeker, size 
 	ctx := c.Request.Context()
 	req, err := http.NewRequestWithContext(ctx, c.Request.Method, targetURL, reqBody)
 	if err != nil {
+		reportRelayFailure("failed to build relay request: " + err.Error())
 		c.Status(http.StatusInternalServerError)
 		return
 	}
@@ -511,6 +629,7 @@ func proxyToMaster(c *gin.Context, dep dependency.Dep, body io.ReadSeeker, size 
 	resp, err := client.Do(req)
 	if err != nil {
 		l.Warning("DavGateway: failed to relay request to master: %s", err)
+		reportRelayFailure("failed to reach master: " + err.Error())
 		c.Status(http.StatusBadGateway)
 		return
 	}

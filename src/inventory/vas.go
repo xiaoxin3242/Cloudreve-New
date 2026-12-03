@@ -310,8 +310,10 @@ type (
 		// DeleteStoragePackByID removes a storage pack purchased by an order.
 		DeleteStoragePackByID(ctx context.Context, id int) error
 		// RefundGroupDays subtracts purchased membership days from a user's
-		// group expiry, falling back to the previous group when it lapses.
-		RefundGroupDays(ctx context.Context, userID, groupID, days int) error
+		// group expiry, falling back to the previous group when it lapses. The
+		// outcome distinguishes "deducted" from "nothing to deduct" from "error",
+		// so a silent no-op is never recorded as a successful revocation.
+		RefundGroupDays(ctx context.Context, userID, groupID, days int) (RevokeOutcome, error)
 		// ListPaymentsByCreator returns all of a user's orders for the orders page.
 		ListPaymentsByCreator(ctx context.Context, userID int) ([]*Payment, error)
 		// ListRefundSnapshotByPayment returns request ids attached to payments.

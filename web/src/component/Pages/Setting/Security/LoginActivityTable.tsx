@@ -80,31 +80,49 @@ const LoginActivityTable = ({ settings }: LoginActivityTableProps) => {
   };
 
   return (
-    <TableContainer sx={{ mt: 1 }}>
-      <Table size="small" sx={{ width: "100%" }}>
+    <TableContainer sx={{ mt: 1, overflowX: "auto" }}>
+      {/* tableLayout: fixed + NoWrap keeps the browser/os/device string (its
+          length is whatever the UA parser produced) from stretching the table
+          and raising every row's height. minWidth lets a phone scroll instead
+          of squeezing the columns to unreadable widths. */}
+      <Table size="small" sx={{ width: "100%", minWidth: 560, tableLayout: "fixed" }}>
         <TableHead>
           <TableRow>
             {columns.map((column) => (
-              <TableCell key={column}>{column}</TableCell>
+              <TableCell key={column} sx={{ whiteSpace: "nowrap" }}>
+                {column}
+              </TableCell>
             ))}
           </TableRow>
         </TableHead>
         <TableBody>
           {settings.login_activity?.map((activity, index) => (
             <TableRow key={index} hover>
-              <TableCell>
+              <TableCell sx={{ whiteSpace: "nowrap" }}>
                 <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>{renderLoginWith(activity)}</Box>
               </TableCell>
-              <TableCell>
+              <TableCell sx={{ whiteSpace: "nowrap" }}>
                 <Chip
                   color={activity.success ? "success" : "error"}
                   size="small"
                   label={t(`setting.${activity.success ? "success" : "failed"}`)}
                 />
               </TableCell>
-              <TableCell>{`${activity.browser ?? ""} - ${activity.os ?? ""} - ${activity.device ?? ""}`}</TableCell>
-              <TableCell>{activity.ip}</TableCell>
-              <TableCell>
+              <TableCell sx={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                <Typography
+                  variant="body2"
+                  noWrap
+                  title={`${activity.browser ?? ""} - ${activity.os ?? ""} - ${activity.device ?? ""}`}
+                >
+                  {`${activity.browser ?? ""} - ${activity.os ?? ""} - ${activity.device ?? ""}`}
+                </Typography>
+              </TableCell>
+              <TableCell sx={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                <Typography variant="body2" fontFamily="monospace" noWrap title={activity.ip}>
+                  {activity.ip}
+                </Typography>
+              </TableCell>
+              <TableCell sx={{ whiteSpace: "nowrap" }}>
                 <TimeBadge datetime={activity.created_at} variant="inherit" />
               </TableCell>
             </TableRow>

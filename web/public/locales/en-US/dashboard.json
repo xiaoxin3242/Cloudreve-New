@@ -432,7 +432,14 @@
     "confirmDeleteRules": "Delete",
     "statusUpdated": "Updated {{count}} rule(s)",
     "statusFailed": "Failed to update the rule status",
-    "selectedCount": "{{count}} selected"
+    "selectedCount": "{{count}} selected",
+    "source": "Source",
+    "allSources": "All sources",
+    "sourceWebdav": "WebDAV",
+    "sourceFtp": "FTP",
+    "sourceHttp": "HTTP",
+    "sourceLogger": "Log",
+    "sourcePanic": "Panic"
   },
   "oauth": {
     "oauthClients": "OAuth Apps",

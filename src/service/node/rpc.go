@@ -9,6 +9,7 @@ import (
 	"github.com/cloudreve/Cloudreve/v4/pkg/filemanager/manager"
 	"github.com/cloudreve/Cloudreve/v4/pkg/serializer"
 	"github.com/cloudreve/Cloudreve/v4/pkg/util"
+	"github.com/cloudreve/Cloudreve/v4/service/diagnostics"
 	"github.com/gin-gonic/gin"
 )
 
@@ -124,4 +125,29 @@ func StatelessCreateFile(s *fs.StatelessCreateFileService, c *gin.Context) error
 	fm := manager.NewFileManager(dep, user)
 	_, err = fm.Create(c, uri, s.Type)
 	return err
+}
+
+type (
+	StatelessLogParamCtx struct{}
+)
+
+// StatelessLog persists a failure reported by a slave node. Slave gateways
+// answer WebDAV/FTP failures with a bare status code and the slave process does
+// not start the diagnostics collector, so the master stores the entry on the
+// slave's behalf — this is what makes node-side protocol errors show up on
+// /admin/diagnostics.
+func StatelessLog(s *fs.StatelessLogService, c *gin.Context) error {
+	diagnostics.Report(diagnostics.Entry{
+		Source:    s.Source,
+		Level:     s.Level,
+		Code:      s.Code,
+		Message:   s.Message,
+		Detail:    s.Detail,
+		Path:      s.Path,
+		Method:    s.Method,
+		UserID:    s.UserID,
+		IP:        s.IP,
+		UserAgent: s.UserAgent,
+	})
+	return nil
 }

@@ -842,9 +842,11 @@ func (s *AdminResolveRefundService) Resolve(c *gin.Context) serializer.Response 
 		}
 
 		// Revoke the entitlement per the refund configuration.
-		cancelErr := revokeEntitlement(c, dep, cfg, payment, owner)
+		revokeNote, cancelErr := revokeEntitlement(c, dep, cfg, payment, owner)
 		if cancelErr != nil {
 			dep.Logger().Warning("Failed to revoke entitlement for refund %d: %s", req.ID, cancelErr)
+		} else if revokeNote != "" {
+			dep.Logger().Info("Refund %d entitlement: %s", req.ID, revokeNote)
 		}
 
 		// Referral program: pull back the rewards attached to this order
@@ -875,7 +877,7 @@ func (s *AdminResolveRefundService) Resolve(c *gin.Context) serializer.Response 
 			PaymentID: payment.ID,
 			SKU:       payment.TradeNo,
 			Name:      payment.Name,
-			Reason:    fmt.Sprintf("amount=%d revoked=%v", amount, cancelErr == nil),
+			Reason:    fmt.Sprintf("amount=%d entitlement=%s", amount, entitlementSummary(revokeNote, cancelErr)),
 		}, audit.WithUser(owner.ID))
 		return serializer.Response{}
 
@@ -914,38 +916,64 @@ func (s *AdminResolveRefundService) Resolve(c *gin.Context) serializer.Response 
 	}
 }
 
+// entitlementSummary renders the revocation result for the audit trail.
+//
+// The old field was a plain boolean derived from "no error", which read as
+// success even when nothing was revoked. Keep the reason visible instead.
+func entitlementSummary(note string, err error) string {
+	if err != nil {
+		return "failed: " + err.Error()
+	}
+	if note == "" {
+		return "disabled"
+	}
+	return note
+}
+
 // revokeEntitlement cancels the benefit an order granted, per configuration.
+//
+// It returns a human-readable outcome ("" when the feature is disabled) plus an
+// error. The caller records that string, so an operator can tell "deducted 30
+// days" from "skipped: user already left that group" instead of seeing an
+// unconditional success.
 func revokeEntitlement(c *gin.Context, dep dependency.Dep, cfg *setting.RefundSetting,
-	payment *inventory.Payment, owner *ent.User) error {
+	payment *inventory.Payment, owner *ent.User) (string, error) {
 	switch payment.ProductType {
 	case productTypeGroup:
 		if !cfg.CancelMembership {
-			return nil
+			return "", nil
 		}
 		days := EntitlementDays(payment)
 		group := EntitlementGroupID(payment)
 		if days <= 0 || group <= 0 {
-			return nil
+			return fmt.Sprintf("skipped: order carries days=%d group=%d", days, group), nil
 		}
-		return dep.VASClient().RefundGroupDays(c, owner.ID, group, days)
+		outcome, err := dep.VASClient().RefundGroupDays(c, owner.ID, group, days)
+		if err != nil {
+			return "", err
+		}
+		return fmt.Sprintf("%s: group=%d days=%d", outcome, group, days), nil
 	case productTypeStorage:
 		if !cfg.CancelStorage {
-			return nil
+			return "", nil
 		}
 		packs, err := dep.VASClient().ListStoragePacks(c, owner.ID)
 		if err != nil {
-			return err
+			return "", err
 		}
 		for _, pack := range packs {
 			if pack.PaymentID != nil && *pack.PaymentID == payment.ID {
-				return dep.VASClient().DeleteStoragePackByID(c, pack.ID)
+				if err := dep.VASClient().DeleteStoragePackByID(c, pack.ID); err != nil {
+					return "", err
+				}
+				return fmt.Sprintf("applied: storage pack %d removed", pack.ID), nil
 			}
 		}
-		return nil
+		return "skipped: no storage pack found for this order", nil
 	case productTypePoints:
 		// Points top-ups are refunded by withdrawing the credited points.
 		if payment.Qyt <= 0 {
-			return nil
+			return "", nil
 		}
 		_, err := dep.VASClient().ChangeCredit(c, &inventory.CreditChangeArgs{
 			UserID:    owner.ID,
@@ -954,9 +982,12 @@ func revokeEntitlement(c *gin.Context, dep dependency.Dep, cfg *setting.RefundSe
 			Detail:    "Refund of order " + payment.TradeNo,
 			PaymentID: &payment.ID,
 		})
-		return err
+		if err != nil {
+			return "", err
+		}
+		return fmt.Sprintf("applied: %d points withdrawn", payment.Qyt), nil
 	}
-	return nil
+	return "", nil
 }
 
 func sendRefundMail(c *gin.Context, dep dependency.Dep, user *ent.User, payment *inventory.Payment,

@@ -12,6 +12,7 @@ import (
 	"github.com/cloudreve/Cloudreve/v4/pkg/serializer"
 	"github.com/cloudreve/Cloudreve/v4/service/audit"
 	ftpserver "github.com/fclairamb/ftpserverlib"
+	"github.com/spf13/afero"
 )
 
 // masterAuth replicates the master WebDAVAuth middleware checks for FTP
@@ -167,10 +168,17 @@ func (d *mainDriver) AuthUser(cc ftpserver.ClientContext, user, pass string) (ft
 	cred.Username = user
 	cred.Password = pass
 
+	var clientFS afero.Fs
 	if factory, ok := d.auth.(SessionFactory); ok {
-		return factory.NewSession(d.dep, cred), nil
+		clientFS = factory.NewSession(d.dep, cred)
+	} else {
+		clientFS = newSession(d.dep, cred)
 	}
-	return newSession(d.dep, cred), nil
+
+	// Wrap the session so every failed client operation (RETR/STOR/DELE/MKD/
+	// RNTO/LIST) is reported to the admin diagnostics page. FTP replies only
+	// carry a numeric code, so the underlying cause is otherwise invisible.
+	return newAuditedFs(d.dep, cred, clientFS), nil
 }
 
 // GetTLSConfig loads the FTPS certificate; nil means TLS unavailable.

@@ -51,6 +51,7 @@ func diagnosticFilter(c *gin.Context) diag.Filter {
 	f := diag.Filter{
 		Code:     diagnosticInt(c.Query("code"), 0),
 		Level:    strings.TrimSpace(c.Query("level")),
+		Source:   strings.TrimSpace(c.Query("source")),
 		Keyword:  strings.TrimSpace(c.Query("keyword")),
 		UserID:   diagnosticInt(c.Query("user_id"), 0),
 		Username: strings.TrimSpace(c.Query("username")),

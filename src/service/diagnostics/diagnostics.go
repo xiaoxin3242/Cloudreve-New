@@ -65,8 +65,12 @@ type Entry struct {
 
 // Filter narrows the admin list.
 type Filter struct {
-	Code     int
-	Level    string
+	Code  int
+	Level string
+	// Source narrows to one origin: http / logger / panic / webdav / ftp.
+	// WebDAV and FTP entries both carry an HTTP-ish status in Code, so without
+	// this filter "show me only FTP failures" is impossible from the UI.
+	Source   string
 	Keyword  string
 	Since    *time.Time
 	Until    *time.Time
@@ -229,6 +233,39 @@ func CaptureLog(level string, msg string) {
 // safe and keeps the page usable.
 func isAuthNoise(msg string) bool {
 	return strings.Contains(msg, "Failed to parse jwt token")
+}
+
+// Report records a failure that never went through the HTTP error pipeline:
+// protocol handlers (WebDAV, FTP) answer with a bare status code and a body of
+// plain text, so without this hook a client's failed upload or download would
+// leave no trace on the admin diagnostics page.
+//
+// It is intentionally cheap: the entry is enqueued and written asynchronously,
+// and repeated identical failures are deduplicated by allow().
+func Report(e Entry) {
+	if globalCollector == nil {
+		return
+	}
+
+	if e.CreatedAt.IsZero() {
+		e.CreatedAt = time.Now()
+	}
+	if e.Level == "" {
+		e.Level = "error"
+	}
+	if e.Source == "" {
+		e.Source = "protocol"
+	}
+	e.Message = truncate(scrub(e.Message), maxMessageLen)
+	e.Detail = truncate(scrub(e.Detail), maxDetailLen)
+	e.Path = truncate(e.Path, maxFieldLen)
+	e.Method = truncate(e.Method, 16)
+	e.UserAgent = truncate(e.UserAgent, maxFieldLen)
+
+	if !allow(e) {
+		return
+	}
+	globalCollector.push(e)
 }
 
 // CapturePanic persists a recovered HTTP panic with the goroutine stack.
@@ -614,6 +651,10 @@ func buildWhere(f Filter) (string, []any) {
 	if lv := strings.TrimSpace(f.Level); lv != "" {
 		where = append(where, "level = ?")
 		args = append(args, lv)
+	}
+	if src := strings.TrimSpace(f.Source); src != "" {
+		where = append(where, "source = ?")
+		args = append(args, src)
 	}
 	if kw := strings.TrimSpace(f.Keyword); kw != "" {
 		kw = truncate(kw, maxKeywordLen)

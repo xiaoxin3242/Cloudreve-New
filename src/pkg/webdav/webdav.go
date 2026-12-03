@@ -31,6 +31,7 @@ import (
 	"github.com/cloudreve/Cloudreve/v4/pkg/request"
 	"github.com/cloudreve/Cloudreve/v4/pkg/serializer"
 	"github.com/cloudreve/Cloudreve/v4/pkg/util"
+	"github.com/cloudreve/Cloudreve/v4/service/diagnostics"
 	"github.com/gin-gonic/gin"
 	"golang.org/x/tools/container/intsets"
 )
@@ -116,6 +117,96 @@ func ServeHTTP(c *gin.Context) {
 	if err != nil {
 		dep.Logger().Debug("WebDAV request failed with error: %s", err)
 	}
+
+	// Surface client-facing failures on the admin diagnostics page
+	// (/admin/diagnostics). WebDAV answers with a bare status plus a plain-text
+	// body, so without this hook a failing mount or upload leaves nothing an
+	// administrator can inspect. Only statuses that mean "the request could not
+	// be served" are recorded; 2xx/3xx, 304 and 412 are normal protocol
+	// outcomes and would bury the real errors.
+	if shouldRecordWebDAVFailure(c.Request.Method, status, err) {
+		diagnostics.Report(diagnostics.Entry{
+			Source: "webdav",
+			Level:  webDAVFailureLevel(status),
+			Code:   status,
+			Message: fmt.Sprintf("WebDAV %s %s failed: %d %s",
+				c.Request.Method, c.Request.URL.Path, status, StatusText(status)),
+			Detail:    webDAVErrorText(err, status),
+			Path:      c.Request.URL.Path,
+			Method:    c.Request.Method,
+			UserID:    webDAVEntryUserID(u),
+			IP:        c.ClientIP(),
+			UserAgent: c.Request.UserAgent(),
+		})
+	}
+}
+
+// webDAVFailureLevel maps the response to a severity. 401/403/404/409/412/423
+// are the client's own doing and are worth a warning; 5xx mean the server (or
+// the storage behind it) is broken and deserve an error.
+func webDAVFailureLevel(status int) string {
+	if status >= 500 {
+		return "error"
+	}
+	return "warning"
+}
+
+// webDAVEntryUserID returns the authenticated user id, or 0 when the request
+// failed before authentication (a 401 on a bad password, for instance).
+func webDAVEntryUserID(u *ent.User) int {
+	if u == nil {
+		return 0
+	}
+	return u.ID
+}
+
+// webDAVFailureStatuses lists response codes that indicate the request could
+// not be served. 2xx/3xx, 304 and 412 are deliberately absent.
+var webDAVFailureStatuses = map[int]bool{
+	http.StatusBadRequest:            true, // 400
+	http.StatusUnauthorized:          true, // 401
+	http.StatusForbidden:             true, // 403
+	http.StatusNotFound:              true, // 404
+	http.StatusMethodNotAllowed:      true, // 405
+	http.StatusRequestTimeout:        true, // 408
+	http.StatusConflict:              true, // 409
+	http.StatusLengthRequired:        true, // 411
+	http.StatusRequestEntityTooLarge: true, // 413
+	http.StatusUnsupportedMediaType:  true, // 415
+	http.StatusLocked:                true, // 423
+	http.StatusTooManyRequests:       true, // 429
+	http.StatusInternalServerError:   true, // 500
+	http.StatusNotImplemented:        true, // 501
+	http.StatusServiceUnavailable:    true, // 503
+	http.StatusInsufficientStorage:   true, // 507
+}
+
+// shouldRecordWebDAVFailure reports whether status warrants an admin log entry.
+//
+// 412 is special-cased: for a conditional request it is the normal answer to a
+// stale If token (a client bug worth seeing), but it is also what a plain
+// "destination exists without Overwrite" returns. Both are actionable for an
+// admin, so it is recorded — the error text tells the two apart.
+func shouldRecordWebDAVFailure(method string, status int, err error) bool {
+	if method == http.MethodOptions {
+		return false
+	}
+	if status == 0 || status < 400 {
+		return false
+	}
+	if status == http.StatusPreconditionFailed {
+		return true
+	}
+	return webDAVFailureStatuses[status]
+}
+
+// webDAVErrorText renders the error (or the status text when the handler only
+// produced a status) for the log entry.
+func webDAVErrorText(err error, status int) string {
+	if err != nil {
+		return err.Error()
+	}
+	return StatusText(status)
 }
 
 type ifProbeCtxKey struct{}

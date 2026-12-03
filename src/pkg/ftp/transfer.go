@@ -149,6 +149,10 @@ type uploadHandle struct {
 	failed  bool
 	closed  bool
 	started bool
+	// tferr keeps why the transfer was interrupted. It used to be dropped, so
+	// a full /tmp or a reset data connection surfaced as a bare protocol error
+	// with nothing in the diagnostics page.
+	tferr error
 }
 
 var _ ftpTransferFile = (*uploadHandle)(nil)
@@ -179,6 +183,7 @@ func (h *uploadHandle) Seek(offset int64, whence int) (int64, error) {
 // (ABOR, dropped data connection) — discard the temp file on Close.
 func (h *uploadHandle) TransferError(err error) {
 	h.failed = true
+	h.tferr = err
 }
 
 func (h *uploadHandle) Truncate(size int64) error {
@@ -205,7 +210,16 @@ func (h *uploadHandle) Close() error {
 		_ = os.Remove(h.tmp.Name())
 	}()
 
-	if h.failed || !h.started {
+	// An interrupted STOR returns the reason instead of nil. Silently
+	// succeeding made the library report a clean transfer to a client that had
+	// just lost the data connection, and left no cause anywhere.
+	if h.failed {
+		if h.tferr != nil {
+			return h.tferr
+		}
+		return errUnsupported
+	}
+	if !h.started {
 		return nil
 	}
 

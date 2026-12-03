@@ -23,12 +23,22 @@ export interface DavAccountRowProps {
   account?: DavAccount;
   onLoad?: () => void;
   loading?: boolean;
+  /** Drops the proxy and creation-time cells, matching DavAccountList's header. */
+  isNarrow?: boolean;
   onAccountDeleted: (id: string) => void;
   onClick?: () => void;
   onEditClicked?: (account: DavAccount) => void;
 }
 
-const DavAccountRow = ({ account, onAccountDeleted, onLoad, loading, onClick, onEditClicked }: DavAccountRowProps) => {
+const DavAccountRow = ({
+  account,
+  onAccountDeleted,
+  onLoad,
+  loading,
+  isNarrow,
+  onClick,
+  onEditClicked,
+}: DavAccountRowProps) => {
   const { t } = useTranslation();
   const dispatch = useAppDispatch();
 
@@ -117,30 +127,34 @@ const DavAccountRow = ({ account, onAccountDeleted, onLoad, loading, onClick, on
           <SquareChip icon={<Edit />} size={"small"} label={t("setting.readonlyOff")} />
         )}
       </NoWrapCell>
-      <NoWrapCell>
-        {loading ? (
-          <Skeleton variant={"text"} width={100} />
-        ) : proxy ? (
-          <SquareChip
-            icon={<CloudFilled />}
-            sx={{
-              backgroundColor: (theme) => theme.palette.primary.light,
-            }}
-            color={"success"}
-            size={"small"}
-            label={t("application:setting.proxied")}
-          />
-        ) : (
-          t("setting.none")
-        )}
-      </NoWrapCell>
-      <NoWrapCell>
-        {loading || !account ? (
-          <Skeleton variant={"text"} width={100} />
-        ) : (
-          <TimeBadge datetime={account.created_at} variant={"inherit"} />
-        )}
-      </NoWrapCell>
+      {!isNarrow && (
+        <NoWrapCell>
+          {loading ? (
+            <Skeleton variant={"text"} width={100} />
+          ) : proxy ? (
+            <SquareChip
+              icon={<CloudFilled />}
+              sx={{
+                backgroundColor: (theme) => theme.palette.primary.light,
+              }}
+              color={"success"}
+              size={"small"}
+              label={t("application:setting.proxied")}
+            />
+          ) : (
+            t("setting.none")
+          )}
+        </NoWrapCell>
+      )}
+      {!isNarrow && (
+        <NoWrapCell>
+          {loading || !account ? (
+            <Skeleton variant={"text"} width={100} />
+          ) : (
+            <TimeBadge datetime={account.created_at} variant={"inherit"} />
+          )}
+        </NoWrapCell>
+      )}
       <NoWrapCell onClick={(e) => e.stopPropagation()}>
         {account && (
           <IconButton size={"small"} {...bindTrigger(actionMenuState)}>

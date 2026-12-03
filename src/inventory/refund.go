@@ -18,6 +18,32 @@ const (
 	RefundStatusCanceled = "canceled"
 )
 
+// RevokeOutcome reports what an entitlement revocation actually did, so the
+// caller can tell "deducted" apart from "nothing needed deducting" instead of
+// treating a silent no-op as success.
+type RevokeOutcome int
+
+const (
+	// RevokeSkipped means the benefit no longer applies: membership lapsed, the
+	// user moved to another group, or the order carried no days.
+	RevokeSkipped RevokeOutcome = iota
+	// RevokeApplied means the days were deducted (or the group reverted).
+	RevokeApplied
+	// RevokeFailed means the deduction was attempted and errored.
+	RevokeFailed
+)
+
+func (o RevokeOutcome) String() string {
+	switch o {
+	case RevokeApplied:
+		return "applied"
+	case RevokeFailed:
+		return "failed"
+	default:
+		return "skipped"
+	}
+}
+
 // RefundRequest is a user's refund claim for one fulfilled order.
 type RefundRequest struct {
 	ID           int        `json:"id"`
@@ -490,12 +516,23 @@ func (c *vasClient) DeleteStoragePackByID(ctx context.Context, id int) error {
 // RefundGroupDays subtracts days the order contributed from the user's group
 // expiry. When the expiry lapses the user falls back to the previous group,
 // mirroring the semantics of the natural expiry job.
-func (c *vasClient) RefundGroupDays(ctx context.Context, userID, groupID, days int) error {
+// RefundGroupDays subtracts days the order contributed from the user's group
+// expiry.
+//
+// The returned RevokeOutcome tells the caller what actually happened. Every
+// early exit used to return a bare nil, so "nothing to revoke" was
+// indistinguishable from "days were deducted", and the audit trail recorded
+// revoked=true for refunds where the membership was never touched.
+func (c *vasClient) RefundGroupDays(ctx context.Context, userID, groupID, days int) (RevokeOutcome, error) {
+	if days <= 0 {
+		return RevokeSkipped, nil
+	}
+
 	query, args := c.rebind(
 		`SELECT group_users, group_expires, previous_group FROM users WHERE id = ?`, userID)
 	rows := new(entsql.Rows)
 	if err := c.client.Driver().Query(ctx, query, args, rows); err != nil {
-		return fmt.Errorf("failed to query user group: %w", err)
+		return RevokeFailed, fmt.Errorf("failed to query user group: %w", err)
 	}
 	var (
 		currentGroup int
@@ -504,15 +541,16 @@ func (c *vasClient) RefundGroupDays(ctx context.Context, userID, groupID, days i
 	)
 	if err := rows.Scan(&currentGroup, &expire, &previous); err != nil {
 		rows.Close()
-		return fmt.Errorf("failed to scan user group: %w", err)
+		return RevokeFailed, fmt.Errorf("failed to scan user group: %w", err)
 	}
 	rows.Close()
 
 	now := time.Now()
 	if currentGroup != groupID || !expire.Valid || !expire.Time.After(now) {
-		// Membership already lapsed or the user moved to another group: nothing
-		// to revoke.
-		return nil
+		// Membership already lapsed, or the user is on a different group than
+		// the one this order granted. Nothing to revoke — but say so instead of
+		// reporting success.
+		return RevokeSkipped, nil
 	}
 
 	newExpire := expire.Time.AddDate(0, 0, -days)
@@ -520,9 +558,9 @@ func (c *vasClient) RefundGroupDays(ctx context.Context, userID, groupID, days i
 		q, a := c.rebind(`UPDATE users SET group_expires = ? WHERE id = ?`, newExpire, userID)
 		var res sql.Result
 		if err := c.client.Driver().Exec(ctx, q, a, &res); err != nil {
-			return fmt.Errorf("failed to shorten group expiry: %w", err)
+			return RevokeFailed, fmt.Errorf("failed to shorten group expiry: %w", err)
 		}
-		return nil
+		return RevokeApplied, nil
 	}
 
 	// The refund consumed the whole membership: fall back to the previous group.
@@ -535,9 +573,9 @@ func (c *vasClient) RefundGroupDays(ctx context.Context, userID, groupID, days i
 		fallback, currentGroup, userID)
 	var res sql.Result
 	if err := c.client.Driver().Exec(ctx, q, a, &res); err != nil {
-		return fmt.Errorf("failed to revert user group: %w", err)
+		return RevokeFailed, fmt.Errorf("failed to revert user group: %w", err)
 	}
-	return nil
+	return RevokeApplied, nil
 }
 
 func (c *vasClient) ListPaymentsByCreator(ctx context.Context, userID int) ([]*Payment, error) {

@@ -429,6 +429,24 @@ type (
 		FallbackToMaster bool // 为 true 时从机应将 PUT 透传主站处理
 	}
 
+	// StatelessLogService reports a slave-side protocol failure to the master so
+	// it shows up on /admin/diagnostics. A slave gateway answers WebDAV/FTP
+	// failures with a bare status code, and the slave's own diagnostics
+	// collector is not started in slave mode, so without this RPC the errors
+	// exist only in the node's stdout.
+	StatelessLogService struct {
+		Source    string `json:"source"`  // webdav / ftp
+		Level     string `json:"level"`   // error / warning
+		Code      int    `json:"code"`    // HTTP status or FTP-derived code
+		Message   string `json:"message"` // one-line description
+		Detail    string `json:"detail"`  // full error text
+		Path      string `json:"path"`
+		Method    string `json:"method"`
+		UserID    int    `json:"user_id"`
+		IP        string `json:"ip"`
+		UserAgent string `json:"user_agent"`
+	}
+
 	PrepareRelocateRes struct {
 		Entities  map[int]*RelocateEntity `json:"entities,omitempty"`
 		LockToken string                  `json:"lock_token,omitempty"`

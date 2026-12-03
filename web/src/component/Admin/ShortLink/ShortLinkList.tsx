@@ -614,7 +614,10 @@ const ShortLinkList = () => {
         {loading && <LinearProgress sx={{ mb: 1 }} />}
 
         <TableContainer component={StyledTableContainerPaper} sx={{ mt: 2 }}>
-          <Table size="small" stickyHeader sx={{ width: "100%", minWidth: isNarrow ? 460 : 900 }}>
+          {/* minWidth alone was a no-op: without fixed layout the browser still
+              sized columns to their widest cell, so one long file path widened
+              the table and pushed the action column off-screen. */}
+          <Table size="small" stickyHeader sx={{ width: "100%", minWidth: isNarrow ? 460 : 900, tableLayout: "fixed" }}>
             <TableHead>
               <TableRow>
                 <TableCell padding="checkbox">

@@ -222,7 +222,7 @@ const NotFoundStats = () => {
           label={t("diagnostics.days")}
           value={String(days)}
           onChange={(e) => setDays(Number(e.target.value))}
-          sx={{ width: 152 }}
+          sx={{ width: { xs: "100%", sm: 152 } }}
         >
           {dayOptions.map((d) => (
             <MenuItem key={d} value={String(d)}>
@@ -234,7 +234,9 @@ const NotFoundStats = () => {
           {t("diagnostics.apply")}
         </Button>
         <Button onClick={resetFilters}>{t("diagnostics.reset")}</Button>
-        <Box sx={{ flexGrow: 1 }} />
+        {/* On a phone the spacer pushes the bulk actions off-screen; flexWrap
+            already separates the rows, so it is only useful on wider screens. */}
+        <Box sx={{ flexGrow: 1, display: { xs: "none", md: "block" } }} />
         <Button
           variant="text"
           startIcon={<PlayCircleOutline />}
@@ -315,10 +317,10 @@ const NotFoundStats = () => {
 
       <Box sx={{ border: 1, borderColor: "divider", borderRadius: 2, overflow: "hidden" }}>
         <TableContainer>
-          <Table size="small">
+          <Table size="small" sx={{ tableLayout: "fixed", minWidth: 720 }}>
             <TableHead>
               <TableRow sx={{ "& th": { bgcolor: "action.hover", fontWeight: 600, py: 1.25 } }}>
-                <TableCell padding="checkbox">
+                <TableCell padding="checkbox" sx={{ width: 44 }}>
                   <Checkbox
                     size="small"
                     indeterminate={selected.length > 0 && !allSelected}
@@ -328,15 +330,15 @@ const NotFoundStats = () => {
                   />
                 </TableCell>
                 <TableCell>{t("diagnostics.path")}</TableCell>
-                <TableCell sx={{ width: 92 }} align="right">
+                <TableCell sx={{ width: 76 }} align="right">
                   {t("diagnostics.hitCount")}
                 </TableCell>
-                <TableCell sx={{ width: 172 }}>{t("diagnostics.lastSeen")}</TableCell>
-                <TableCell sx={{ width: 300 }}>{t("diagnostics.redirectTarget")}</TableCell>
-                <TableCell sx={{ width: 76 }} align="center">
+                <TableCell sx={{ width: 148 }}>{t("diagnostics.lastSeen")}</TableCell>
+                <TableCell sx={{ width: 220 }}>{t("diagnostics.redirectTarget")}</TableCell>
+                <TableCell sx={{ width: 68 }} align="center">
                   {t("diagnostics.status")}
                 </TableCell>
-                <TableCell sx={{ width: 116 }} align="right">
+                <TableCell sx={{ width: 96 }} align="right">
                   {t("diagnostics.actions")}
                 </TableCell>
               </TableRow>
@@ -374,14 +376,14 @@ const NotFoundStats = () => {
                     <TableCell align="right">
                       <Chip size="small" variant="outlined" color="warning" label={item.count} />
                     </TableCell>
-                    <TableCell sx={{ whiteSpace: "nowrap" }}>
-                      <Typography variant="body2" fontFamily="monospace" color="text.secondary">
+                    <TableCell sx={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                      <Typography variant="body2" fontFamily="monospace" color="text.secondary" noWrap>
                         {formatDiagnosticTime(item.last_seen)}
                       </Typography>
                     </TableCell>
                     <TableCell sx={{ maxWidth: 0 }}>
                       {item.target_url ? (
-                        <Stack direction="row" spacing={0.75} alignItems="center">
+                        <Stack direction="row" spacing={0.75} alignItems="center" sx={{ minWidth: 0 }}>
                           <Tooltip title={item.target_url}>
                             <Link
                               href={item.target_url}
@@ -389,12 +391,12 @@ const NotFoundStats = () => {
                               rel="noopener noreferrer"
                               variant="body2"
                               fontFamily="monospace"
-                              sx={{ display: "inline-flex", alignItems: "center", gap: 0.5, minWidth: 0 }}
+                              sx={{ display: "inline-flex", alignItems: "center", gap: 0.5, minWidth: 0, flex: 1 }}
                             >
-                              <Typography variant="body2" fontFamily="monospace" noWrap component="span">
+                              <Typography variant="body2" fontFamily="monospace" noWrap component="span" sx={{ minWidth: 0 }}>
                                 {item.target_url}
                               </Typography>
-                              <OpenInNew sx={{ fontSize: 14 }} />
+                              <OpenInNew sx={{ fontSize: 14, flexShrink: 0 }} />
                             </Link>
                           </Tooltip>
                           {!item.rule_enabled && (
@@ -460,7 +462,7 @@ const NotFoundStats = () => {
           </Table>
         </TableContainer>
         <Divider />
-        <Box sx={{ display: "flex", justifyContent: "flex-end" }}>
+        <Box sx={{ display: "flex", justifyContent: "flex-end", overflowX: "auto" }}>
           <TablePagination
             component="div"
             count={total}
@@ -474,7 +476,13 @@ const NotFoundStats = () => {
             }}
             labelRowsPerPage={t("diagnostics.rowsPerPage")}
             labelDisplayedRows={({ from, to, count }) => t("diagnostics.displayedRows", { from, to, count })}
-            sx={{ ".MuiTablePagination-toolbar": { minHeight: 48, pl: 2 } }}
+            // Same narrow-screen treatment as the log table: hide the page-size
+            // selector rather than clipping the pager off the viewport.
+            sx={{
+              ".MuiTablePagination-toolbar": { minHeight: 48, pl: { xs: 1, sm: 2 }, flexWrap: "wrap" },
+              ".MuiTablePagination-selectLabel, .MuiTablePagination-input": { display: { xs: "none", sm: "block" } },
+              ".MuiTablePagination-spacer": { display: { xs: "none", sm: "block" } },
+            }}
           />
         </Box>
       </Box>

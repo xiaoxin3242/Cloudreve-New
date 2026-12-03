@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/gob"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -268,4 +269,24 @@ func RetrieveOneDriveCredentials(ctx context.Context, storagePolicyClient invent
 
 func CredentialKey(policyId int) string {
 	return fmt.Sprintf("cred_od_%d", policyId)
+}
+
+// IsCredentialUnavailable reports whether err means this process could not get
+// a usable OAuth access token (as opposed to Microsoft rejecting a request that
+// did carry a valid one). On a slave node the token comes from the master over
+// a signed RPC, so a network or master-side failure surfaces here; the caller
+// can then relay the upload to master instead of failing the user's request.
+func IsCredentialUnavailable(err error) bool {
+	if err == nil {
+		return false
+	}
+
+	// Raised by UpdateCredential when CredManager cannot hand out a token.
+	if errors.Is(err, credmanager.ErrNotFound) {
+		return true
+	}
+
+	msg := err.Error()
+	return strings.Contains(msg, "failed to obtain token from CredManager") ||
+		strings.Contains(msg, "failed to request credential from master")
 }

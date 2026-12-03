@@ -333,11 +333,24 @@ func StatelessCreateFile(c *gin.Context) {
 
 	c.JSON(200, serializer.Response{})
 }
+
 // SlaveFtpConfig receives the master→slave FTP config push and hot-restarts
 // the local FTP listener (docs/ftp-plan.md §1 从机配置下发).
 func SlaveFtpConfig(c *gin.Context) {
 	service := ParametersFromContext[*ftp.SlaveConfigService](c, ftp.SlaveConfigParamCtx{})
 	if err := node.SlaveFtpConfig(service, c); err != nil {
+		c.JSON(200, serializer.Err(c, err))
+		c.Abort()
+		return
+	}
+
+	c.JSON(200, serializer.Response{})
+}
+
+// StatelessLog persists a protocol failure reported by a slave node.
+func StatelessLog(c *gin.Context) {
+	service := ParametersFromContext[*fs.StatelessLogService](c, node.StatelessLogParamCtx{})
+	if err := node.StatelessLog(service, c); err != nil {
 		c.JSON(200, serializer.Err(c, err))
 		c.Abort()
 		return

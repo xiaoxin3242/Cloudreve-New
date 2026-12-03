@@ -54,6 +54,7 @@ const dayOptions = [0, 1, 3, 7, 30];
 const emptyFilters = {
   code: "",
   level: "",
+  source: "",
   keyword: "",
   from: "",
   to: "",
@@ -67,6 +68,28 @@ type Filters = typeof emptyFilters;
 type Level = "error" | "warning" | "panic";
 
 const levelColor = (level?: string): "error" | "warning" => (level === "warning" ? "warning" : "error");
+
+// Filter field sizing. On phones each field takes a full row (a 116px box next
+// to a 205px date picker overflowed a 360px viewport); from sm up they sit
+// inline at their natural width. Shared so the nine fields cannot drift apart.
+const fieldSx = { width: { xs: "100%", sm: 116 } };
+const dateFieldSx = { width: { xs: "100%", sm: 205 } };
+const wideFieldSx = { width: { xs: "100%", sm: 200 } };
+
+// protocolLabel names the guest protocol a failure came from. WebDAV/FTP
+// entries use the HTTP status as their code, which is meaningless without
+// knowing which protocol produced it (a 404 from a broken mount is not the same
+// as an unknown web route). Non-protocol sources return "" and render nothing.
+const protocolLabel = (source?: string): string => {
+  switch (source) {
+    case "webdav":
+      return "WebDAV";
+    case "ftp":
+      return "FTP";
+    default:
+      return "";
+  }
+};
 
 const levelLabelKey = (
   level?: string,
@@ -133,6 +156,7 @@ const ErrorLogs = () => {
     return {
       code: toPositiveInt(applied.code),
       level: applied.level || undefined,
+      source: applied.source || undefined,
       keyword: applied.keyword.trim() || undefined,
       user_id: toPositiveInt(applied.userId),
       username: applied.username.trim() || undefined,
@@ -267,7 +291,11 @@ const ErrorLogs = () => {
 
   const columnCount = isNarrow ? 5 : 7;
   const level = (detail?.level ?? "error") as Level;
-  const canRedirect = !!detail && detail.code === 404 && !!detail.path;
+  // "Set redirect" only makes sense for a missing web route. A WebDAV/FTP
+  // path is a user's file tree, not something a URL rewrite can fix, so the
+  // protocol sources are excluded even though they also log 404.
+  const canRedirect =
+    !!detail && detail.code === 404 && !!detail.path && !protocolLabel(detail.source);
 
   return (
     <PageContainer>
@@ -304,6 +332,9 @@ const ErrorLogs = () => {
               {t("diagnostics.hint")}
             </Alert>
 
+            {/* Every field is full-width on phones and sized on larger screens.
+                Fixed pixel widths overflowed the viewport on a 360px device and
+                pushed the action buttons out of reach. */}
             <Stack direction="row" spacing={1.5} useFlexGap flexWrap="wrap" alignItems="center">
               <TextField
                 size="small"
@@ -312,7 +343,7 @@ const ErrorLogs = () => {
                 value={filters.code}
                 onChange={(e) => setFilters((prev) => ({ ...prev, code: e.target.value }))}
                 slotProps={{ htmlInput: { min: 1, step: 1 } }}
-                sx={{ width: 116 }}
+                sx={fieldSx}
               />
               <TextField
                 select
@@ -320,12 +351,27 @@ const ErrorLogs = () => {
                 label={t("diagnostics.level")}
                 value={filters.level}
                 onChange={(e) => setFilters((prev) => ({ ...prev, level: e.target.value }))}
-                sx={{ width: 128 }}
+                sx={fieldSx}
               >
                 <MenuItem value="">{t("diagnostics.allLevels")}</MenuItem>
                 <MenuItem value="error">{t("diagnostics.levelError")}</MenuItem>
                 <MenuItem value="warning">{t("diagnostics.levelWarning")}</MenuItem>
                 <MenuItem value="panic">{t("diagnostics.levelPanic")}</MenuItem>
+              </TextField>
+              <TextField
+                select
+                size="small"
+                label={t("diagnostics.source")}
+                value={filters.source}
+                onChange={(e) => setFilters((prev) => ({ ...prev, source: e.target.value }))}
+                sx={fieldSx}
+              >
+                <MenuItem value="">{t("diagnostics.allSources")}</MenuItem>
+                <MenuItem value="webdav">{t("diagnostics.sourceWebdav")}</MenuItem>
+                <MenuItem value="ftp">{t("diagnostics.sourceFtp")}</MenuItem>
+                <MenuItem value="http">{t("diagnostics.sourceHttp")}</MenuItem>
+                <MenuItem value="logger">{t("diagnostics.sourceLogger")}</MenuItem>
+                <MenuItem value="panic">{t("diagnostics.sourcePanic")}</MenuItem>
               </TextField>
               <TextField
                 size="small"
@@ -334,7 +380,7 @@ const ErrorLogs = () => {
                 InputLabelProps={{ shrink: true }}
                 value={filters.from}
                 onChange={(e) => setFilters((prev) => ({ ...prev, from: e.target.value }))}
-                sx={{ width: 205 }}
+                sx={dateFieldSx}
               />
               <TextField
                 size="small"
@@ -343,7 +389,7 @@ const ErrorLogs = () => {
                 InputLabelProps={{ shrink: true }}
                 value={filters.to}
                 onChange={(e) => setFilters((prev) => ({ ...prev, to: e.target.value }))}
-                sx={{ width: 205 }}
+                sx={dateFieldSx}
               />
               <TextField
                 size="small"
@@ -352,28 +398,28 @@ const ErrorLogs = () => {
                 value={filters.userId}
                 onChange={(e) => setFilters((prev) => ({ ...prev, userId: e.target.value }))}
                 slotProps={{ htmlInput: { min: 1, step: 1 } }}
-                sx={{ width: 110 }}
+                sx={fieldSx}
               />
               <TextField
                 size="small"
                 label={t("diagnostics.username")}
                 value={filters.username}
                 onChange={(e) => setFilters((prev) => ({ ...prev, username: e.target.value }))}
-                sx={{ width: 150 }}
+                sx={wideFieldSx}
               />
               <TextField
                 size="small"
                 label={t("diagnostics.email")}
                 value={filters.email}
                 onChange={(e) => setFilters((prev) => ({ ...prev, email: e.target.value }))}
-                sx={{ width: 200 }}
+                sx={wideFieldSx}
               />
               <TextField
                 size="small"
                 label={t("diagnostics.keyword")}
                 value={filters.keyword}
                 onChange={(e) => setFilters((prev) => ({ ...prev, keyword: e.target.value }))}
-                sx={{ width: { xs: "100%", sm: 220 } }}
+                sx={wideFieldSx}
               />
               <Button variant="contained" disableElevation onClick={applyFilters}>
                 {t("diagnostics.apply")}
@@ -402,20 +448,28 @@ const ErrorLogs = () => {
 
             <Box sx={{ border: 1, borderColor: "divider", borderRadius: 2, overflow: "hidden" }}>
               <TableContainer>
-                <Table size="small">
+                {/* tableLayout: fixed is what keeps long paths and stack traces
+                    from widening the columns. Without it the browser sizes each
+                    column to its widest cell, so one 4 KB error message pushes
+                    the table past the viewport and the row heights grow with it.
+                    minWidth gives narrow screens a horizontal scroll instead of
+                    squeezing the message column to a few characters. */}
+                <Table size="small" sx={{ tableLayout: "fixed", minWidth: isNarrow ? 480 : 760 }}>
                   <TableHead>
                     <TableRow sx={{ "& th": { bgcolor: "action.hover", fontWeight: 600, py: 1.25 } }}>
-                      <TableCell sx={{ width: 172, whiteSpace: "nowrap" }}>{t("diagnostics.time")}</TableCell>
-                      <TableCell sx={{ width: 96 }}>{t("diagnostics.level")}</TableCell>
-                      <TableCell sx={{ width: 104 }}>{t("diagnostics.code")}</TableCell>
+                      <TableCell sx={{ width: { xs: 96, sm: 150 }, whiteSpace: "nowrap" }}>
+                        {t("diagnostics.time")}
+                      </TableCell>
+                      <TableCell sx={{ width: { xs: 68, sm: 88 } }}>{t("diagnostics.level")}</TableCell>
+                      <TableCell sx={{ width: { xs: 64, sm: 88 } }}>{t("diagnostics.code")}</TableCell>
                       <TableCell>{t("diagnostics.message")}</TableCell>
-                      {!isNarrow && <TableCell sx={{ width: 280 }}>{t("diagnostics.path")}</TableCell>}
+                      {!isNarrow && <TableCell sx={{ width: 220 }}>{t("diagnostics.path")}</TableCell>}
                       {!isNarrow && (
-                        <TableCell sx={{ width: 88 }} align="right">
+                        <TableCell sx={{ width: 72 }} align="right">
                           {t("diagnostics.user")}
                         </TableCell>
                       )}
-                      <TableCell sx={{ width: 64 }} align="right">
+                      <TableCell sx={{ width: 52 }} align="right">
                         {t("diagnostics.actions")}
                       </TableCell>
                     </TableRow>
@@ -443,8 +497,8 @@ const ErrorLogs = () => {
                           sx={{ cursor: "pointer", "&:last-child td": { borderBottom: 0 } }}
                           onClick={() => openDetail(item)}
                         >
-                          <TableCell sx={{ whiteSpace: "nowrap" }}>
-                            <Typography variant="body2" fontFamily="monospace" color="text.secondary">
+                          <TableCell sx={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                            <Typography variant="body2" fontFamily="monospace" color="text.secondary" noWrap>
                               {formatDiagnosticTime(item.created_at)}
                             </Typography>
                           </TableCell>
@@ -456,10 +510,15 @@ const ErrorLogs = () => {
                               label={t(levelLabelKey(item.level))}
                             />
                           </TableCell>
-                          <TableCell>
-                            <Typography variant="body2" fontFamily="monospace">
+                          <TableCell sx={{ overflow: "hidden" }}>
+                            <Typography variant="body2" fontFamily="monospace" noWrap>
                               {item.code}
                             </Typography>
+                            {protocolLabel(item.source) && (
+                              <Typography variant="caption" color="text.secondary" display="block" noWrap>
+                                {protocolLabel(item.source)}
+                              </Typography>
+                            )}
                           </TableCell>
                           <TableCell sx={{ maxWidth: 0 }}>
                             <Typography variant="body2" noWrap title={item.message}>
@@ -500,7 +559,7 @@ const ErrorLogs = () => {
                 </Table>
               </TableContainer>
               <Divider />
-              <Box sx={{ display: "flex", justifyContent: "flex-end" }}>
+              <Box sx={{ display: "flex", justifyContent: "flex-end", overflowX: "auto" }}>
                 <TablePagination
                   component="div"
                   count={total}
@@ -514,7 +573,16 @@ const ErrorLogs = () => {
                   }}
                   labelRowsPerPage={t("diagnostics.rowsPerPage")}
                   labelDisplayedRows={({ from, to, count }) => t("diagnostics.displayedRows", { from, to, count })}
-                  sx={{ ".MuiTablePagination-toolbar": { minHeight: 48, pl: 2 } }}
+                  // On a phone the toolbar's four blocks do not fit: drop the
+                  // "rows per page" selector (the page size stays at its default)
+                  // and keep the pager reachable instead of clipping it.
+                  sx={{
+                    ".MuiTablePagination-toolbar": { minHeight: 48, pl: { xs: 1, sm: 2 }, flexWrap: "wrap" },
+                    ".MuiTablePagination-selectLabel, .MuiTablePagination-input": {
+                      display: { xs: "none", sm: "block" },
+                    },
+                    ".MuiTablePagination-spacer": { display: { xs: "none", sm: "block" } },
+                  }}
                 />
               </Box>
             </Box>
@@ -525,8 +593,8 @@ const ErrorLogs = () => {
       </Container>
 
       <Dialog open={!!detail || detailLoading} onClose={closeDetail} fullWidth maxWidth="md">
-        <DialogTitle sx={{ display: "flex", alignItems: "center", gap: 1, pr: 2 }}>
-          <Box component="span" sx={{ flexGrow: 1 }}>
+        <DialogTitle sx={{ display: "flex", alignItems: "center", gap: 1, pr: 2, flexWrap: "wrap" }}>
+          <Box component="span" sx={{ flexGrow: 1, minWidth: 0 }}>
             {t("diagnostics.detailTitle")}
           </Box>
           {detail && (
@@ -536,8 +604,9 @@ const ErrorLogs = () => {
                 color={levelColor(level)}
                 variant={level === "panic" ? "filled" : "outlined"}
                 label={t(levelLabelKey(level))}
+                sx={{ flexShrink: 0 }}
               />
-              <Chip size="small" variant="outlined" label={detail.code} />
+              <Chip size="small" variant="outlined" label={detail.code} sx={{ flexShrink: 0 }} />
             </>
           )}
         </DialogTitle>
