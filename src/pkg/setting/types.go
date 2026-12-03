@@ -183,6 +183,11 @@ var (
 	// CronTypePromotionConfirm auto-confirms referred orders whose reward
 	// freeze window has elapsed.
 	CronTypePromotionConfirm = CronType("promotion_confirm")
+	// CronTypeNodeAnnounce periodically pings all slave nodes so they cache
+	// the master site URL + their own node ID (cr_dav_gateway_meta). A slave
+	// that never received a master→slave RPC answers every authenticated
+	// WebDAV/FTP gateway request with 503.
+	CronTypeNodeAnnounce = CronType("node_announce")
 )
 
 type Theme struct {

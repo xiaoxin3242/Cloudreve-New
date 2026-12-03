@@ -141,7 +141,7 @@ func (service *TestNodeDownloaderService) Test(c *gin.Context) (string, error) {
 			request.WithCorrelationID(),
 			request.WithSlaveMeta(service.Node.ID),
 			request.WithMasterMeta(settings.SiteBasic(c).ID, settings.SiteURL(setting.UseFirstSiteUrl(c)).String()),
-			request.WithCredential(auth.HMACAuth{[]byte(service.Node.SlaveKey)}, int64(settings.SlaveRequestSignTTL(c))),
+			request.WithCredential(auth.HMACAuth{SecretKey: []byte(service.Node.SlaveKey)}, int64(settings.SlaveRequestSignTTL(c))),
 			request.WithEndpoint(service.Node.Server),
 		), service.Node.Settings)
 	}
@@ -192,6 +192,14 @@ func (s *UpsertNodeService) Update(c *gin.Context) (*GetNodeResponse, error) {
 	// Push the FTP config to the slave (docs/ftp-plan.md §1); a push failure
 	// surfaces as an explicit error so the admin knows the node was
 	// unreachable.
+	// Before that, announce the master to the slave so a freshly deployed
+	// node learns the master URL right away: WebDAV-only nodes without FTP
+	// config would otherwise never receive any master→slave RPC and stay
+	// unable to serve direct gateway connections (announce failure is
+	// non-fatal; the FTP push below still reports reachability errors).
+	if err := announceSlaveNode(c, dep, node); err != nil {
+		dep.Logger().Warning("Node announce to node %d failed: %s", node.ID, err)
+	}
 	if err := pushFtpConfig(c, dep, node); err != nil {
 		return nil, err
 	}
@@ -220,7 +228,11 @@ func (s *UpsertNodeService) Create(c *gin.Context) (*GetNodeResponse, error) {
 	}
 	np.Upsert(c, node)
 
-	// Push the FTP config when a new node is created with FTP enabled.
+	// Push the FTP config when a new node is created with FTP enabled; see
+	// Update for why the announce happens first.
+	if err := announceSlaveNode(c, dep, node); err != nil {
+		dep.Logger().Warning("Node announce to node %d failed: %s", node.ID, err)
+	}
 	if err := pushFtpConfig(c, dep, node); err != nil {
 		return nil, err
 	}

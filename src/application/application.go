@@ -23,6 +23,7 @@ import (
 	"github.com/cloudreve/Cloudreve/v4/pkg/setting"
 	"github.com/cloudreve/Cloudreve/v4/pkg/util"
 	"github.com/cloudreve/Cloudreve/v4/routers"
+	adminsvc "github.com/cloudreve/Cloudreve/v4/service/admin"
 	"github.com/cloudreve/Cloudreve/v4/service/audit"
 	"github.com/cloudreve/Cloudreve/v4/service/davgateway"
 	file_audit "github.com/cloudreve/Cloudreve/v4/service/file_audit"
@@ -122,6 +123,23 @@ func (s *server) Start() error {
 		crontab.Register(setting.CronTypeRealnamePaymentSync, func(ctx context.Context) {
 			vas.SyncPendingRealnamePayments(ctx)
 		})
+
+		// Periodically announce the master to all slave nodes so their
+		// cached gateway metadata (cr_dav_gateway_meta) never goes stale:
+		// a slave that was deployed fresh or lost its KV answers every
+		// authenticated WebDAV/FTP gateway request with 503 until it hears
+		// from the master at least once.
+		crontab.Register(setting.CronTypeNodeAnnounce, func(ctx context.Context) {
+			adminsvc.AnnounceSlaveNodes(ctx)
+		})
+
+		// Warm slave nodes right away instead of waiting for the first cron
+		// tick (docs/ftp-plan.md §1; failure is logged, not fatal).
+		go func() {
+			ctx := s.dep.ForkWithLogger(context.Background(),
+				s.dep.Logger().CopyWithPrefix("[node-announce]"))
+			adminsvc.AnnounceSlaveNodes(ctx)
+		}()
 
 		// Initialize email queue before user traffic starts.
 		_ = s.dep.EmailClient(context.Background())

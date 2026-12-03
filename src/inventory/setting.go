@@ -802,6 +802,7 @@ var DefaultSettings = map[string]string{
 	"promotion_register_cookie_days":             `30`,
 	"promotion_promo_texts":                      `[{"id":"welcome","title":"基础邀请文案","content":"我正在使用 {{site_name}}，超大容量、高速下载！点击我的专属链接注册：{{invite_link}} （邀请码：{{invite_code}}）","enabled":true},{"id":"quota","title":"容量福利文案","content":"新人注册就送容量！{{site_name}} 网盘邀请链接：{{invite_link}}，邀请码 {{invite_code}}，手慢无～","enabled":true},{"id":"short","title":"短文案","content":"{{site_name}} 网盘，注册送福利：{{invite_link}}","enabled":true}]`,
 	"cron_promotion_confirm":                     `@every 30m`,
+	"cron_node_announce":                         `@every 5m`,
 	"vas_currency_unit":                          `100`,
 	"vas_payment_providers":                      `[]`,
 	"vas_storage_products":                       `[]`,
