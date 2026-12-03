@@ -478,12 +478,18 @@ func proxyToMaster(c *gin.Context, dep dependency.Dep, body io.ReadSeeker, size 
 		req.Header.Set("Content-Length", strconv.FormatInt(size, 10))
 	}
 
-	// Propagate the client's real IP.
+	// Propagate the client's real IP via the RFC 7239 Forwarded header.
+	// X-Forwarded-For must NOT be relayed: some CDN anti-abuse layers flag
+	// requests carrying it and replace the response (e.g. the 302 download
+	// redirect) with a challenge page no WebDAV client can pass. The header
+	// copy loop above may have copied an inbound X-Forwarded-For, so it is
+	// dropped explicitly (docs/ftp-plan.md §8 item 108).
+	req.Header.Del("X-Forwarded-For")
 	clientIP := c.ClientIP()
-	if prior := c.GetHeader("X-Forwarded-For"); prior != "" {
-		req.Header.Set("X-Forwarded-For", prior+", "+clientIP)
+	if prior := c.GetHeader("Forwarded"); prior != "" {
+		req.Header.Set("Forwarded", prior+", for="+clientIP)
 	} else {
-		req.Header.Set("X-Forwarded-For", clientIP)
+		req.Header.Set("Forwarded", "for="+clientIP)
 	}
 
 	// Signed gateway marker so master can skip account-level proxy for GET.
