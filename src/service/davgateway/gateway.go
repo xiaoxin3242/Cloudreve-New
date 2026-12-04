@@ -45,6 +45,26 @@ var hopByHopHeaders = []string{
 	"Te", "Trailer", "Transfer-Encoding", "Upgrade",
 }
 
+// relayHTTPClient is the client used to relay WebDAV requests to master.
+//
+// It deliberately does NOT follow redirects. The master answers a GET either by
+// streaming the bytes (internal proxy) or by 302-ing to a signed direct link.
+// Go's default redirect handling followed that 302, pulled the whole object into
+// the slave and re-streamed it to the client — so every download crossed the
+// slave's bandwidth even with the account's WebDAV proxy option switched off,
+// and large files aborted because the transfer gained an extra hop and lost any
+// end-to-end timeout. Handing the 302 back unchanged lets the client fetch the
+// direct link itself, which is the point of the direct-link design.
+//
+// No Timeout: a multi-GB download must be allowed to finish. Stalled connections
+// are bounded per-dial by the transport instead.
+var relayHTTPClient = &http.Client{
+	Timeout: 0,
+	CheckRedirect: func(*http.Request, []*http.Request) error {
+		return http.ErrUseLastResponse
+	},
+}
+
 type (
 	// gatewayMeta is the cached slave→master RPC metadata.
 	gatewayMeta struct {
@@ -625,7 +645,7 @@ func proxyToMaster(c *gin.Context, dep dependency.Dep, body io.ReadSeeker, size 
 		}
 	}
 
-	client := &http.Client{Timeout: 0}
+	client := relayHTTPClient
 	resp, err := client.Do(req)
 	if err != nil {
 		l.Warning("DavGateway: failed to relay request to master: %s", err)

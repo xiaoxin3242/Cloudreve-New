@@ -3,6 +3,8 @@ package davgateway
 import (
 	"bytes"
 	"encoding/gob"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -119,5 +121,51 @@ func TestGatewayMetaCacheRoundTrip(t *testing.T) {
 		if ready {
 			t.Fatalf("partial meta %+v must not be treated as ready", tc)
 		}
+	}
+}
+
+// TestRelayClientDoesNotFollowRedirect pins the download path.
+//
+// The master answers a GET either by streaming bytes (internal proxy) or with a
+// 302 to a signed direct link. This client used to inherit Go's default
+// redirect handling, so it followed the 302, buffered the whole object inside
+// the slave, and re-streamed it to the client. Two consequences, both reported
+// from production: every download crossed the slave's bandwidth even with the
+// account's WebDAV proxy option off, and large files aborted mid-transfer.
+func TestRelayClientDoesNotFollowRedirect(t *testing.T) {
+	var hits int
+	var directLink string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits++
+		if r.URL.Path == "/dav/a.txt" {
+			// What the master does for a GET when the account-level proxy is off.
+			http.Redirect(w, r, directLink, http.StatusFound)
+			return
+		}
+		// The content endpoint the direct link points at.
+		_, _ = w.Write([]byte("payload"))
+	}))
+	defer srv.Close()
+	directLink = srv.URL + "/file/content"
+
+	req, err := http.NewRequest(http.MethodGet, srv.URL+"/dav/a.txt", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	resp, err := relayHTTPClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusFound {
+		t.Fatalf("relay client must hand the 302 back to the client, got %d", resp.StatusCode)
+	}
+	if got := resp.Header.Get("Location"); got != directLink {
+		t.Fatalf("Location must be preserved for the client, got %q want %q", got, directLink)
+	}
+	if hits != 1 {
+		t.Fatalf("redirect must not be followed: expected 1 master hit, got %d", hits)
 	}
 }
