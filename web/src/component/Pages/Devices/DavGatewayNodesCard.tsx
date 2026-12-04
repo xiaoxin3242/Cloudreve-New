@@ -1,14 +1,16 @@
-import { Box, Chip, CircularProgress, Link, Paper, Table, TableBody, TableContainer, TableHead, TableRow, Typography, styled, useMediaQuery, useTheme } from "@mui/material";
+import { Box, Chip, CircularProgress, IconButton, Link, Paper, Table, TableBody, TableContainer, TableHead, TableRow, Tooltip, Typography, styled, useMediaQuery, useTheme } from "@mui/material";
 import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useSnackbar } from "notistack";
 import { getDavGatewayNodes, sendSetDavGatewayPreferred } from "../../../api/api.ts";
 import { DavGatewayNode, DavGatewaySettings } from "../../../api/setting.ts";
 import { useAppDispatch } from "../../../redux/hooks.ts";
+import { copyToClipboard } from "../../../util/index.ts";
 import { useHelpDoc } from "../../../util/helpDocs.ts";
 import { DefaultCloseAction } from "../../Common/Snackbar/snackbar.tsx";
 import { NoWrapTableCell, SecondaryButton } from "../../Common/StyledComponents.tsx";
 import { CellHeaderWithPadding } from "../../FileManager/Dialogs/LockConflictDetails.tsx";
+import CopyOutlined from "../../Icons/CopyOutlined.tsx";
 import QuestionCircle from "../../Icons/QuestionCircle.tsx";
 
 const StyledPaper = styled(Paper)(({ theme }) => ({
@@ -84,6 +86,27 @@ const DavGatewayNodesCard = () => {
     />
   );
 
+  // The mount URL is what users paste into RaiDrive/other WebDAV clients, so a
+  // one-click copy next to it saves a manual select-and-copy of a long path.
+  // copyToClipboard already surfaces the "copied"/"copy manually" toast.
+  const mountUrl = (node: DavGatewayNode) => (
+    <Box sx={{ display: "flex", alignItems: "center", gap: 0.5, minWidth: 0 }}>
+      <Typography variant="caption" color="text.secondary" sx={{ wordBreak: "break-all", minWidth: 0 }}>
+        {node.server_url}
+      </Typography>
+      <Tooltip title={t("davGateway.copyUrl")}>
+        <IconButton
+          size="small"
+          aria-label={t("davGateway.copyUrl")}
+          onClick={() => copyToClipboard(node.server_url)}
+          sx={{ flexShrink: 0 }}
+        >
+          <CopyOutlined sx={{ fontSize: 16 }} />
+        </IconButton>
+      </Tooltip>
+    </Box>
+  );
+
   if (loading && !setting) {
     return (
       <Box sx={{ display: "flex", justifyContent: "center", p: 2 }}>
@@ -129,13 +152,7 @@ const DavGatewayNodesCard = () => {
                 {node.preferred && <Chip size="small" color="primary" label={t("davGateway.preferred")} />}
                 {statusChip(node)}
               </Box>
-              <Typography
-                variant="caption"
-                color="text.secondary"
-                sx={{ wordBreak: "break-all", minWidth: 0 }}
-              >
-                {node.server_url}
-              </Typography>
+              {mountUrl(node)}
               <Box>{nodeAction(node)}</Box>
             </Box>
           ))}
@@ -175,9 +192,7 @@ const DavGatewayNodesCard = () => {
                     </Box>
                   </NoWrapTableCell>
                   <NoWrapTableCell sx={{ whiteSpace: "normal", wordBreak: "break-all", minWidth: 0 }}>
-                    <Typography variant="caption" color="text.secondary">
-                      {node.server_url}
-                    </Typography>
+                    {mountUrl(node)}
                   </NoWrapTableCell>
                   <NoWrapTableCell>{statusChip(node)}</NoWrapTableCell>
                   <NoWrapTableCell>{nodeAction(node)}</NoWrapTableCell>

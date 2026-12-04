@@ -2944,6 +2944,7 @@
     "useThisNode": "设为默认",
     "preferredSaved": "默认节点已更新",
     "online": "在线",
-    "offline": "不可达"
+    "offline": "不可达",
+    "copyUrl": "复制挂载地址"
   }
 }

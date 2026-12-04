@@ -2929,6 +2929,7 @@
     "useThisNode": "Use this node",
     "preferredSaved": "Default node updated",
     "online": "Online",
-    "offline": "Unreachable"
+    "offline": "Unreachable",
+    "copyUrl": "Copy mount URL"
   }
 }
