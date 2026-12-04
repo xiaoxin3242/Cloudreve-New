@@ -312,74 +312,10 @@ func (f *entitySource) Serve(w http.ResponseWriter, r *http.Request, opts ...Ent
 	}
 
 	if !f.IsLocal() {
-		// for non-local file, reverse-proxy the request
-		expire := time.Now().Add(defaultUrlExpire)
-		u, err := f.Url(driver.WithForcePublicEndpoint(f.o.Ctx, false), WithNoInternalProxy(), WithExpire(&expire))
-		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
-			return
-		}
-
-		target, err := url.Parse(u.Url)
-		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
-			return
-		}
-
-		start := time.Now()
-		proxy := &httputil.ReverseProxy{
-			Director: func(request *http.Request) {
-				request.URL.Scheme = target.Scheme
-				request.URL.Host = target.Host
-				request.URL.Path = target.Path
-				request.URL.RawPath = target.RawPath
-				request.URL.RawQuery = target.RawQuery
-				request.Host = target.Host
-				request.Header.Del("Authorization")
-			},
-			ModifyResponse: func(response *http.Response) error {
-				response.Header.Del("ETag")
-				response.Header.Del("Content-Disposition")
-				response.Header.Del("Cache-Control")
-
-				// If the response is successful, decrypt the body if needed
-				if response.StatusCode >= 200 && response.StatusCode < 300 {
-					// Parse offset from Content-Range header if present
-					offset := parseContentRangeOffset(response.Header.Get("Content-Range"))
-
-					body, err := f.getDecryptedRsc(response.Body, offset)
-					if err != nil {
-						return fmt.Errorf("failed to get decrypted rsc: %w", err)
-					}
-
-					response.Body = body
-				}
-
-				logging.Request(f.l,
-					false,
-					response.StatusCode,
-					response.Request.Method,
-					request.LocalIP,
-					response.Request.URL.String(),
-					"",
-					start,
-				)
-				return nil
-			},
-			ErrorHandler: func(writer http.ResponseWriter, request *http.Request, err error) {
-				f.l.Error("Reverse proxy error in %q: %s", request.URL.String(), err)
-				writer.WriteHeader(http.StatusBadGateway)
-				writer.Write([]byte("[Cloudreve] Bad Gateway"))
-			},
-		}
-
-		r = r.Clone(f.o.Ctx)
-		defer func() {
-			if err := recover(); err != nil && err != http.ErrAbortHandler {
-				panic(err)
-			}
-		}()
-		proxy.ServeHTTP(w, r)
+		// for non-local file, relay the content with resumable upstream
+		// segments; fall back to a plain reverse proxy when the entity size
+		// is unknown.
+		f.serveRemote(w, r, rangeReq)
 		return
 	}
 
@@ -567,6 +503,322 @@ func (f *entitySource) Close() error {
 		return f.rsc.Close()
 	}
 	return nil
+}
+
+const (
+	// Relay tuning for remote storage (OneDrive / S3 / ...). Upstream
+	// connections are frequently reset or silently stalled mid-transfer
+	// (especially to OneDrive/SharePoint CDN from mainland networks). Each
+	// relayed segment is re-fetched from the last delivered byte, so such
+	// failures are absorbed server-side and never reach the client.
+	remoteStallTimeout    = 30 * time.Second
+	remoteFetchRetries    = 3
+	remoteZeroProgressMax = 5
+)
+
+// serveRemote serves a remote entity to the client. Unlike a plain reverse
+// proxy, the upstream transfer is chunked by connection lifetime: whenever a
+// connection stalls or breaks, a fresh segment is requested (with a freshly
+// signed source URL) from the last delivered byte, making the response a
+// continuous, complete stream for the client. Client Range requests are
+// honored, and Content-Length always matches the entity size, so download
+// clients can resume reliably.
+func (f *entitySource) serveRemote(w http.ResponseWriter, r *http.Request, rangeReq string) {
+	size := f.e.Size()
+	if size < 0 {
+		// Size unknown, keep the plain reverse proxy behavior.
+		f.serveRemoteReverseProxy(w, r)
+		return
+	}
+
+	ctype := f.mime.TypeByName(f.o.DisplayName)
+	if ctype == "" {
+		ctype = "application/octet-stream"
+	}
+	w.Header().Set("Content-Type", ctype)
+
+	// handle Content-Range header.
+	sendSize := size
+	ranges, err := parseRange(rangeReq, size)
+	switch err {
+	case nil:
+	case errNoOverlap:
+		if size == 0 {
+			// Some clients add a Range header to all requests to
+			// limit the size of the response. If the file is empty,
+			// ignore the range header and respond with a 200 rather
+			// than a 416.
+			ranges = nil
+			break
+		}
+		w.Header().Set("Content-Range", fmt.Sprintf("bytes */%d", size))
+		fallthrough
+	default:
+		http.Error(w, err.Error(), http.StatusRequestedRangeNotSatisfiable)
+		return
+	}
+
+	if sumRangesSize(ranges) > size {
+		// Probably an attack or a dumb client, ignore the range request.
+		ranges = nil
+	}
+
+	start := int64(0)
+	switch {
+	case len(ranges) == 1:
+		ra := ranges[0]
+		start = ra.start
+		sendSize = ra.length
+		w.Header().Set("Content-Range", ra.contentRange(size))
+	case len(ranges) > 1:
+		// Multipart responses are barely supported by WebDAV/download
+		// clients, and upstream providers typically reply with the full
+		// content as well; serve the whole representation instead.
+		ranges = nil
+		sendSize = size
+	}
+
+	w.Header().Set("Accept-Ranges", "bytes")
+	w.Header().Set("Content-Length", strconv.FormatInt(sendSize, 10))
+
+	code := http.StatusOK
+	if len(ranges) == 1 {
+		code = http.StatusPartialContent
+	}
+	w.WriteHeader(code)
+	if r.Method == "HEAD" {
+		return
+	}
+
+	reader := newResumableRemoteReader(f, start, size)
+	defer reader.Close()
+	_, _ = io.CopyN(w, reader, sendSize)
+}
+
+// serveRemoteReverseProxy relays the response through a plain reverse proxy.
+// Only used when the entity size is unknown; no retry/resume support.
+func (f *entitySource) serveRemoteReverseProxy(w http.ResponseWriter, r *http.Request) {
+	expire := time.Now().Add(defaultUrlExpire)
+	u, err := f.Url(driver.WithForcePublicEndpoint(f.o.Ctx, false), WithNoInternalProxy(), WithExpire(&expire))
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+
+	target, err := url.Parse(u.Url)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+
+	start := time.Now()
+	proxy := &httputil.ReverseProxy{
+		Director: func(request *http.Request) {
+			request.URL.Scheme = target.Scheme
+			request.URL.Host = target.Host
+			request.URL.Path = target.Path
+			request.URL.RawPath = target.RawPath
+			request.URL.RawQuery = target.RawQuery
+			request.Host = target.Host
+			request.Header.Del("Authorization")
+		},
+		ModifyResponse: func(response *http.Response) error {
+			response.Header.Del("ETag")
+			response.Header.Del("Content-Disposition")
+			response.Header.Del("Cache-Control")
+
+			// If the response is successful, decrypt the body if needed
+			if response.StatusCode >= 200 && response.StatusCode < 300 {
+				// Parse offset from Content-Range header if present
+				offset := parseContentRangeOffset(response.Header.Get("Content-Range"))
+
+				body, err := f.getDecryptedRsc(response.Body, offset)
+				if err != nil {
+					return fmt.Errorf("failed to get decrypted rsc: %w", err)
+				}
+
+				response.Body = body
+			}
+
+			logging.Request(f.l,
+				false,
+				response.StatusCode,
+				response.Request.Method,
+				request.LocalIP,
+				response.Request.URL.String(),
+				"",
+				start,
+			)
+			return nil
+		},
+		ErrorHandler: func(writer http.ResponseWriter, request *http.Request, err error) {
+			f.l.Error("Reverse proxy error in %q: %s", request.URL.String(), err)
+			writer.WriteHeader(http.StatusBadGateway)
+			writer.Write([]byte("[Cloudreve] Bad Gateway"))
+		},
+	}
+
+	r = r.Clone(f.o.Ctx)
+	defer func() {
+		if err := recover(); err != nil && err != http.ErrAbortHandler {
+			panic(err)
+		}
+	}()
+	proxy.ServeHTTP(w, r)
+}
+
+// resumableRemoteReader streams a remote entity range [start, end) while
+// transparently recovering from upstream failures: whenever the current
+// upstream segment stalls or breaks, it is re-fetched (with a fresh signed
+// URL) from the last delivered byte, so the client observes one uninterrupted
+// stream.
+type resumableRemoteReader struct {
+	f    *entitySource
+	ctx  context.Context
+	pos  int64 // absolute offset of the next byte to deliver
+	end  int64 // exclusive
+	body io.ReadCloser
+
+	// consecutive fetches/refetches that delivered no bytes at all; guards
+	// against infinite retry loops on a dead upstream.
+	zeroProgress int
+}
+
+func newResumableRemoteReader(f *entitySource, start, end int64) *resumableRemoteReader {
+	ctx := f.o.Ctx
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	return &resumableRemoteReader{f: f, ctx: ctx, pos: start, end: end}
+}
+
+func (r *resumableRemoteReader) Read(p []byte) (int, error) {
+	for {
+		if r.body == nil {
+			if r.pos >= r.end {
+				return 0, io.EOF
+			}
+			body, err := r.fetch()
+			if err != nil {
+				return 0, err
+			}
+			r.body = body
+			r.zeroProgress = 0
+		}
+
+		n, err := r.body.Read(p)
+		r.pos += int64(n)
+		if n > 0 {
+			r.zeroProgress = 0
+			if r.pos >= r.end {
+				r.closeBody()
+				return n, io.EOF
+			}
+			if err != nil {
+				// The segment terminated (EOF or connection error) while data
+				// is buffered in p; deliver it and let the next Read refetch
+				// from the new offset.
+				r.closeBody()
+			}
+			return n, nil
+		}
+
+		if err == nil {
+			return 0, nil
+		}
+
+		r.closeBody()
+		if err == io.EOF {
+			if r.pos >= r.end {
+				return 0, io.EOF
+			}
+			// Upstream ended before delivering the whole range, refetch.
+			continue
+		}
+
+		// Upstream connection broke or stalled mid-transfer; refetch from the
+		// last delivered byte.
+		r.zeroProgress++
+		if r.zeroProgress > remoteZeroProgressMax {
+			return 0, fmt.Errorf("remote relay keeps failing at offset %d: %w", r.pos, err)
+		}
+	}
+}
+
+// fetch opens a new upstream segment starting at r.pos, retrying transient
+// failures with a freshly signed source URL.
+func (r *resumableRemoteReader) fetch() (io.ReadCloser, error) {
+	var lastErr error
+	for attempt := 0; attempt < remoteFetchRetries; attempt++ {
+		if attempt > 0 {
+			// The cached signed URL may have gone stale or the upstream may
+			// be throttling it; force a new one and back off a bit.
+			r.f.clearUrlCache()
+			select {
+			case <-r.ctx.Done():
+				return nil, r.ctx.Err()
+			case <-time.After(time.Duration(attempt) * 500 * time.Millisecond):
+			}
+		}
+
+		body, err := r.f.getRsc(r.pos)
+		if err == nil {
+			if r.f.o.SpeedLimit > 0 {
+				bucket := ratelimit.NewBucketWithRate(float64(r.f.o.SpeedLimit), r.f.o.SpeedLimit)
+				body = lrs{body, ratelimit.Reader(body, bucket)}
+			}
+			return newIdleTimeoutReader(body, remoteStallTimeout), nil
+		}
+		lastErr = err
+		r.f.l.Warning("Failed to fetch remote segment at offset %d (attempt %d/%d): %s",
+			r.pos, attempt+1, remoteFetchRetries, err)
+	}
+	return nil, fmt.Errorf("failed to fetch remote segment at offset %d: %w", r.pos, lastErr)
+}
+
+func (r *resumableRemoteReader) closeBody() {
+	if r.body != nil {
+		_ = r.body.Close()
+		r.body = nil
+	}
+}
+
+func (r *resumableRemoteReader) Close() error {
+	r.closeBody()
+	return nil
+}
+
+// idleTimeoutReader aborts the underlying transfer if no bytes arrive within
+// the timeout, converting a silently stalled upstream connection into an
+// error the resumable reader can recover from.
+type idleTimeoutReader struct {
+	rc      io.ReadCloser
+	timeout time.Duration
+	timer   *time.Timer
+}
+
+func newIdleTimeoutReader(rc io.ReadCloser, timeout time.Duration) *idleTimeoutReader {
+	return &idleTimeoutReader{rc: rc, timeout: timeout}
+}
+
+func (i *idleTimeoutReader) Read(p []byte) (int, error) {
+	if i.timer == nil {
+		i.timer = time.AfterFunc(i.timeout, func() {
+			_ = i.rc.Close()
+		})
+	} else {
+		i.timer.Reset(i.timeout)
+	}
+	n, err := i.rc.Read(p)
+	i.timer.Stop()
+	return n, err
+}
+
+func (i *idleTimeoutReader) Close() error {
+	if i.timer != nil {
+		i.timer.Stop()
+	}
+	return i.rc.Close()
 }
 
 // clearUrlCache clears the cached URL and expiry
