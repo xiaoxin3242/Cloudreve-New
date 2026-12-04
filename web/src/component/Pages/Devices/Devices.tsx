@@ -17,6 +17,7 @@ import AppPromotion from "./AppPromotion.tsx";
 import DesktopAppPromotion from "./DesktopAppPromotion.tsx";
 import PageContainer from "../PageContainer.tsx";
 import DavGatewayNodesCard from "./DavGatewayNodesCard.tsx";
+import { getUserMe } from "../../../api/api.ts";
 
 export enum DevicePageTab {
   Dav = "dav",
@@ -33,6 +34,29 @@ const Devices = () => {
   const appPromotion = useAppSelector((state) => state.siteConfig.app.config?.app_promotion);
   const desktopAppPromotion = useAppSelector((state) => state.siteConfig.app.config?.desktop_app_promotion);
 
+  // Group permissions are snapshotted into the login session at sign-in time and
+  // persisted in localStorage, so switching a group's WebDAV/FTP access off does
+  // not reach clients that are already signed in: their stored session still
+  // carries the old permission bits and the tab stays visible. The backend does
+  // reject those clients on connect, but showing a tab that cannot work is
+  // worse than not showing it. Pull the user once on mount and fold the fresh
+  // group back into the session so the tabs below recompute.
+  const [permissionTick, setPermissionTick] = useState(0);
+  useEffect(() => {
+    const session = SessionManager.currentLoginOrNull();
+    if (!session?.user?.id) {
+      return;
+    }
+    dispatch(getUserMe())
+      .then((u) => {
+        SessionManager.updateUserIfExist(u);
+        // The memoized flags read the session directly, so they need a reason
+        // to re-evaluate after the stored user is replaced.
+        setPermissionTick((v) => v + 1);
+      })
+      .catch(() => undefined);
+  }, [dispatch]);
+
   const webDavEnabled = useMemo(() => {
     const user = SessionManager.currentLoginOrNull();
     let enabled = false;
@@ -42,7 +66,7 @@ const Devices = () => {
     }
 
     return enabled;
-  }, []);
+  }, [permissionTick]);
 
   const ftpEnabled = useMemo(() => {
     const user = SessionManager.currentLoginOrNull();
@@ -53,7 +77,7 @@ const Devices = () => {
     }
 
     return enabled;
-  }, []);
+  }, [permissionTick]);
 
   const tabs = useMemo(() => {
     const res = [];
@@ -92,6 +116,19 @@ const Devices = () => {
   useEffect(() => {
     dispatch(loadSiteConfig("app"));
   }, []);
+
+  // A tab can disappear while it is selected — the permission fetch above may
+  // report that the group lost FTP access after this page already rendered it,
+  // or the user followed a bookmarked ?tab=ftp. Fall back to the first tab that
+  // still exists so the page cannot render an empty body.
+  useEffect(() => {
+    if (tabs.some((x) => x.value === tab)) {
+      return;
+    }
+    if (tabs.length > 0) {
+      setTab(tabs[0].value as DevicePageTab);
+    }
+  }, [tabs, tab]);
 
   return (
     <PageContainer>
