@@ -86,6 +86,14 @@ type (
 		MediaMeta(ctx context.Context, path, ext, language string) ([]MediaMeta, error)
 	}
 
+	// SourceURLCacheInvalidator is an optional capability for drivers that
+	// cache source URLs across requests (e.g. Graph pre-authenticated
+	// download URLs). The relay layer calls it when an upstream fetch fails,
+	// so a stale cached URL cannot poison subsequent retries.
+	SourceURLCacheInvalidator interface {
+		InvalidateSourceCache(e fs.Entity)
+	}
+
 	Capabilities struct {
 		StaticFeatures *boolset.BooleanSet
 		// MaxSourceExpire indicates the maximum allowed expiration duration of a source URL

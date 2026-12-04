@@ -754,6 +754,9 @@ func (r *resumableRemoteReader) fetch() (io.ReadCloser, error) {
 			// The cached signed URL may have gone stale or the upstream may
 			// be throttling it; force a new one and back off a bit.
 			r.f.clearUrlCache()
+			if inv, ok := r.f.handler.(driver.SourceURLCacheInvalidator); ok {
+				inv.InvalidateSourceCache(r.f.e)
+			}
 			select {
 			case <-r.ctx.Done():
 				return nil, r.ctx.Err()

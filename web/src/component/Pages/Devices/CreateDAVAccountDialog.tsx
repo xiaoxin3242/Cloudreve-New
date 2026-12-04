@@ -71,6 +71,14 @@ const CreateDAVAccountDialog = ({
 
   const theme = useTheme();
 
+  // Group permission gate: the FTP entry must disappear once the admin
+  // revokes the group's FTP permission (session is refreshed by the Devices
+  // page on mount, so this reflects the latest permissions).
+  const ftpEnabled = useMemo(() => {
+    const perm = new Boolset(SessionManager.currentLoginOrNull()?.user.group?.permission);
+    return perm.enabled(GroupPermission.ftp);
+  }, []);
+
   const groupProxyEnabled = useMemo(() => {
     const perm = new Boolset(SessionManager.currentLoginOrNull()?.user.group?.permission);
     return perm.enabled(effectiveProtocol === "ftp" ? GroupPermission.ftp_proxy : GroupPermission.webdav_proxy);
@@ -92,7 +100,9 @@ const CreateDAVAccountDialog = ({
       setReadonly(false);
       setBlockSysFilesUpload(false);
       setProxy(false);
-      setAccountProtocol(protocol ?? "webdav");
+      // Never preset an entry the group no longer has access to.
+      const preset = protocol ?? "webdav";
+      setAccountProtocol(preset === "ftp" && !ftpEnabled ? "webdav" : preset);
     }
   }, [open]);
 
@@ -156,9 +166,11 @@ const CreateDAVAccountDialog = ({
               <SquareMenuItem value="webdav">
                 <ListItemText primary={t("setting.webdavAccounts")} slotProps={{ primary: { variant: "body2" } }} />
               </SquareMenuItem>
-              <SquareMenuItem value="ftp">
-                <ListItemText primary={t("setting.ftpAccounts")} slotProps={{ primary: { variant: "body2" } }} />
-              </SquareMenuItem>
+              {ftpEnabled && (
+                <SquareMenuItem value="ftp">
+                  <ListItemText primary={t("setting.ftpAccounts")} slotProps={{ primary: { variant: "body2" } }} />
+                </SquareMenuItem>
+              )}
             </DenseSelect>
           )}
           <OutlineIconTextField

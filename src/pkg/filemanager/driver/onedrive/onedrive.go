@@ -8,6 +8,7 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/cloudreve/Cloudreve/v4/ent"
@@ -39,7 +40,63 @@ type (
 
 var (
 	features = &boolset.BooleanSet{}
+
+	// Shared, process-level cache for Graph pre-authenticated download URLs.
+	// Driver instances are created per request, so the signed URL (expensive:
+	// one full Graph API meta roundtrip) has to live outside the instance.
+	// WebDAV/download clients issue many small ranged GETs; without sharing,
+	// every GET pays the meta roundtrip and risks Graph API throttling,
+	// capping relay throughput far below the actual bandwidth.
+	sourceURLCacheMu sync.Mutex
+	sourceURLCache   = make(map[string]sourceURLCacheEntry)
 )
+
+const (
+	// Graph download URLs stay valid for about an hour; keep a margin.
+	sourceURLCacheTTL = 45 * time.Minute
+	// Cap on cached entries; on overflow the whole map is dropped (simple
+	// safeguard against unbounded growth, hit far before it matters).
+	sourceURLCacheMax = 4096
+)
+
+type sourceURLCacheEntry struct {
+	url    string
+	expire time.Time
+}
+
+func sourceURLCacheKey(policyID int, source string) string {
+	return fmt.Sprintf("%d:%s", policyID, source)
+}
+
+func sourceURLCacheGet(policyID int, source string, now time.Time) (string, bool) {
+	sourceURLCacheMu.Lock()
+	defer sourceURLCacheMu.Unlock()
+	entry, ok := sourceURLCache[sourceURLCacheKey(policyID, source)]
+	if !ok || now.After(entry.expire) {
+		return "", false
+	}
+	return entry.url, true
+}
+
+func sourceURLCachePut(policyID int, source, url string, now time.Time) {
+	sourceURLCacheMu.Lock()
+	defer sourceURLCacheMu.Unlock()
+	if len(sourceURLCache) >= sourceURLCacheMax {
+		sourceURLCache = make(map[string]sourceURLCacheEntry)
+	}
+	sourceURLCache[sourceURLCacheKey(policyID, source)] = sourceURLCacheEntry{
+		url:    url,
+		expire: now.Add(sourceURLCacheTTL),
+	}
+}
+
+func sourceURLCacheDelete(policyID int, sources ...string) {
+	sourceURLCacheMu.Lock()
+	defer sourceURLCacheMu.Unlock()
+	for _, source := range sources {
+		delete(sourceURLCache, sourceURLCacheKey(policyID, source))
+	}
+}
 
 const (
 	streamSaverParam = "stream_saver"
@@ -126,13 +183,21 @@ func (handler *Driver) Open(ctx context.Context, path string) (*os.File, error) 
 func (handler *Driver) Put(ctx context.Context, file *fs.UploadRequest) error {
 	defer file.Close()
 
-	return handler.client.Upload(ctx, file)
+	err := handler.client.Upload(ctx, file)
+	if err == nil {
+		sourceURLCacheDelete(handler.policy.ID, file.Props.SavePath)
+	}
+	return err
 }
 
 // Delete 删除一个或多个文件，
 // 返回未删除的文件，及遇到的最后一个错误
 func (handler *Driver) Delete(ctx context.Context, files ...string) ([]string, error) {
-	return handler.client.BatchDelete(ctx, files)
+	failed, err := handler.client.BatchDelete(ctx, files)
+	// Drop cached URLs for everything we attempted to delete, regardless of
+	// per-file outcome; the graph item may or may not be gone.
+	sourceURLCacheDelete(handler.policy.ID, files...)
+	return failed, err
 }
 
 // Thumb 获取文件缩略图
@@ -151,13 +216,29 @@ func (handler *Driver) Thumb(ctx context.Context, expire *time.Time, ext string,
 
 // Source 获取外链URL
 func (handler *Driver) Source(ctx context.Context, e fs.Entity, args *driver.GetSourceArgs) (string, error) {
-	// 缓存不存在，重新获取
+	// The signed URL is valid for roughly an hour and independent of args,
+	// so share it across requests (see sourceURLCache).
+	now := time.Now()
+	if url, ok := sourceURLCacheGet(handler.policy.ID, e.Source(), now); ok {
+		return url, nil
+	}
+
 	res, err := handler.client.Meta(ctx, "", e.Source())
 	if err != nil {
 		return "", err
 	}
 
+	if res.DownloadURL != "" {
+		sourceURLCachePut(handler.policy.ID, e.Source(), res.DownloadURL, now)
+	}
 	return res.DownloadURL, nil
+}
+
+// InvalidateSourceCache drops the cached download URL for the given entity,
+// so the next request fetches a fresh signed URL. Called by the relay layer
+// when an upstream fetch fails, and after content-changing operations.
+func (handler *Driver) InvalidateSourceCache(e fs.Entity) {
+	sourceURLCacheDelete(handler.policy.ID, e.Source())
 }
 
 // Token 获取上传会话URL
@@ -226,6 +307,7 @@ func (handler *Driver) CompleteUpload(ctx context.Context, session *fs.UploadSes
 		)
 	}
 
+	sourceURLCacheDelete(handler.policy.ID, session.Props.SavePath)
 	return nil
 }
 
