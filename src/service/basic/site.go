@@ -103,6 +103,12 @@ type SiteConfig struct {
 	// map directly without a fallback of its own.
 	HelpDocsUrl map[setting.HelpDocTopic]string `json:"help_docs_url,omitempty"`
 
+	// DavGatewayHint is the operator's override for the end-user facing
+	// description on the WebDAV gateway nodes card. Empty means "use the
+	// localized default from the frontend locale files", so a non-Chinese
+	// visitor still reads the default copy in their own language.
+	DavGatewayHint string `json:"dav_gateway_hint,omitempty"`
+
 	// Browser cache cleanup entry in the sidebar: registers a menu item that
 	// unregisters the service worker, wipes CacheStorage and reloads. Off by
 	// default; operators enable it when they need a way to force stale
@@ -320,6 +326,7 @@ func (s *GetSettingService) GetSiteConfig(c *gin.Context) (*SiteConfig, error) {
 		PromotionCookieDays: settings.Promotion(c).RegisterCookieDays,
 		FtpPort:             dep.ConfigProvider().FTP().Port,
 		HelpDocsUrl:         settings.HelpDocsURLs(c),
+		DavGatewayHint:      settings.DavGatewayHint(c),
 		CustomNavItems:      customNavItems,
 		CustomHTML:          customHTML,
 	}, nil

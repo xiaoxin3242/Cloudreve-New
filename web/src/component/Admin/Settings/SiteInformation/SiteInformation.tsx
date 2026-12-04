@@ -308,6 +308,29 @@ const SiteInformation = () => {
             </SettingForm>
           </SettingSectionContent>
         </SettingSection>
+        <SettingSection>
+          <Typography variant="h6" gutterBottom>
+            {t("settings.davGatewayCard")}
+          </Typography>
+          <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+            {t("settings.davGatewayCardDes")}
+          </Typography>
+          <SettingSectionContent>
+            <SettingForm title={t("settings.davGatewayHintLabel")} lgWidth={5}>
+              <FormControl fullWidth>
+                <DenseFilledTextField
+                  fullWidth
+                  multiline
+                  rows={3}
+                  onChange={(e) => setSettings({ dav_gateway_hint: e.target.value })}
+                  value={values.dav_gateway_hint ?? ""}
+                  placeholder={t("davGateway.description")}
+                />
+                <NoMarginHelperText>{t("settings.davGatewayHintDes")}</NoMarginHelperText>
+              </FormControl>
+            </SettingForm>
+          </SettingSectionContent>
+        </SettingSection>
         <HelpDocsSection />
       </Stack>
     </Box>

@@ -4,7 +4,7 @@ import { useTranslation } from "react-i18next";
 import { useSnackbar } from "notistack";
 import { getDavGatewayNodes, sendSetDavGatewayPreferred } from "../../../api/api.ts";
 import { DavGatewayNode, DavGatewaySettings } from "../../../api/setting.ts";
-import { useAppDispatch } from "../../../redux/hooks.ts";
+import { useAppDispatch, useAppSelector } from "../../../redux/hooks.ts";
 import { copyToClipboard } from "../../../util/index.ts";
 import { useHelpDoc } from "../../../util/helpDocs.ts";
 import { DefaultCloseAction } from "../../Common/Snackbar/snackbar.tsx";
@@ -27,6 +27,11 @@ const DavGatewayNodesCard = () => {
   const { enqueueSnackbar } = useSnackbar();
   // Operator-overridable help link; falls back to upstream docs when unset.
   const helpDocsUrl = useHelpDoc("gateway");
+  // Operator-customisable copy. The backend only returns an override; when it is
+  // unset we fall back to the translated default so every locale reads the
+  // paragraph in its own language instead of a hardcoded one.
+  const customHint = useAppSelector((state) => state.siteConfig.basic.config.dav_gateway_hint);
+  const hint = customHint?.trim() ? customHint : t("davGateway.description");
   const [loading, setLoading] = useState(true);
   const [setting, setSetting] = useState<DavGatewaySettings | undefined>();
   const [switching, setSwitching] = useState<string | undefined>();
@@ -128,7 +133,7 @@ const DavGatewayNodesCard = () => {
         </Link>
       </Box>
       <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
-        {t("davGateway.description")}
+        {hint}
       </Typography>
       {isMobile ? (
         <Box sx={{ display: "flex", flexDirection: "column", gap: 1.5 }}>

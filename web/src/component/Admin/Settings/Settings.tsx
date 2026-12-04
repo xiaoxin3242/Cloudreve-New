@@ -185,6 +185,9 @@ const Settings = () => {
                     "help_docs_oidc",
                     "help_docs_custom_payment",
                     "help_docs_storage_compare",
+                    // User-facing copy for the WebDAV gateway card. Blank keeps
+                    // the localized default from the locale files.
+                    "dav_gateway_hint",
                     "show_app_promotion",
                     "show_desktop_app_promotion",
                     "siteNotice",

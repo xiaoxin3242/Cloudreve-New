@@ -42,6 +42,9 @@ export interface SiteConfig {
   // always fills every known topic, falling back to upstream docs for any the
   // operator has not overridden.
   help_docs_url?: Partial<Record<HelpDocTopic, string>>;
+  // End-user facing description for the WebDAV gateway nodes card. Resolved by
+  // the backend against the operator's override, falling back to a default.
+  dav_gateway_hint?: string;
   icons?: string;
   emoji_preset?: string;
   map_provider?: string;

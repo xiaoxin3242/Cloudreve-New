@@ -949,18 +949,23 @@ var DefaultSettings = map[string]string{
 	// Per-topic help links. All blank: a blank override means "use upstream's
 	// page for this topic", so a fresh install keeps pointing at
 	// docs.cloudreve.org until the operator fills in their own guide.
-	"help_docs_gateway":                "",
-	"help_docs_fulltext_search":        "",
-	"help_docs_file_encryption":        "",
-	"help_docs_master_key":             "",
-	"help_docs_wopi":                   "",
-	"help_docs_remote_download":        "",
-	"help_docs_slave_node":             "",
-	"help_docs_thumbnails":             "",
-	"help_docs_media_meta":             "",
-	"help_docs_oidc":                   "",
-	"help_docs_custom_payment":         "",
-	"help_docs_storage_compare":        "",
+	"help_docs_gateway":         "",
+	"help_docs_fulltext_search": "",
+	"help_docs_file_encryption": "",
+	"help_docs_master_key":      "",
+	"help_docs_wopi":            "",
+	"help_docs_remote_download": "",
+	"help_docs_slave_node":      "",
+	"help_docs_thumbnails":      "",
+	"help_docs_media_meta":      "",
+	"help_docs_oidc":            "",
+	"help_docs_custom_payment":  "",
+	"help_docs_storage_compare": "",
+
+	// End-user facing description on the WebDAV gateway card. Blank keeps the
+	// localized default shipped in the frontend locale files, which is why the
+	// column starts empty instead of holding a Chinese sentence.
+	"dav_gateway_hint":                 "",
 	"explorer_category_image_query":    "type=file&case_folding&use_or&name=*.bmp&name=*.iff&name=*.png&name=*.gif&name=*.jpg&name=*.jpeg&name=*.psd&name=*.svg&name=*.webp&name=*.heif&name=*.heic&name=*.tiff&name=*.avif&name=*.3fr&name=*.ari&name=*.arw&name=*.bay&name=*.braw&name=*.crw&name=*.cr2&name=*.cr3&name=*.cap&name=*.dcs&name=*.dcr&name=*.dng&name=*.drf&name=*.eip&name=*.erf&name=*.fff&name=*.gpr&name=*.iiq&name=*.k25&name=*.kdc&name=*.mdc&name=*.mef&name=*.mos&name=*.mrw&name=*.nef&name=*.nrw&name=*.obm&name=*.orf&name=*.pef&name=*.ptx&name=*.pxn&name=*.r3d&name=*.raf&name=*.raw&name=*.rwl&name=*.rw2&name=*.rwz&name=*.sr2&name=*.srf&name=*.srw&name=*.tif&name=*.x3f",
 	"explorer_category_video_query":    "type=file&case_folding&use_or&name=*.mp4&name=*.m3u8&name=*.flv&name=*.avi&name=*.wmv&name=*.mkv&name=*.rm&name=*.rmvb&name=*.mov&name=*.ogv",
 	"explorer_category_audio_query":    "type=file&case_folding&use_or&name=*.mp3&name=*.flac&name=*.ape&name=*.wav&name=*.acc&name=*.ogg&name=*.m4a",

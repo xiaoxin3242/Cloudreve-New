@@ -206,6 +206,10 @@ type (
 		// HelpDocsURLs returns every in-app help link, already resolved against
 		// the operator's overrides with upstream docs as the fallback.
 		HelpDocsURLs(ctx context.Context) map[HelpDocTopic]string
+		// DavGatewayHint returns the operator's override for the end-user facing
+		// description on the WebDAV gateway nodes card. Empty means "use the
+		// localized default from the frontend locale files".
+		DavGatewayHint(ctx context.Context) string
 		// SharedWithMeACL returns true if the shared-with-me view requires ACL.
 		SharedWithMeACL(ctx context.Context) bool
 		// AuditEnabled returns true if audit event type is enabled.
@@ -579,6 +583,20 @@ func (s *settingProvider) HelpDocsURLs(ctx context.Context) map[HelpDocTopic]str
 		overrides[topic] = s.getString(ctx, "help_docs_"+string(topic), "")
 	}
 	return resolveHelpDocs(overrides)
+}
+
+// DavGatewayHint returns the operator's override for the description shown on
+// the WebDAV gateway nodes card, or an empty string when it is unset.
+//
+// It deliberately does NOT fall back to a built-in sentence here: the
+// translated default copy lives in the frontend locale files, so a French or
+// Japanese visitor gets the default in their own language. Returning the
+// Chinese default from Go would force that language on every locale. A
+// blank/whitespace-only override also counts as unset, so clearing the field in
+// the admin UI restores the localized default instead of leaving users with an
+// empty paragraph.
+func (s *settingProvider) DavGatewayHint(ctx context.Context) string {
+	return strings.TrimSpace(s.getString(ctx, "dav_gateway_hint", ""))
 }
 
 func (s *settingProvider) FolderPropsCacheTTL(ctx context.Context) int {
