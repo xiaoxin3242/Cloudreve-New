@@ -317,7 +317,11 @@ const NotFoundStats = () => {
 
       <Box sx={{ border: 1, borderColor: "divider", borderRadius: 2, overflow: "hidden" }}>
         <TableContainer>
-          <Table size="small" sx={{ tableLayout: "fixed", minWidth: 720 }}>
+          {/* The fixed column widths add up to 652px. With minWidth 720 that left
+              only 68px for the path column — the one column users actually read —
+              while the redirect-target column kept 220px. 960 gives the path a
+              usable 308px and lets the container scroll on narrower screens. */}
+          <Table size="small" sx={{ tableLayout: "fixed", minWidth: 960 }}>
             <TableHead>
               <TableRow sx={{ "& th": { bgcolor: "action.hover", fontWeight: 600, py: 1.25 } }}>
                 <TableCell padding="checkbox" sx={{ width: 44 }}>

@@ -79,17 +79,32 @@ const LoginActivityTable = ({ settings }: LoginActivityTableProps) => {
     );
   };
 
+  // Explicit column widths. tableLayout:"fixed" divides the table width evenly
+  // between columns that declare none, which at minWidth 560 gave every column
+  // 112px — not enough for the browser/os/device string, so it was ellipsized to
+  // nothing while the 4-character result column kept its wasted share.
+  //
+  // The device column is deliberately left widthless so it absorbs whatever is
+  // left over: it is the only column whose content length varies wildly (UA
+  // strings), and it already ellipsizes with a title tooltip. The others hold
+  // predictable content (a chip, an IPv4, a timestamp) and get fixed widths
+  // sized to their longest realistic value so they never wrap to a second line.
+  const columnWidths = useMemo<(string | number | undefined)[]>(
+    () => [150, 100, undefined, 160, 170],
+    [],
+  );
+
   return (
     <TableContainer sx={{ mt: 1, overflowX: "auto" }}>
       {/* tableLayout: fixed + NoWrap keeps the browser/os/device string (its
           length is whatever the UA parser produced) from stretching the table
           and raising every row's height. minWidth lets a phone scroll instead
           of squeezing the columns to unreadable widths. */}
-      <Table size="small" sx={{ width: "100%", minWidth: 560, tableLayout: "fixed" }}>
+      <Table size="small" sx={{ width: "100%", minWidth: 720, tableLayout: "fixed" }}>
         <TableHead>
           <TableRow>
-            {columns.map((column) => (
-              <TableCell key={column} sx={{ whiteSpace: "nowrap" }}>
+            {columns.map((column, index) => (
+              <TableCell key={column} sx={{ whiteSpace: "nowrap", width: columnWidths[index] }}>
                 {column}
               </TableCell>
             ))}

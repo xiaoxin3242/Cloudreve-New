@@ -71,18 +71,19 @@ const CreateDAVAccountDialog = ({
 
   const theme = useTheme();
 
-  // Group permission gate: the FTP entry must disappear once the admin
-  // revokes the group's FTP permission (session is refreshed by the Devices
-  // page on mount, so this reflects the latest permissions).
-  const ftpEnabled = useMemo(() => {
-    const perm = new Boolset(SessionManager.currentLoginOrNull()?.user.group?.permission);
-    return perm.enabled(GroupPermission.ftp);
-  }, []);
+  // Group permissions are read on every render instead of being memoized with
+  // an empty dependency list. This dialog is mounted together with the Devices
+  // page (it stays rendered with open=false), so a useMemo([]) froze the value
+  // computed at mount time — before the page's getUserMe() refresh landed — and
+  // the FTP entry stayed visible even after the group lost the permission.
+  // Constructing a Boolset is trivial, so recomputing is cheaper than the bug.
+  const groupPermission = SessionManager.currentLoginOrNull()?.user.group?.permission;
+  const ftpEnabled = new Boolset(groupPermission).enabled(GroupPermission.ftp);
 
   const groupProxyEnabled = useMemo(() => {
     const perm = new Boolset(SessionManager.currentLoginOrNull()?.user.group?.permission);
     return perm.enabled(effectiveProtocol === "ftp" ? GroupPermission.ftp_proxy : GroupPermission.webdav_proxy);
-  }, [effectiveProtocol]);
+  }, [effectiveProtocol, groupPermission]);
 
   useEffect(() => {
     if (open && editTarget) {
@@ -105,6 +106,16 @@ const CreateDAVAccountDialog = ({
       setAccountProtocol(preset === "ftp" && !ftpEnabled ? "webdav" : preset);
     }
   }, [open]);
+
+  // If the FTP permission is revoked while the dialog is already open (the
+  // permission refresh can land after the user opened it), the selector hides
+  // the FTP option but accountProtocol would still be "ftp" — creating an
+  // account the group cannot use. Fold it back to webdav.
+  useEffect(() => {
+    if (!ftpEnabled && accountProtocol === "ftp") {
+      setAccountProtocol("webdav");
+    }
+  }, [ftpEnabled, accountProtocol]);
 
   const onAccept = () => {
     if (!name || !path) {

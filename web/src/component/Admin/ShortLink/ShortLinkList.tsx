@@ -620,7 +620,7 @@ const ShortLinkList = () => {
           <Table size="small" stickyHeader sx={{ width: "100%", minWidth: isNarrow ? 460 : 900, tableLayout: "fixed" }}>
             <TableHead>
               <TableRow>
-                <TableCell padding="checkbox">
+                <TableCell padding="checkbox" sx={{ width: 44 }}>
                   <Checkbox
                     size="small"
                     checked={allSelected}
@@ -628,12 +628,29 @@ const ShortLinkList = () => {
                     onChange={toggleSelectAll}
                   />
                 </TableCell>
-                <TableCell sx={{ whiteSpace: "nowrap" }}>{t("shortlink.colLink")}</TableCell>
-                {!isNarrow && <TableCell sx={{ whiteSpace: "nowrap" }}>{t("shortlink.colFile")}</TableCell>}
-                {!isNarrow && <TableCell sx={{ whiteSpace: "nowrap" }}>{t("shortlink.colOwner")}</TableCell>}
-                <TableCell sx={{ whiteSpace: "nowrap" }}>{t("shortlink.colStatus")}</TableCell>
+                {/* Widths are explicit because tableLayout:"fixed" splits the
+                    available width evenly across columns that have none, which
+                    would starve the link column and hand the same space to the
+                    one-word status column.
+
+                    Narrow percentages (38+16+12 = 66%) are kept low enough that
+                    66% of the 460px minWidth plus the 148px of fixed columns
+                    still fits: at 70% the total came to 470px and the browser
+                    had to shrink every column to compensate. */}
+                <TableCell sx={{ whiteSpace: "nowrap", width: isNarrow ? "38%" : "24%" }}>
+                  {t("shortlink.colLink")}
+                </TableCell>
+                {!isNarrow && (
+                  <TableCell sx={{ whiteSpace: "nowrap", width: "20%" }}>{t("shortlink.colFile")}</TableCell>
+                )}
+                {!isNarrow && (
+                  <TableCell sx={{ whiteSpace: "nowrap", width: "10%" }}>{t("shortlink.colOwner")}</TableCell>
+                )}
+                <TableCell sx={{ whiteSpace: "nowrap", width: isNarrow ? "16%" : "9%" }}>
+                  {t("shortlink.colStatus")}
+                </TableCell>
                 <TableCell
-                  sx={{ cursor: applied.visitRange ? "default" : "pointer", whiteSpace: "nowrap" }}
+                  sx={{ cursor: applied.visitRange ? "default" : "pointer", whiteSpace: "nowrap", width: isNarrow ? "12%" : "7%" }}
                   onClick={applied.visitRange ? undefined : () => toggleSort("hits")}
                 >
                   {!applied.visitRange || isNarrow
@@ -642,15 +659,20 @@ const ShortLinkList = () => {
                   {orderBy === "hits" && !applied.visitRange ? (orderDirection === "desc" ? " ↓" : " ↑") : ""}
                 </TableCell>
                 {!isNarrow && (
-                  <TableCell sx={{ whiteSpace: "nowrap" }}>{t("shortlink.colLastAccess")}</TableCell>
+                  <TableCell sx={{ whiteSpace: "nowrap", width: "7%" }}>{t("shortlink.colLastAccess")}</TableCell>
                 )}
                 {!isNarrow && (
-                  <TableCell sx={{ cursor: "pointer", whiteSpace: "nowrap" }} onClick={() => toggleSort("created_at")}>
+                  <TableCell
+                    sx={{ cursor: "pointer", whiteSpace: "nowrap", width: "7%" }}
+                    onClick={() => toggleSort("created_at")}
+                  >
                     {t("shortlink.colCreated")}
                     {orderBy === "created_at" ? (orderDirection === "desc" ? " ↓" : " ↑") : ""}
                   </TableCell>
                 )}
-                <TableCell align="right" sx={{ whiteSpace: "nowrap" }}>
+                {/* Two 36px icon buttons plus the 32px cell padding: anything
+                    below 104px clips the delete button on the right edge. */}
+                <TableCell align="right" sx={{ whiteSpace: "nowrap", width: 104 }}>
                   {t("shortlink.colActions")}
                 </TableCell>
               </TableRow>

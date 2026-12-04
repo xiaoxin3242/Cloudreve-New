@@ -12,6 +12,8 @@ import {
   TableRow,
   Tooltip,
   Typography,
+  useMediaQuery,
+  useTheme,
 } from "@mui/material";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -23,8 +25,15 @@ import UserDialog from "../User/UserDialog/UserDialog.tsx";
 import { refundAdminList, refundAdminQRCodePreview, refundAdminResolve } from "../../../api/refund";
 import QRCodePreview from "../../Common/QRCodePreview";
 
-/** Ellipsis-clamped cell content that never stretches the row height. */
-const ClampedText = ({ text, maxWidth }: { text?: string; maxWidth: number }) => (
+/**
+ * Ellipsis-clamped cell content that never stretches the row height.
+ *
+ * maxWidth is 100% rather than a pixel value: the column width is already
+ * decided by the table's fixed layout, and a pixel cap that exceeded the column
+ * (200px in a 110px column) let the text overflow into the neighbour instead of
+ * being clamped, which is what made rows look uneven.
+ */
+const ClampedText = ({ text, maxWidth = "100%" }: { text?: string; maxWidth?: number | string }) => (
   <Tooltip title={text || ""} disableHoverListener={!text} enterDelay={400}>
     <Typography noWrap sx={{ maxWidth, fontSize: "inherit", lineHeight: "inherit" }}>
       {text || "-"}
@@ -92,6 +101,12 @@ const statusColor = (status: string): "success" | "error" | "warning" | "default
 const RefundRequests = () => {
   const { t } = useTranslation("dashboard");
   const dispatch = useAppDispatch();
+  const theme = useTheme();
+  // Seven columns cannot fit a phone. Below md the channel/account columns are
+  // dropped and the remaining ones share the width; without this the table
+  // squeezed every column to ~50px, where a translated status label ("退款审核中")
+  // wrapped onto three lines and stretched that row.
+  const isNarrow = useMediaQuery(theme.breakpoints.down("md"));
   const currencyUnit =
     Number(useAppSelector((state) => state.siteConfig.vas?.config?.payment?.currency_unit)) || 100;
   const priceMark = useAppSelector(
@@ -219,54 +234,106 @@ const RefundRequests = () => {
           {t("application:refund.refresh")}
         </SecondaryButton>
       </Box>
-      <TableContainer component={StyledTableContainerPaper}>
-        <Table size="small" stickyHeader sx={{ width: "100%", tableLayout: "fixed" }}>
+      <TableContainer component={StyledTableContainerPaper} sx={{ overflowX: "auto" }}>
+        {/*
+          Two things were stretching rows:
+
+          1. No minWidth. tableLayout:"fixed" makes the browser honour the column
+             percentages exactly, so on a phone the seven columns were each ~50px
+             wide. A status chip labelled "退款审核中" cannot shrink below its text,
+             so it wrapped (and in some locales, e.g. "Refund rejected", pushed the
+             cell to three lines) while every other row stayed one line.
+          2. The action column held two medium Buttons. MUI's default Button has
+             min-width 64px and its own padding, so the column could not contain
+             them and the cell grew instead.
+
+          minWidth gives narrow screens a horizontal scroll; size="small" plus
+          minWidth:0 keeps the buttons on one line; the status chip ellipsizes
+          instead of wrapping.
+        */}
+        <Table
+          size="small"
+          stickyHeader
+          sx={{ width: "100%", minWidth: isNarrow ? 640 : 920, tableLayout: "fixed" }}
+        >
           <TableHead>
             <TableRow>
-              <TableCell sx={{ width: "22%" }}>{t("settings.refundAuditPayment")}</TableCell>
-              <TableCell sx={{ width: "17%" }}>{t("application:login.email")}</TableCell>
-              <TableCell sx={{ width: "10%" }}>{t("settings.refundAuditAmount")}</TableCell>
-              <TableCell sx={{ width: "11%" }}>{t("settings.refundAuditStatus")}</TableCell>
-              <TableCell sx={{ width: "13%" }}>{t("settings.refundAuditChannel")}</TableCell>
-              <TableCell sx={{ width: "13%" }}>{t("settings.refundAuditAccount")}</TableCell>
-              <TableCell sx={{ width: "14%" }}>{t("settings.actions")}</TableCell>
+              {/* Narrow percentages deliberately stop at 78%, because the action
+                  column is a fixed 120px: 78% of the 640px minWidth plus 120px
+                  lands at 619px. Letting the percentages add to 100% made the
+                  declared widths exceed the table, and the browser then shrank
+                  every column proportionally — including the action column, which
+                  is the one that cannot afford to shrink.
+
+                  The amount column keeps 16% because "¥1234.56" is ~60px and a
+                  12% share left only 35px of usable width after cell padding. */}
+              <TableCell sx={{ width: isNarrow ? "20%" : "22%" }}>
+                {t("settings.refundAuditPayment")}
+              </TableCell>
+              <TableCell sx={{ width: isNarrow ? "22%" : "17%" }}>
+                {t("application:login.email")}
+              </TableCell>
+              <TableCell sx={{ width: isNarrow ? "16%" : "10%" }} align="right">
+                {t("settings.refundAuditAmount")}
+              </TableCell>
+              <TableCell sx={{ width: isNarrow ? "20%" : "11%" }}>
+                {t("settings.refundAuditStatus")}
+              </TableCell>
+              {!isNarrow && <TableCell sx={{ width: "13%" }}>{t("settings.refundAuditChannel")}</TableCell>}
+              {!isNarrow && <TableCell sx={{ width: "13%" }}>{t("settings.refundAuditAccount")}</TableCell>}
+              <TableCell sx={{ width: isNarrow ? 120 : "14%" }} align="right">
+                {t("settings.actions")}
+              </TableCell>
             </TableRow>
           </TableHead>
           <TableBody>
             {(requests ?? []).map((r) => (
-              <TableRow key={r.id} hover>
+              <TableRow key={r.id} hover sx={{ "& td": { verticalAlign: "middle" } }}>
                 <TableCell>
-                  <ClampedText text={r.payment?.name ?? `#${r.payment_id}`} maxWidth={200} />
-                  <Typography
-                    noWrap
-                    variant="caption"
-                    color="text.secondary"
-                    sx={{ display: "block", maxWidth: 200 }}
-                  >
+                  <ClampedText text={r.payment?.name ?? `#${r.payment_id}`} />
+                  <Typography noWrap variant="caption" color="text.secondary" sx={{ display: "block" }}>
                     {r.payment?.trade_no}
                   </Typography>
+                  {isNarrow && (
+                    <Typography noWrap variant="caption" color="text.secondary" sx={{ display: "block" }}>
+                      {[r.channel_name, r.account_info].filter(Boolean).join(" · ")}
+                    </Typography>
+                  )}
                 </TableCell>
                 <TableCell>
-                  <ClampedText text={r.email} maxWidth={160} />
+                  <ClampedText text={r.email} />
                 </TableCell>
-                <TableCell>{formatAmount(r.payment, r.amount)}</TableCell>
-                <TableCell>
-                  <Chip size="small" label={t("application:refund.status." + r.status)} color={statusColor(r.status)} />
+                <TableCell align="right" sx={{ whiteSpace: "nowrap" }}>
+                  {formatAmount(r.payment, r.amount)}
                 </TableCell>
-                <TableCell>
-                  <ClampedText text={r.channel_name} maxWidth={120} />
+                <TableCell sx={{ overflow: "hidden" }}>
+                  <Chip
+                    size="small"
+                    label={t("application:refund.status." + r.status)}
+                    color={statusColor(r.status)}
+                    sx={{ maxWidth: "100%", "& .MuiChip-label": { overflow: "hidden", textOverflow: "ellipsis" } }}
+                  />
                 </TableCell>
-                <TableCell>
-                  <ClampedText text={r.account_info} maxWidth={120} />
-                </TableCell>
-                <TableCell>
-                  <Box sx={{ display: "flex", alignItems: "center", gap: 0.5, flexWrap: "nowrap" }}>
-                    <SecondaryButton variant="text" onClick={() => setDetail(r)}>
+                {!isNarrow && (
+                  <TableCell>
+                    <ClampedText text={r.channel_name} />
+                  </TableCell>
+                )}
+                {!isNarrow && (
+                  <TableCell>
+                    <ClampedText text={r.account_info} />
+                  </TableCell>
+                )}
+                <TableCell align="right" sx={{ whiteSpace: "nowrap" }}>
+                  <Box sx={{ display: "flex", alignItems: "center", justifyContent: "flex-end", gap: 0.5 }}>
+                    <SecondaryButton size="small" variant="text" sx={{ minWidth: 0, px: 0.75 }} onClick={() => setDetail(r)}>
                       {t("settings.refundDetailView")}
                     </SecondaryButton>
                     {r.status === "pending" ? (
                       <SecondaryButton
+                        size="small"
                         variant="text"
+                        sx={{ minWidth: 0, px: 0.75 }}
                         onClick={() => {
                           setResolving(r);
                           setDecision("approve");
@@ -283,7 +350,7 @@ const RefundRequests = () => {
             ))}
             {requests && requests.length === 0 && (
               <TableRow>
-                <TableCell colSpan={7} align="center">
+                <TableCell colSpan={isNarrow ? 5 : 7} align="center">
                   <Typography variant="caption" color="text.secondary">
                     {t("application:setting.listEmpty")}
                   </Typography>

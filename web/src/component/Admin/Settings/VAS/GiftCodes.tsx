@@ -411,17 +411,20 @@ const GiftCodes = ({ storageProductsConfig, groupProductsConfig }: GiftCodesProp
         <TableContainer>
           {/* A gift code is a long opaque string; without fixed layout one row
               stretched the table past the viewport. minWidth keeps the columns
-              readable on a phone via horizontal scroll. */}
+              readable on a phone via horizontal scroll. Column widths are
+              explicit because tableLayout: fixed splits the width evenly when
+              they are absent, which squeezed the code column (the only one that
+              needs the room) down to ~108px. */}
           <Table sx={{ minWidth: 760, tableLayout: "fixed", width: "100%" }} size="small">
             <TableHead>
               <TableRow>
-                <NoWrapTableCell>#</NoWrapTableCell>
-                <NoWrapTableCell>{t("giftCodes.giftCodeProduct")}</NoWrapTableCell>
-                <NoWrapTableCell>{t("giftCodes.giftCodeAmount")}</NoWrapTableCell>
-                <NoWrapTableCell>{t("giftCodes.giftCode")}</NoWrapTableCell>
-                <NoWrapTableCell>{t("giftCodes.giftCodeStatus")}</NoWrapTableCell>
-                <NoWrapTableCell>{t("giftCodes.giftCodeUsedBy")}</NoWrapTableCell>
-                <NoWrapTableCell align="right" />
+                <NoWrapTableCell sx={{ width: 56 }}>#</NoWrapTableCell>
+                <NoWrapTableCell sx={{ width: "18%" }}>{t("giftCodes.giftCodeProduct")}</NoWrapTableCell>
+                <NoWrapTableCell sx={{ width: "12%" }}>{t("giftCodes.giftCodeAmount")}</NoWrapTableCell>
+                <NoWrapTableCell sx={{ width: "26%" }}>{t("giftCodes.giftCode")}</NoWrapTableCell>
+                <NoWrapTableCell sx={{ width: "12%" }}>{t("giftCodes.giftCodeStatus")}</NoWrapTableCell>
+                <NoWrapTableCell sx={{ width: "18%" }}>{t("giftCodes.giftCodeUsedBy")}</NoWrapTableCell>
+                <NoWrapTableCell sx={{ width: 56 }} align="right" />
               </TableRow>
             </TableHead>
             <TableBody>

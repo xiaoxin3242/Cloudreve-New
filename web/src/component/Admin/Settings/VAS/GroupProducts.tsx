@@ -397,12 +397,15 @@ const GroupProducts = ({ value, onChange, currencySymbol = "¥", currencyUnit = 
         <Table sx={{ width: "100%", minWidth: 720, tableLayout: "fixed" }} size="small">
           <TableHead>
             <TableRow>
-              <NoWrapTableCell>{t("settings.displayName")}</NoWrapTableCell>
-              <NoWrapTableCell>{t("settings.price")}</NoWrapTableCell>
-              <NoWrapTableCell>{t("settings.duration")}</NoWrapTableCell>
-              <NoWrapTableCell>{t("settings.description")}</NoWrapTableCell>
-              <NoWrapTableCell>{t("settings.actions")}</NoWrapTableCell>
-              <NoWrapTableCell />
+              {/* Explicit widths: tableLayout: fixed divides the width evenly
+                  when they are missing, which left the product name (with its
+                  chip badge) and the action buttons sharing 120px each. */}
+              <NoWrapTableCell sx={{ width: "24%" }}>{t("settings.displayName")}</NoWrapTableCell>
+              <NoWrapTableCell sx={{ width: "15%" }}>{t("settings.price")}</NoWrapTableCell>
+              <NoWrapTableCell sx={{ width: "13%" }}>{t("settings.duration")}</NoWrapTableCell>
+              <NoWrapTableCell sx={{ width: "22%" }}>{t("settings.description")}</NoWrapTableCell>
+              <NoWrapTableCell sx={{ width: "16%" }}>{t("settings.actions")}</NoWrapTableCell>
+              <NoWrapTableCell sx={{ width: 56 }} />
             </TableRow>
           </TableHead>
           <TableBody>

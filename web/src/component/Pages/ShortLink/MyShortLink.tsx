@@ -277,18 +277,33 @@ const MyShortLink = () => {
         <TableContainer component={StyledTableContainerPaper} sx={{ mt: 2 }}>
           {/* minWidth alone was a no-op: without fixed layout the browser still
               sized columns to their widest cell, so one long file path widened
-              the table and pushed the action column off-screen. */}
+              the table and pushed the action column off-screen. Explicit widths
+              are required alongside it — fixed layout otherwise splits the
+              available width evenly and starves the link column.
+
+              The action column is a fixed pixel width rather than a percentage:
+              it holds a count of icon buttons (3 wide, 2 narrow) that does not
+              scale with the table, so a percentage clipped the delete button as
+              soon as the table was near its minWidth. */}
           <Table size="small" stickyHeader sx={{ width: "100%", minWidth: isNarrow ? 400 : 900, tableLayout: "fixed" }}>
             <TableHead>
               <TableRow>
-                <TableCell sx={{ whiteSpace: "nowrap" }}>{t("shortlink.colLink")}</TableCell>
-                {!isNarrow && <TableCell sx={{ whiteSpace: "nowrap" }}>{t("shortlink.colFile")}</TableCell>}
-                <TableCell sx={{ whiteSpace: "nowrap" }}>{t("shortlink.colStatus")}</TableCell>
-                <TableCell sx={{ whiteSpace: "nowrap" }}>
+                <TableCell sx={{ whiteSpace: "nowrap", width: isNarrow ? "34%" : "24%" }}>
+                  {t("shortlink.colLink")}
+                </TableCell>
+                {!isNarrow && (
+                  <TableCell sx={{ whiteSpace: "nowrap", width: "24%" }}>{t("shortlink.colFile")}</TableCell>
+                )}
+                <TableCell sx={{ whiteSpace: "nowrap", width: isNarrow ? "18%" : "9%" }}>
+                  {t("shortlink.colStatus")}
+                </TableCell>
+                <TableCell sx={{ whiteSpace: "nowrap", width: isNarrow ? "18%" : "11%" }}>
                   {isNarrow ? t("shortlink.colHits") : t("shortlink.visitsWindow", { range: rangeLabel })}
                 </TableCell>
-                {!isNarrow && <TableCell sx={{ whiteSpace: "nowrap" }}>{t("shortlink.colCreated")}</TableCell>}
-                <TableCell align="right" sx={{ whiteSpace: "nowrap" }}>
+                {!isNarrow && (
+                  <TableCell sx={{ whiteSpace: "nowrap", width: "13%" }}>{t("shortlink.colCreated")}</TableCell>
+                )}
+                <TableCell align="right" sx={{ whiteSpace: "nowrap", width: isNarrow ? 112 : 152 }}>
                   {t("shortlink.colActions")}
                 </TableCell>
               </TableRow>
