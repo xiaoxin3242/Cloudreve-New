@@ -2,12 +2,20 @@ package onedrive
 
 import (
 	"encoding/gob"
+	"net/http"
 	"net/url"
 )
 
 // RespError 接口返回错误
 type RespError struct {
 	APIError APIError `json:"error"`
+
+	// StatusCode is the HTTP status code of the failed response. It is not part
+	// of the Graph error body, so it is filled in by the caller after decoding
+	// and never serialised. Callers use it to tell a transient server side
+	// failure (5xx) apart from a permanent rejection (4xx) without having to
+	// pattern match the human readable message.
+	StatusCode int `json:"-"`
 
 	// cause keeps the underlying error so callers can tell a credential
 	// problem apart from a genuine API rejection with errors.Is/As. It is
@@ -142,4 +150,27 @@ func init() {
 // Error 实现error接口
 func (err RespError) Error() string {
 	return err.APIError.Message
+}
+
+// IsTransient reports whether the failure is a server side hiccup that is worth
+// retrying. Graph returns 500 InternalError / 503 ServiceUnavailable /
+// 504 GatewayTimeout for problems that usually go away on their own, so
+// treating them as permanent turns a single bad second into a hard failure of
+// whatever workflow was in progress (a whole archive extraction, for example).
+// Throttling (429) is handled separately through the Retry-After header.
+func (err *RespError) IsTransient() bool {
+	if err == nil {
+		return false
+	}
+
+	switch err.StatusCode {
+	case http.StatusTooManyRequests,
+		http.StatusInternalServerError,
+		http.StatusBadGateway,
+		http.StatusServiceUnavailable,
+		http.StatusGatewayTimeout:
+		return true
+	}
+
+	return false
 }

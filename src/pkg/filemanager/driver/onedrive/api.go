@@ -3,6 +3,7 @@ package onedrive
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -320,6 +321,13 @@ func (client *client) DeleteUploadSession(ctx context.Context, uploadURL string)
 }
 
 // SimpleUpload 上传小文件到dst
+//
+// Files under SmallFileSize bypass the chunked upload path, which means there is
+// no chunk level retry to fall back on: a single transient Graph 5xx would
+// otherwise fail the whole upload outright. Retry here so a momentary server
+// side hiccup does not abort a larger workflow (extracting an archive uploads
+// hundreds of small files one by one). Retries are only attempted when the body
+// can be rewound, otherwise a second attempt would send an empty payload.
 func (client *client) SimpleUpload(ctx context.Context, dst string, body io.Reader, size int64, opts ...Option) (*UploadResult, error) {
 	options := newDefaultOption()
 	for _, o := range opts {
@@ -330,23 +338,67 @@ func (client *client) SimpleUpload(ctx context.Context, dst string, body io.Read
 	requestURL := client.getRequestURL("root:/" + dst + ":/content")
 	requestURL += ("?@microsoft.graph.conflictBehavior=" + options.conflictBehavior)
 
-	res, err := client.request(ctx, "PUT", requestURL, body, request.WithContentLength(int64(size)),
-		request.WithTimeout(0),
-	)
-	if err != nil {
-		return nil, err
+	bo := &backoff.ConstantBackoff{
+		Max:   client.settings.ChunkRetryLimit(ctx),
+		Sleep: chunkRetrySleep,
 	}
 
-	var (
-		decodeErr error
-		uploadRes UploadResult
-	)
-	decodeErr = json.Unmarshal([]byte(res), &uploadRes)
-	if decodeErr != nil {
-		return nil, decodeErr
+	for {
+		res, err := client.request(ctx, "PUT", requestURL, body, request.WithContentLength(int64(size)),
+			request.WithTimeout(0),
+		)
+		if err == nil {
+			var (
+				decodeErr error
+				uploadRes UploadResult
+			)
+			decodeErr = json.Unmarshal([]byte(res), &uploadRes)
+			if decodeErr != nil {
+				return nil, decodeErr
+			}
+
+			return &uploadRes, nil
+		}
+
+		// Only transient failures (throttling, 5xx) are worth another attempt. A
+		// permanent rejection such as a conflict or an invalid path would fail
+		// the same way every time, so surface it immediately.
+		if !isTransientUploadError(err) {
+			return nil, err
+		}
+
+		seeker, ok := body.(io.Seeker)
+		if !ok || !bo.Next(err) {
+			return nil, err
+		}
+
+		if _, seekErr := seeker.Seek(0, io.SeekStart); seekErr != nil {
+			client.l.Warning("Failed to rewind file body for upload retry, giving up: %s", seekErr)
+			return nil, err
+		}
+
+		client.l.Warning("Retrying OneDrive simple upload of %q, last error: %s", dst, err)
+	}
+}
+
+// isTransientUploadError reports whether err is a failure that may succeed on a
+// fresh attempt.
+func isTransientUploadError(err error) bool {
+	if err == nil {
+		return false
 	}
 
-	return &uploadRes, nil
+	var retryable *backoff.RetryableError
+	if errors.As(err, &retryable) {
+		return true
+	}
+
+	var respErr *RespError
+	if errors.As(err, &respErr) {
+		return respErr.IsTransient()
+	}
+
+	return false
 }
 
 // BatchDelete 并行删除给出的文件，返回删除失败的文件，及第一个遇到的错误。此方法将文件分为
@@ -519,6 +571,8 @@ func (client *client) request(ctx context.Context, method string, url string, bo
 			client.l.Debug("Onedrive returns unknown response: %s", respBody)
 			return "", sysError(decodeErr)
 		}
+
+		errResp.StatusCode = res.Response.StatusCode
 
 		if res.Response.StatusCode == 429 {
 			client.l.Warning("OneDrive request is throttled.")

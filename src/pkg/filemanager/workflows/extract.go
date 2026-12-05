@@ -445,10 +445,15 @@ func (m *ExtractArchiveTask) masterExtractArchive(ctx context.Context, dep depen
 				atomic.AddInt64(&m.progress[ProgressTypeExtractSize].Current, diff)
 			},
 			File: fileStream,
+			// 解压需要能覆盖目标路径上已存在的同名文件：同一压缩包解压两次、
+			// 上一次解压中途失败留下半成品、压缩包里含重复条目，都会走到这里。
+			// ModeOverwrite 必须显式设置：WithNoEntityType 只影响数据库层的实体
+			// 类型，不会改变底层驱动的写入语义。OneDrive 等驱动依据 Mode 决定
+			// 冲突行为，缺省值（ModeNone）会让其以 conflictBehavior=fail 上传，
+			// 目标存在时直接被拒绝。
+			Mode: fs.ModeOverwrite,
 		}
 
-		// 解压需要能覆盖目标路径上已存在的同名文件：同一压缩包解压两次、
-		// 上一次解压中途失败留下半成品、压缩包里含重复条目，都会走到这里。
 		_, err = fm.Update(ctx, fileData, fs.WithNoEntityType())
 		if err != nil {
 			reportExtractUploadFailure(ctx, dep, m.node, archiveFile.Name(), rawPath, f.Size(),
@@ -650,6 +655,26 @@ func (m *SlaveExtractArchiveTask) Do(ctx context.Context) (task.Status, error) {
 	}
 
 	m.state = state
+
+	// 每轮 Do 结束时把最新 state（尤其是 ProcessedCursor）回写到 PrivateState，
+	// 与主节点 ExtractArchiveTask.Do 的收尾逻辑（见本文件 159-166 行）保持一致。
+	// 缺少这一步时，SlaveQueue 对非 CriticalErr 任务的重试会读到创建时的初始
+	// state（ProcessedCursor 为空），导致整个压缩包从头重解、已上传条目被重复上传。
+	// 用 defer 覆盖成功返回、错误返回、中途提前返回三条路径，确保进度不丢。
+	defer func() {
+		if m.state == nil {
+			return
+		}
+		newStateStr, marshalErr := json.Marshal(m.state)
+		if marshalErr != nil {
+			m.l.Warning("Failed to marshal slave extract state: %s", marshalErr)
+			return
+		}
+		m.Lock()
+		m.Task.PrivateState = string(newStateStr)
+		m.Unlock()
+	}()
+
 	m.Lock()
 	if m.progress == nil {
 		m.progress = make(queue.Progresses)
@@ -828,11 +853,14 @@ func (m *SlaveExtractArchiveTask) Do(ctx context.Context) (task.Status, error) {
 				atomic.AddInt64(&m.progress[ProgressTypeExtractSize].Current, diff)
 			},
 			File: fileStream,
+			// 从机路径同样要求覆盖语义：断点续传（ProcessedCursor）之外的条目
+			// 一旦重跑，目标路径上很可能已经有上次留下的同名文件。
+			// ModeOverwrite 与主节点路径保持一致，原因见 masterExtractArchive 中的说明。
+			Mode: fs.ModeOverwrite,
 		}
 
-		// 从机路径同样要求覆盖语义：断点续传（ProcessedCursor）之外的条目
-		// 一旦重跑，目标路径上很可能已经有上次留下的同名文件。
-		_, err = fm.Update(ctx, fileData, fs.WithNode(m.node), fs.WithStatelessUserID(m.state.UserID), fs.WithNoEntityType())
+		_, err = fm.Update(ctx, fileData, fs.WithNode(m.node), fs.WithStatelessUserID(m.state.UserID),
+			fs.WithNoEntityType())
 		if err != nil {
 			reportExtractUploadFailure(ctx, dep, m.node, m.state.FileName, rawPath, f.Size(),
 				savePath.Path(), m.state.UserID, m.ID(), err)
