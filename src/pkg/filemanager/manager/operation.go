@@ -158,6 +158,19 @@ func (m *manager) Rename(ctx context.Context, path *fs.URI, newName string) (fs.
 	file, indexDiff, err := m.fs.Rename(ctx, path, newName)
 	m.processIndexDiff(ctx, indexDiff)
 	if err == nil && file != nil {
+		// Direct links store the file name as a snapshot, and that snapshot is
+		// the last segment of the public /f/{id}/{name} address as well as the
+		// key the redirect handler matches on. Refreshing it here keeps every
+		// existing direct link and short link working after the rename; this is
+		// the single choke point of every rename surface (web, WebDAV, FTP,
+		// MCP), so the sync cannot be forgotten in one of them.
+		if _, dlErr := m.dep.DirectLinkClient().RenameForFile(ctx, file.ID(), newName); dlErr != nil {
+			// The rename itself succeeded: a failed snapshot refresh only
+			// affects the advertised name of existing links, which the
+			// id-only fallback in GetByNameID still resolves. Log instead of
+			// failing an operation the user already sees as done.
+			m.l.Warning("Failed to refresh direct link names for file %d: %s", file.ID(), dlErr)
+		}
 		audit.Record(ctx, audit.EventFileRename, &audit.LogEntry{
 			OriginalName: path.Name(),
 			NewName:      newName,

@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"time"
 
 	"entgo.io/ent/dialect"
 	entsql "entgo.io/ent/dialect/sql"
@@ -33,6 +34,10 @@ type (
 		TxOperator
 		// GetByNameID get direct link by name and id
 		GetByNameID(ctx context.Context, id int, name string) (*ent.DirectLink, error)
+		// RenameForFile refreshes the stored name snapshot of every direct
+		// link bound to a file, so the /f/{id}/{name} address keeps resolving
+		// after the file was renamed.
+		RenameForFile(ctx context.Context, fileID int, newName string) (int, error)
 		// GetByID get direct link by id
 		GetByID(ctx context.Context, id int) (*ent.DirectLink, error)
 		// GetType gets the type of direct link, file or folder
@@ -89,13 +94,69 @@ func (d *directLinkClient) GetByNameID(ctx context.Context, id int, name string)
 	res, err := withDirectLinkEagerLoading(ctx, d.client.DirectLink.Query().Where(directlink.ID(id), directlink.Name(name))).
 		First(ctx)
 	if err != nil {
-		return nil, err
+		if !ent.IsNotFound(err) {
+			return nil, err
+		}
+		// The name column is a snapshot taken when the link was created;
+		// renaming the file afterwards leaves it stale (see
+		// directLinkClient.RenameForFile). The name segment of /f/{id}/{name}
+		// would then stop matching and a perfectly healthy link would 404 -
+		// and the 404 handler would hand the visitor to the admin repair
+		// rules, which may point at an entirely different folder. The id is
+		// the authoritative part of the address, so retry without the name
+		// instead of failing the whole request.
+		res, err = withDirectLinkEagerLoading(ctx, d.client.DirectLink.Query().Where(directlink.ID(id))).
+			First(ctx)
+		if err != nil {
+			return nil, err
+		}
 	}
 
 	// Increase download counter
 	_, _ = d.client.DirectLink.Update().Where(directlink.ID(res.ID)).SetDownloads(res.Downloads + 1).Save(ctx)
 
 	return res, nil
+}
+
+// RenameForFile refreshes the name snapshot of every direct link that points at
+// fileID. The name is both the last segment of the public /f/{id}/{name} address
+// and the key GetByNameID matches on, so leaving it behind on a rename breaks
+// existing links: the old URL keeps working only by accident and the new one is
+// never advertised. Every direct link of the file is refreshed, not just the
+// first one: links created under different group speed limits are separate rows
+// and must stay consistent with the file they serve.
+func (d *directLinkClient) RenameForFile(ctx context.Context, fileID int, newName string) (int, error) {
+	if fileID <= 0 || newName == "" {
+		return 0, nil
+	}
+
+	affected, err := d.client.DirectLink.Update().
+		Where(directlink.FileID(fileID)).
+		SetName(newName).
+		Save(ctx)
+	if err != nil {
+		return affected, err
+	}
+
+	// short_links carries a second snapshot of the same name, taken when the
+	// short link was created. It backs the management list when the joined
+	// direct link is gone and is part of the keyword search, so it must follow
+	// the rename too. The update is deliberately best effort: the table is
+	// created by the short link module at boot and does not exist on a build
+	// where that module never ran, which must not fail the rename.
+	//
+	// It lives here rather than in the short link package because the package
+	// imports the file manager (for the redirect path), so calling into it from
+	// the rename hook would be an import cycle.
+	query := "UPDATE short_links SET file_name = ?, updated_at = ? WHERE file_id = ?"
+	if d.client.Driver().Dialect() == dialect.Postgres {
+		query = "UPDATE short_links SET file_name = $1, updated_at = $2 WHERE file_id = $3"
+	}
+	if err := d.client.Driver().Exec(ctx, query, []any{newName, time.Now(), fileID}, new(sql.Result)); err != nil {
+		return affected, nil
+	}
+
+	return affected, nil
 }
 
 func (d *directLinkClient) Delete(ctx context.Context, id int) error {
