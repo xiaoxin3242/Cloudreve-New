@@ -113,6 +113,8 @@ export const GroupPermission = {
   ftp: 27,
   ftp_proxy: 28,
   realname_ftp: 29,
+  mcp: 30,
+  realname_mcp: 31,
 };
 
 export interface UserStoragePolicy {
