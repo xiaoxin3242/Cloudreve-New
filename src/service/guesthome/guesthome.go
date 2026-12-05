@@ -13,6 +13,7 @@ import (
 	"github.com/cloudreve/Cloudreve/v4/application/dependency"
 	"github.com/cloudreve/Cloudreve/v4/pkg/serializer"
 	"github.com/cloudreve/Cloudreve/v4/service/shortlink"
+	"github.com/cloudreve/Cloudreve/v4/service/staticcdn"
 	"github.com/gin-gonic/gin"
 )
 
@@ -213,6 +214,10 @@ func RenderGuestHome(c *gin.Context, dep dependency.Dep, raw string) string {
 		loginURL += q
 	}
 
+	// The guest page is a full document, so it picks its own acceleration
+	// domain and reuses it for the two locally hosted PWA icons.
+	base := staticcdn.SelectForDocument(c, staticcdn.Load(c, settings))
+
 	vars := map[string]string{
 		"SiteName":          site.Name,
 		"SiteTitle":         site.Title,
@@ -225,8 +230,8 @@ func RenderGuestHome(c *gin.Context, dep dependency.Dep, raw string) string {
 		"RegisterURL":       registerURL,
 		"RefCode":           refCode,
 		"RegisterEnabled":   boolString(settings.RegisterEnabled(c)),
-		"PwaSmallIcon":      pwa.SmallIcon,
-		"PwaMediumIcon":     pwa.MediumIcon,
+		"PwaSmallIcon":      staticcdn.AssetURL(pwa.SmallIcon, base),
+		"PwaMediumIcon":     staticcdn.AssetURL(pwa.MediumIcon, base),
 		"DefaultThemeColor": theme.DefaultTheme,
 		"Year":              fmt.Sprintf("%d", time.Now().Year()),
 		"Version":           constants.BackendVersion,

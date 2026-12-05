@@ -5,6 +5,7 @@ import (
 	"github.com/cloudreve/Cloudreve/v4/application/dependency"
 	"github.com/cloudreve/Cloudreve/v4/pkg/serializer"
 	"github.com/cloudreve/Cloudreve/v4/service/basic"
+	"github.com/cloudreve/Cloudreve/v4/service/staticcdn"
 	"github.com/gin-gonic/gin"
 )
 
@@ -50,23 +51,26 @@ func Manifest(c *gin.Context) {
 	settingClient := dependency.FromContext(c).SettingProvider()
 	siteOpts := settingClient.SiteBasic(c)
 	pwaOpts := settingClient.PWA(c)
+	// Prefix locally hosted PWA icons with the acceleration domain selected
+	// for the current document. Admin-configured external URLs are untouched.
+	base := staticcdn.BaseForRequest(c, staticcdn.Load(c, settingClient))
 	c.Header("Cache-Control", "public, no-cache")
 	c.JSON(200, map[string]interface{}{
 		"short_name": siteOpts.Name,
 		"name":       siteOpts.Name,
 		"icons": []map[string]string{
 			{
-				"src":   pwaOpts.SmallIcon,
+				"src":   staticcdn.AssetURL(pwaOpts.SmallIcon, base),
 				"sizes": "64x64 32x32 24x24 16x16",
 				"type":  "image/x-icon",
 			},
 			{
-				"src":   pwaOpts.MediumIcon,
+				"src":   staticcdn.AssetURL(pwaOpts.MediumIcon, base),
 				"type":  "image/png",
 				"sizes": "192x192",
 			},
 			{
-				"src":   pwaOpts.LargeIcon,
+				"src":   staticcdn.AssetURL(pwaOpts.LargeIcon, base),
 				"type":  "image/png",
 				"sizes": "512x512",
 			},

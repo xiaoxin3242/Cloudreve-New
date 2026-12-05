@@ -1,22 +1,36 @@
 package middleware
 
 import (
+	"io"
+	"net/http"
+	"strings"
+
 	"github.com/cloudreve/Cloudreve/v4/application/dependency"
 	"github.com/cloudreve/Cloudreve/v4/pkg/util"
 	"github.com/cloudreve/Cloudreve/v4/service/guesthome"
 	"github.com/cloudreve/Cloudreve/v4/service/shortlink"
+	"github.com/cloudreve/Cloudreve/v4/service/staticcdn"
 	"github.com/gin-gonic/gin"
-	"io"
-	"net/http"
-	"strings"
 )
 
 // FrontendFileHandler 前端静态文件处理
 func FrontendFileHandler(dep dependency.Dep) gin.HandlerFunc {
 	fs := dep.ServerStaticFS()
 	l := dep.Logger()
+	settingProvider := dep.SettingProvider()
+
+	// The static CDN guard must run before every other frontend handler:
+	// guesthome / shortlink / domain fallback would otherwise claim the site
+	// root on an acceleration host and bypass the 302, and the /api skip below
+	// would let backend routes be reached from the acceleration host.
+	guard := func(c *gin.Context) bool {
+		return staticcdn.Guard(c, settingProvider)
+	}
 
 	ignoreFunc := func(c *gin.Context) {
+		if guard(c) {
+			return
+		}
 		// The optional custom guest landing page owns the site root for
 		// anonymous visitors.
 		if guesthome.TryServe(c, dep) {
@@ -52,6 +66,11 @@ func FrontendFileHandler(dep dependency.Dep) gin.HandlerFunc {
 
 	fileServer := http.FileServer(fs)
 	return func(c *gin.Context) {
+		// Fail-closed 302 for non-static URLs arriving on an acceleration host.
+		if guard(c) {
+			return
+		}
+
 		path := c.Request.URL.Path
 
 		// Skipping routers handled by backend
@@ -90,20 +109,28 @@ func FrontendFileHandler(dep dependency.Dep) gin.HandlerFunc {
 			siteBasic := settingClient.SiteBasic(c)
 			pwaOpts := settingClient.PWA(c)
 			theme := settingClient.Theme(c)
+
+			// Static asset acceleration: pick one domain per document and
+			// reuse it for this page's same-origin sub-resource requests.
+			cfg := staticcdn.Load(c, settingProvider)
+			base := staticcdn.SelectForDocument(c, cfg)
+
 			finalHTML := util.Replace(map[string]string{
 				"{siteName}":               siteBasic.Name,
 				"{siteDes}":                siteBasic.Description,
 				"{siteScript}":             siteBasic.Script,
-				"{pwa_small_icon}":         pwaOpts.SmallIcon,
-				"{pwa_medium_icon}":        pwaOpts.MediumIcon,
+				"{pwa_small_icon}":         staticcdn.AssetURL(pwaOpts.SmallIcon, base),
+				"{pwa_medium_icon}":        staticcdn.AssetURL(pwaOpts.MediumIcon, base),
 				"var(--defaultThemeColor)": theme.DefaultTheme,
 			}, fileContent)
+			finalHTML = staticcdn.RewriteDocumentHTML(finalHTML, base)
 
 			c.Header("Content-Type", "text/html")
 			// The HTML shell must never be cached downstream: a CDN or the
 			// browser keeping an old shell turns every server-side route (short
 			// links in particular) into a stale SPA page until the entry is
 			// purged. Hashed assets are immutable, so only this file is costly.
+			// It also keeps the acceleration-domain round robin effective.
 			c.Header("Cache-Control", "no-store")
 			c.String(200, finalHTML)
 			c.Abort()

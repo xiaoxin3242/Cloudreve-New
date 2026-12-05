@@ -255,7 +255,9 @@ func (t *tokenAuth) VerifyAndRetrieveUser(c *gin.Context) (bool, error) {
 		}
 		// A missing record means the token was revoked from the settings page;
 		// fail closed rather than falling back to the token's own claims.
-		if meta == nil || meta.Expired(time.Now()) {
+		// Disabled is checked alongside the expiry: pausing a token has to stop
+		// it on the very next request, otherwise the toggle would be cosmetic.
+		if meta == nil || !meta.Active(time.Now()) {
 			return false, serializer.NewError(serializer.CodeCredentialInvalid, "Agent token expired or revoked", nil)
 		}
 	}

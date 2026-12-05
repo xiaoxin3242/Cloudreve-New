@@ -162,6 +162,7 @@ func (t *SlaveUploadTask) Do(ctx context.Context) (task.Status, error) {
 			Seeker: handle,
 		}
 
+		// 从机上传任务重跑时会带上上次已落盘的文件，需要覆盖语义。
 		_, err = fm.Update(ctx, fileData, fs.WithNode(t.node), fs.WithStatelessUserID(t.state.UserID), fs.WithNoEntityType())
 		if err != nil {
 			handle.Close()

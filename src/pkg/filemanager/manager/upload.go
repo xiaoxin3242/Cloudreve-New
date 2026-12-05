@@ -445,6 +445,9 @@ func (m *manager) Update(ctx context.Context, req *fs.UploadRequest, opts ...fs.
 
 	req.Props.EntityType = &entityType
 	if o.EntityTypeNil {
+		// 保持 nil，交给底层文件系统兜底成版本实体（覆盖已存在的同名文件）。
+		// 不要把 nil 理解成"不更新 file 记录"：Update 始终会为已存在的目标
+		// 创建一个新 entity，这也是解压/远程下载等任务重跑时能覆盖旧文件的依据。
 		req.Props.EntityType = nil
 	}
 

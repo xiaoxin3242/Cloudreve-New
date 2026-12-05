@@ -69,12 +69,24 @@ func (s *EntityDownloadService) Serve(c *gin.Context) error {
 	// the actual transfer, including through share downloads). One entity can
 	// be referenced by several files (deduplication), so every referencing
 	// file is checked - a single violating parent blocks the content.
+	//
+	// The lookup goes through FileClient rather than entity.Model().QueryFile():
+	// the latter rebuilds an ent client from the entity's unexported config,
+	// which only query-builder rows carry. An entity created by hand (for
+	// example fs.NewEmptyEntity, whose config is the zero value) made that call
+	// dereference a nil interceptor set and panic with
+	// "invalid memory address or nil pointer dereference" on every download of
+	// such an entity.
 	auditAction := inventory.FileAuditActionPreview
 	if isDownload && !isThumb {
 		auditAction = inventory.FileAuditActionDownload
 	}
-	if entity != nil && entity.Model() != nil {
-		refFiles, refErr := entity.Model().QueryFile().All(c.Request.Context())
+	// A zero id means the entity has no database row yet (fs.NewEmptyEntity is
+	// returned by DBFS.GetEntity for entityID 0). It cannot be referenced by
+	// any file, so there is nothing to audit - and querying by id 0 would be
+	// rejected as invalid.
+	if entity != nil && entity.Model() != nil && entity.ID() > 0 {
+		refFiles, refErr := dep.FileClient().GetFilesByEntityID(c.Request.Context(), entity.ID())
 		if refErr != nil {
 			return fmt.Errorf("failed to load referencing files: %w", refErr)
 		}

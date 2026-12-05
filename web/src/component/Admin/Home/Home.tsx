@@ -30,6 +30,7 @@ import { getDashboardSummary } from "../../../api/api.ts";
 import { HomepageSummary } from "../../../api/dashboard.ts";
 import { BRANDING, giscusEnabled } from "../../../branding.ts";
 import { useAppDispatch } from "../../../redux/hooks.ts";
+import { assetUrl } from "../../../util/assetUrl.ts";
 import FacebookCircularProgress from "../../Common/CircularProgress.tsx";
 import { SecondaryButton, SquareChip } from "../../Common/StyledComponents.tsx";
 import TimeBadge from "../../Common/TimeBadge.tsx";
@@ -305,7 +306,7 @@ const Home = () => {
           <Grid item xs={12} md={5} lg={4}>
             <StyledPaper sx={{ p: 0 }}>
               <Box sx={{ p: 3, display: "flex", alignItems: "center" }}>
-                <Box component={"img"} sx={{ width: 70 }} alt="cloudreve" src={"/static/img/cloudreve.svg"} />
+                <Box component={"img"} sx={{ width: 70 }} alt="cloudreve" src={assetUrl("/static/img/cloudreve.svg")} />
                 <Box sx={{ ml: 2 }}>
                   <Typography variant={"h5"} fontWeight={600}>
                     Cloudreve

@@ -673,12 +673,16 @@ var mailTemplateContents = []MailTemplateContent{
 }
 
 var DefaultSettings = map[string]string{
-	"siteURL":                                    `http://localhost:5212`,
-	"siteName":                                   `Cloudreve`,
-	"siteDes":                                    "Cloudreve",
-	"siteID":                                     uuid.Must(uuid.NewV4()).String(),
-	"siteTitle":                                  "Cloud storage for everyone",
-	"siteScript":                                 "",
+	"siteURL":    `http://localhost:5212`,
+	"siteName":   `Cloudreve`,
+	"siteDes":    "Cloudreve",
+	"siteID":     uuid.Must(uuid.NewV4()).String(),
+	"siteTitle":  "Cloud storage for everyone",
+	"siteScript": "",
+	// Static asset CDN acceleration. Off by default; when on, the backend
+	// rewrites every page's static asset URLs to one of the configured hosts.
+	"static_cdn_enabled":                         `0`,
+	"static_cdn_domains":                         `[]`,
 	"pwa_small_icon":                             "/static/img/favicon.ico",
 	"pwa_medium_icon":                            "/static/img/logo192.png",
 	"pwa_large_icon":                             "/static/img/logo512.png",
@@ -950,6 +954,7 @@ var DefaultSettings = map[string]string{
 	// page for this topic", so a fresh install keeps pointing at
 	// docs.cloudreve.org until the operator fills in their own guide.
 	"help_docs_gateway":         "",
+	"help_docs_mcp":             "",
 	"help_docs_fulltext_search": "",
 	"help_docs_file_encryption": "",
 	"help_docs_master_key":      "",

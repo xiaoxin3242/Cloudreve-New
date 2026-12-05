@@ -5,9 +5,10 @@ import { getFileEntityUrl } from "../../api/api.ts";
 import { closePdfViewer } from "../../redux/globalStateSlice.ts";
 import { useAppDispatch, useAppSelector } from "../../redux/hooks.ts";
 import { getFileLinkedUri } from "../../util";
+import { assetUrl } from "../../util/assetUrl.ts";
 import ViewerDialog, { ViewerLoading } from "./ViewerDialog.tsx";
 
-const viewerBase = "/pdfviewer.html";
+const viewerBase = assetUrl("/pdfviewer.html");
 
 const PdfViewer = () => {
   const dispatch = useAppDispatch();

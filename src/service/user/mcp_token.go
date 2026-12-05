@@ -1,9 +1,11 @@
 package user
 
 import (
+	"encoding/json"
 	"strings"
 	"time"
 
+	"github.com/cloudreve/Cloudreve/v4/application/constants"
 	"github.com/cloudreve/Cloudreve/v4/application/dependency"
 	"github.com/cloudreve/Cloudreve/v4/ent"
 	"github.com/cloudreve/Cloudreve/v4/inventory"
@@ -25,17 +27,26 @@ const (
 	agentTokenJWTTTL = agentTokenMaxTTL + 24*time.Hour // one day of slack
 )
 
+// AgentRootView is one folder restriction row. Enabled is exposed per folder so
+// the UI can suspend a single folder without deleting it and losing its place in
+// the list.
+type AgentRootView struct {
+	Path    string `json:"path"`
+	Enabled bool   `json:"enabled"`
+}
+
 // AgentTokenView is one row of the Connect & Mount -> Agents (MCP) list. The
 // secret is only ever returned by the create call; afterwards the list shows
 // metadata so a leaked list response cannot be replayed.
 type AgentTokenView struct {
-	ID        string   `json:"id"`
-	Name      string   `json:"name,omitempty"`
-	CreatedAt string   `json:"created_at"`
-	ExpiresAt string   `json:"expires_at,omitempty"` // empty means never
-	Expired   bool     `json:"expired"`
-	Scopes    []string `json:"scopes"`
-	Roots     []string `json:"roots"`
+	ID        string          `json:"id"`
+	Name      string          `json:"name,omitempty"`
+	CreatedAt string          `json:"created_at"`
+	ExpiresAt string          `json:"expires_at,omitempty"` // empty means never
+	Expired   bool            `json:"expired"`
+	Disabled  bool            `json:"disabled"`
+	Scopes    []string        `json:"scopes"`
+	Roots     []AgentRootView `json:"roots"`
 }
 
 // AgentTokenList is the response for GET /user/mcp/token.
@@ -51,16 +62,51 @@ type AgentTokenList struct {
 	Endpoint string `json:"endpoint"`
 }
 
+// AgentRootInput accepts either a bare path string or {"path":..,"enabled":..}.
+//
+// The plain-string form is what the first release of this endpoint accepted.
+// Staying lenient costs a few lines and means an older cached frontend cannot
+// start sending a payload the server silently misreads.
+type AgentRootInput struct {
+	Path    string
+	Enabled bool
+}
+
+func (r *AgentRootInput) UnmarshalJSON(data []byte) error {
+	if strings.HasPrefix(strings.TrimSpace(string(data)), "\"") {
+		var raw string
+		if err := json.Unmarshal(data, &raw); err != nil {
+			return err
+		}
+		r.Path = raw
+		r.Enabled = true
+		return nil
+	}
+
+	var obj struct {
+		Path    string `json:"path"`
+		Enabled *bool  `json:"enabled"`
+	}
+	if err := json.Unmarshal(data, &obj); err != nil {
+		return err
+	}
+	r.Path = obj.Path
+	// Absent means enabled: a caller that only knows about paths is describing
+	// folders it wants to use, not folders it wants switched off.
+	r.Enabled = obj.Enabled == nil || *obj.Enabled
+	return nil
+}
+
 type (
 	ListAgentTokensParamCtx struct{}
 
 	CreateAgentTokenParamCtx struct{}
 
 	CreateAgentTokenService struct {
-		Name          string   `json:"name" binding:"max=64"`
-		ExpiresInDays int      `json:"expires_in_days" binding:"min=0,max=365"`
-		Scopes        []string `json:"scopes"`
-		Roots         []string `json:"roots"`
+		Name          string           `json:"name" binding:"max=64"`
+		ExpiresInDays int              `json:"expires_in_days" binding:"min=0,max=365"`
+		Scopes        []string         `json:"scopes"`
+		Roots         []AgentRootInput `json:"roots"`
 	}
 
 	CreateAgentTokenResponse struct {
@@ -72,10 +118,12 @@ type (
 	UpdateAgentTokenParamCtx struct{}
 
 	UpdateAgentTokenService struct {
-		ID            string    `json:"id" binding:"required"`
-		ExpiresInDays *int      `json:"expires_in_days" binding:"omitempty,min=0,max=365"`
-		Scopes        *[]string `json:"scopes"`
-		Roots         *[]string `json:"roots"`
+		ID            string            `json:"id" binding:"required"`
+		Name          *string           `json:"name" binding:"omitempty,max=64"`
+		ExpiresInDays *int              `json:"expires_in_days" binding:"omitempty,min=0,max=365"`
+		Disabled      *bool             `json:"disabled"`
+		Scopes        *[]string         `json:"scopes"`
+		Roots         *[]AgentRootInput `json:"roots"`
 	}
 
 	RevokeAgentTokenParamCtx struct{}
@@ -138,17 +186,38 @@ func validScopes(in []string) ([]string, error) {
 	return out, nil
 }
 
+// validRootFileSystem reports whether a folder scope may point at this
+// filesystem. Only the user's own drive and the shares they can see are
+// meaningful for an agent token: trash is a write-only sink and shared_with_me
+// is a virtual listing, so a scope rooted there would be either useless or a
+// way to reach other people's files.
+func validRootFileSystem(fsType constants.FileSystemType) bool {
+	switch fsType {
+	case constants.FileSystemMy, constants.FileSystemShare:
+		return true
+	default:
+		return false
+	}
+}
+
 // validRoots normalises the folder restriction. An empty entry is dropped; a
 // blank list means "anywhere". Each entry is validated here so a typo is
 // rejected at creation instead of turning into a permanently deny-all token
 // later, when pkg/mcp refuses to parse the stored root.
-func validRoots(in []string) ([]string, error) {
+//
+// It returns the full ordered root list plus the subset the caller wants
+// suspended. Disabled entries are kept in the list rather than dropped so a
+// folder that is switched off does not lose its position, and re-enabling it is
+// a single flag flip instead of a re-pick.
+func validRoots(in []AgentRootInput) (roots []string, disabled []string, err error) {
 	if len(in) == 0 {
-		return nil, nil
+		return nil, nil, nil
 	}
-	out := make([]string, 0, len(in))
-	for _, root := range in {
-		root = strings.TrimSpace(root)
+
+	seen := make(map[string]struct{}, len(in))
+	roots = make([]string, 0, len(in))
+	for _, item := range in {
+		root := strings.TrimSpace(item.Path)
 		if root == "" {
 			continue
 		}
@@ -161,25 +230,56 @@ func validRoots(in []string) ([]string, error) {
 			}
 			normalised = "cloudreve://my" + normalised
 		}
-		if _, err := fs.NewUriFromString(normalised); err != nil {
-			return nil, serializer.NewError(serializer.CodeParamErr, "Invalid folder scope: "+root, err)
+		if uri, err := fs.NewUriFromString(normalised); err != nil {
+			return nil, nil, serializer.NewError(serializer.CodeParamErr, "Invalid folder scope: "+root, err)
+		} else if !validRootFileSystem(uri.FileSystem()) {
+			// NewUriFromString only checks the scheme, so "cloudreve://nonsense/x"
+			// parses fine and would be stored as a root that can never match a
+			// real path — the token would silently lose all access. Reject it
+			// here, where the user can still correct the value.
+			return nil, nil, serializer.NewError(serializer.CodeParamErr, "Unsupported folder scope: "+root, nil)
 		}
-		out = append(out, normalised)
+		// Two rows normalising to the same URI would make the enabled/disabled
+		// pair contradictory, so the first occurrence wins.
+		if _, dup := seen[normalised]; dup {
+			continue
+		}
+		seen[normalised] = struct{}{}
+		roots = append(roots, normalised)
+		if !item.Enabled {
+			disabled = append(disabled, normalised)
+		}
 	}
-	if len(out) == 0 {
-		return nil, nil
+	if len(roots) == 0 {
+		return nil, nil, nil
 	}
-	return out, nil
+	return roots, disabled, nil
 }
 
 func agentTokenView(meta auth.AgentTokenMeta, now time.Time) AgentTokenView {
+	roots := make([]AgentRootView, 0, len(meta.Roots))
+	for _, root := range meta.Roots {
+		roots = append(roots, AgentRootView{Path: root, Enabled: !meta.RootDisabled(root)})
+	}
+
+	// A token with no scope restriction stores a nil slice. encoding/json emits
+	// null for that, and the list renderer reads .length on the value — the
+	// default token would crash the whole page. Roots already goes through make()
+	// above for the same reason; do the same here so the wire shape is always
+	// an array regardless of how the record was created.
+	scopes := meta.Scopes
+	if scopes == nil {
+		scopes = []string{}
+	}
+
 	view := AgentTokenView{
 		ID:        meta.ID,
 		Name:      meta.Name,
 		CreatedAt: meta.Created.UTC().Format(time.RFC3339),
 		Expired:   meta.Expired(now),
-		Scopes:    meta.Scopes,
-		Roots:     meta.Roots,
+		Disabled:  meta.Disabled,
+		Scopes:    scopes,
+		Roots:     roots,
 	}
 	if !meta.Expires.IsZero() {
 		view.ExpiresAt = meta.Expires.UTC().Format(time.RFC3339)
@@ -250,7 +350,7 @@ func CreateAgentToken(s *CreateAgentTokenService, c *gin.Context) (*CreateAgentT
 	if err != nil {
 		return nil, err
 	}
-	roots, err := validRoots(s.Roots)
+	roots, disabledRoots, err := validRoots(s.Roots)
 	if err != nil {
 		return nil, err
 	}
@@ -283,13 +383,14 @@ func CreateAgentToken(s *CreateAgentTokenService, c *gin.Context) (*CreateAgentT
 	}
 
 	meta := auth.AgentTokenMeta{
-		ID:      id,
-		Created: now,
-		Name:    strings.TrimSpace(s.Name),
-		Expires: expires,
-		Ceiling: ceiling,
-		Scopes:  scopes,
-		Roots:   roots,
+		ID:            id,
+		Created:       now,
+		Name:          strings.TrimSpace(s.Name),
+		Expires:       expires,
+		Ceiling:       ceiling,
+		Scopes:        scopes,
+		Roots:         roots,
+		DisabledRoots: disabledRoots,
 	}
 
 	records, err := auth.LoadAgentTokens(dep.KV(), user.ID)
@@ -342,10 +443,19 @@ func UpdateAgentToken(s *UpdateAgentTokenService, c *gin.Context) (*AgentTokenVi
 	}
 
 	meta := records[idx]
+	// A disabled token is still editable: pausing an integration is exactly when
+	// its owner wants to fix the scopes or folders before switching it back on.
+	// Only an expired one is frozen, because nothing it stores can bring it back.
 	if meta.Expired(now) {
 		return nil, serializer.NewError(serializer.CodeNotFound, "Agent token has expired", nil)
 	}
 
+	if s.Name != nil {
+		meta.Name = strings.TrimSpace(*s.Name)
+	}
+	if s.Disabled != nil {
+		meta.Disabled = *s.Disabled
+	}
 	if s.ExpiresInDays != nil {
 		if *s.ExpiresInDays == 0 {
 			meta.Expires = time.Time{}
@@ -372,11 +482,12 @@ func UpdateAgentToken(s *UpdateAgentTokenService, c *gin.Context) (*AgentTokenVi
 		meta.Scopes = scopes
 	}
 	if s.Roots != nil {
-		roots, err := validRoots(*s.Roots)
+		roots, disabledRoots, err := validRoots(*s.Roots)
 		if err != nil {
 			return nil, err
 		}
 		meta.Roots = roots
+		meta.DisabledRoots = disabledRoots
 	}
 
 	records[idx] = meta

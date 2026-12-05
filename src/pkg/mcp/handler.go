@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/cloudreve/Cloudreve/v4/application/constants"
 	"github.com/cloudreve/Cloudreve/v4/application/dependency"
@@ -14,6 +15,7 @@ import (
 	"github.com/cloudreve/Cloudreve/v4/pkg/auth"
 	"github.com/cloudreve/Cloudreve/v4/pkg/filemanager/fs"
 	"github.com/cloudreve/Cloudreve/v4/pkg/serializer"
+	"github.com/cloudreve/Cloudreve/v4/pkg/util"
 	"github.com/gin-gonic/gin"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -115,7 +117,24 @@ func (a *tokenAuthenticator) Principal(c *gin.Context) (Principal, error) {
 		if _, err := a.dep.TokenAuth().VerifyAndRetrieveUser(c); err != nil {
 			return Principal{}, err
 		}
-		user = inventory.UserFromContext(c)
+		// VerifyAndRetrieveUser only injects UserIDCtx; it does not load the
+		// ent.User. Normally middleware.CurrentUser follows it with SetUserCtx,
+		// but this endpoint deliberately skips that middleware so auth failures
+		// get a real 401 instead of the 200-with-JSON-error the v4 group emits.
+		// Without the equivalent step here UserFromContext stays nil and every
+		// request — including valid agent tokens — is rejected as anonymous.
+		// This mirrors middleware.SetUserCtx inline to avoid a pkg -> middleware
+		// dependency (middleware imports service packages which import pkg).
+		uid := inventory.UserIDFromContext(c)
+		if uid == 0 {
+			return Principal{}, serializer.NewError(serializer.CodeCheckLogin, "Login required", nil)
+		}
+		loginUser, err := a.dep.UserClient().GetLoginUserByID(c, uid)
+		if err != nil {
+			return Principal{}, serializer.NewError(serializer.CodeDBError, "failed to get login user", err)
+		}
+		util.WithValue(c, inventory.UserCtx{}, loginUser)
+		user = loginUser
 	}
 	if user == nil || inventory.IsAnonymousUser(user) {
 		return Principal{}, serializer.NewError(serializer.CodeCheckLogin, "Login required", nil)
@@ -134,18 +153,56 @@ func (a *tokenAuthenticator) Principal(c *gin.Context) (Principal, error) {
 
 	principal := Principal{User: user}
 	if claims, err := a.claims(c); err == nil && claims != nil {
-		// Agent and OAuth tokens are scope-limited; first-party access tokens are
-		// not, so Scoped stays false for them and allow() is a no-op.
-		if claims.Agent || len(claims.Scopes) > 0 {
-			principal.Scoped = true
-			principal.Scopes = claims.Scopes
-		}
-		if claims.RootTokenID != nil {
-			principal.Roots, principal.DenyAll = a.roots(user, claims.RootTokenID.String())
+		if claims.Agent && claims.RootTokenID != nil {
+			// An agent token's editable policy lives in KV, not in the signed
+			// JWT. Reading scopes from the claim would silently undo every
+			// scope change made in the settings page, since the JWT cannot be
+			// re-signed. Roots have always come from KV for the same reason.
+			meta, kvErr := auth.FindAgentToken(a.dep.KV(), user.ID, claims.RootTokenID.String())
+			applyAgentPolicy(&principal, meta, kvErr)
+		} else {
+			// OAuth/third-party tokens carry their scopes on the JWT and have
+			// no editable record. An empty list is the documented "unrestricted"
+			// value, so enforcement only starts when at least one scope exists.
+			if len(claims.Scopes) > 0 {
+				principal.Scoped = true
+				principal.Scopes = claims.Scopes
+			}
+			if claims.RootTokenID != nil {
+				principal.Roots, principal.DenyAll = a.roots(user, claims.RootTokenID.String())
+			}
 		}
 	}
 
 	return principal, nil
+}
+
+// applyAgentPolicy installs the editable scopes and folder roots of an agent
+// token onto the session principal. Split from Principal so the two subtle
+// cases are testable without a live dependency graph:
+//
+//   - an empty scope list means "unrestricted" (the UI's default), so Scoped
+//     stays false. Marking it true with no scopes makes allow() reject every
+//     tool, which would render the default token useless.
+//   - a KV read error, a missing record, or a token paused/expired since the
+//     first check must fail closed. VerifyAndRetrieveUser checked Active once,
+//     but this is a second, independent KV lookup taken after a user lookup;
+//     a token revoked, paused, or expired in between must not slip through.
+//     Returning an unscoped principal in that window would turn a dead token
+//     into a short-lived full-access one. Falling back to the JWT's scopes would
+//     likewise ignore a just-applied revocation or tightening.
+func applyAgentPolicy(p *Principal, meta *auth.AgentTokenMeta, metaErr error) {
+	if metaErr != nil || meta == nil || !meta.Active(time.Now()) {
+		p.Scoped = true
+		p.Scopes = nil
+		p.DenyAll = true
+		return
+	}
+	if len(meta.Scopes) > 0 {
+		p.Scoped = true
+		p.Scopes = meta.Scopes
+	}
+	p.Roots, p.DenyAll = rootsFromMeta(*meta)
 }
 
 func (a *tokenAuthenticator) claims(c *gin.Context) (*auth.Claims, error) {
@@ -161,14 +218,43 @@ func (a *tokenAuthenticator) claims(c *gin.Context) (*auth.Claims, error) {
 // A restriction that cannot be parsed returns (nil, true) — denyAll — because an
 // empty Roots means "anywhere", so a single typo in the stored config would
 // otherwise widen a restricted token to the whole drive.
+//
+// Folders the owner suspended are filtered out first. If the token has a
+// restriction but every entry is currently disabled, the result is denyAll
+// rather than "anywhere": the user asked to cut access, and the empty list that
+// falls out of filtering must not be read as a licence to roam the whole drive.
 func (a *tokenAuthenticator) roots(user *ent.User, tokenID string) ([]*fs.URI, bool) {
 	meta, err := auth.FindAgentToken(a.dep.KV(), user.ID, tokenID)
-	if err != nil || meta == nil || len(meta.Roots) == 0 {
+	if err != nil {
+		// A KV read failure is not a licence to roam: the token claims to be
+		// scoped, so fail closed rather than falling through to "no restriction".
+		return nil, true
+	}
+	if meta == nil {
+		// No record at all is handled upstream by VerifyAndRetrieveUser, which
+		// refuses such a token outright; reaching here means the caller is not an
+		// agent token, so it carries no folder restriction.
+		return nil, false
+	}
+	return rootsFromMeta(*meta)
+}
+
+// rootsFromMeta is the pure half of roots(), split out so the deny-all
+// behaviour can be tested without a live KV and dependency graph.
+func rootsFromMeta(meta auth.AgentTokenMeta) ([]*fs.URI, bool) {
+	if len(meta.Roots) == 0 {
 		return nil, false
 	}
 
-	roots := make([]*fs.URI, 0, len(meta.Roots))
-	for _, raw := range meta.Roots {
+	active := meta.EffectiveRoots()
+	// Every configured folder is suspended. The filtered list is empty, and an
+	// empty list means "anywhere" to allowURI, so this must be denyAll instead.
+	if len(active) == 0 {
+		return nil, true
+	}
+
+	roots := make([]*fs.URI, 0, len(active))
+	for _, raw := range active {
 		uri, err := parseURI(raw)
 		if err != nil {
 			return nil, true

@@ -3,15 +3,16 @@ import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import { useMemo } from "react";
 import { MapContainer, Marker, TileLayer, useMap } from "react-leaflet";
+import { assetUrl } from "../../../../util/assetUrl.ts";
 import { MapLoaderProps } from "./MapLoader.tsx";
 
 // @ts-ignore
 delete L.Icon.Default.prototype._getIconUrl;
 
 L.Icon.Default.mergeOptions({
-  iconUrl: "/static/img/marker-icon.png", // .src removed
-  iconRetinaUrl: "/static/img/marker-icon-2x.png", // .src removed
-  shadowUrl: "/static/img/marker-shadow.png", // .src removed
+  iconUrl: assetUrl("/static/img/marker-icon.png"), // .src removed
+  iconRetinaUrl: assetUrl("/static/img/marker-icon-2x.png"), // .src removed
+  shadowUrl: assetUrl("/static/img/marker-shadow.png"), // .src removed
 });
 
 const includeUkraineFlag = false;

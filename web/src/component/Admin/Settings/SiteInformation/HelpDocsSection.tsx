@@ -15,7 +15,7 @@ import { SettingContext } from "../SettingWrapper.tsx";
  * which sent every self-hosted instance's admins to upstream's guide. They are
  * listed individually rather than as one global URL because each points at a
  * different page (search, encryption, WOPI, …) and an operator replacing the
- * docs site rarely wants all twelve to land on the same place.
+ * docs site rarely wants all thirteen to land on the same place.
  *
  * The stored value is the override only; leaving a field blank keeps the
  * upstream default for that topic. That is why the field's helper text shows
@@ -23,6 +23,7 @@ import { SettingContext } from "../SettingWrapper.tsx";
  */
 const TOPICS: { topic: HelpDocTopic; labelKey: string }[] = [
   { topic: "gateway", labelKey: "settings.helpDocGateway" },
+  { topic: "mcp", labelKey: "settings.helpDocMcp" },
   { topic: "fulltext_search", labelKey: "settings.helpDocFullTextSearch" },
   { topic: "file_encryption", labelKey: "settings.helpDocFileEncryption" },
   { topic: "master_key", labelKey: "settings.helpDocMasterKey" },

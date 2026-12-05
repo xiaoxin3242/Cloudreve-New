@@ -10,6 +10,7 @@ import (
 	"github.com/cloudreve/Cloudreve/v4/inventory/types"
 	"github.com/cloudreve/Cloudreve/v4/pkg/setting"
 	"github.com/cloudreve/Cloudreve/v4/pkg/thumb"
+	"github.com/cloudreve/Cloudreve/v4/service/staticcdn"
 	"github.com/cloudreve/Cloudreve/v4/service/user"
 	"github.com/gin-gonic/gin"
 	"github.com/mojocn/base64Captcha"
@@ -145,6 +146,9 @@ type (
 func (s *GetSettingService) GetSiteConfig(c *gin.Context) (*SiteConfig, error) {
 	dep := dependency.FromContext(c)
 	settings := dep.SettingProvider()
+	// The frontend calls this API on the same origin as the document, so it
+	// reuses the acceleration domain selected when the HTML shell was served.
+	cdnBase := staticcdn.BaseForRequest(c, staticcdn.Load(c, settings))
 
 	switch s.Section {
 	case "login":
@@ -157,7 +161,7 @@ func (s *GetSettingService) GetSiteConfig(c *gin.Context) (*SiteConfig, error) {
 				ID:           providerID,
 				Type:         provider.Type,
 				Name:         firstNonEmptyProviderName(provider.Name, provider.Type),
-				Icon:         provider.Icon,
+				Icon:         staticcdn.AssetURL(provider.Icon, cdnBase),
 				Enabled:      provider.Enabled && provider.ClientID != "" && provider.ClientSecret != "",
 				DirectSignIn: provider.DirectSignIn == "true" || provider.DirectSignIn == "1",
 			})
@@ -187,13 +191,14 @@ func (s *GetSettingService) GetSiteConfig(c *gin.Context) (*SiteConfig, error) {
 		for i := range fileViewers {
 			for j := range fileViewers[i].Viewers {
 				fileViewers[i].Viewers[j].WopiActions = nil
+				fileViewers[i].Viewers[j].Icon = staticcdn.AssetURL(fileViewers[i].Viewers[j].Icon, cdnBase)
 			}
 		}
 		return &SiteConfig{
 			MaxBatchSize:         maxBatchSize,
 			FileViewers:          fileViewers,
 			DefaultViewerMapping: settings.DefaultViewerMapping(c),
-			Icons:                explorerSettings.Icons,
+			Icons:                staticcdn.PrefixIconJSON(explorerSettings.Icons, cdnBase),
 			MapProvider:          mapSettings.Provider,
 			GoogleMapTileType:    mapSettings.GoogleTileType,
 			MapboxAK:             mapSettings.MapboxAK,
@@ -301,8 +306,8 @@ func (s *GetSettingService) GetSiteConfig(c *gin.Context) (*SiteConfig, error) {
 		Themes:               themes.Themes,
 		DefaultTheme:         themes.DefaultTheme,
 		User:                 &userRes,
-		Logo:                 logo.Normal,
-		LogoLight:            logo.Light,
+		Logo:                 staticcdn.AssetURL(logo.Normal, cdnBase),
+		LogoLight:            staticcdn.AssetURL(logo.Light, cdnBase),
 		CaptchaType:          settings.CaptchaType(c),
 		TurnstileSiteID:      settings.TurnstileCaptcha(c).Key,
 		ReCaptchaKey:         reCaptcha.Key,

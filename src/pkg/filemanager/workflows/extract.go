@@ -447,8 +447,12 @@ func (m *ExtractArchiveTask) masterExtractArchive(ctx context.Context, dep depen
 			File: fileStream,
 		}
 
+		// 解压需要能覆盖目标路径上已存在的同名文件：同一压缩包解压两次、
+		// 上一次解压中途失败留下半成品、压缩包里含重复条目，都会走到这里。
 		_, err = fm.Update(ctx, fileData, fs.WithNoEntityType())
 		if err != nil {
+			reportExtractUploadFailure(ctx, dep, m.node, archiveFile.Name(), rawPath, f.Size(),
+				savePath.Path(), user.ID, m.ID(), err)
 			return fmt.Errorf("failed to upload file %q in archive file: %w", rawPath, err)
 		}
 
@@ -826,8 +830,12 @@ func (m *SlaveExtractArchiveTask) Do(ctx context.Context) (task.Status, error) {
 			File: fileStream,
 		}
 
+		// 从机路径同样要求覆盖语义：断点续传（ProcessedCursor）之外的条目
+		// 一旦重跑，目标路径上很可能已经有上次留下的同名文件。
 		_, err = fm.Update(ctx, fileData, fs.WithNode(m.node), fs.WithStatelessUserID(m.state.UserID), fs.WithNoEntityType())
 		if err != nil {
+			reportExtractUploadFailure(ctx, dep, m.node, m.state.FileName, rawPath, f.Size(),
+				savePath.Path(), m.state.UserID, m.ID(), err)
 			return fmt.Errorf("failed to upload file %q in archive file: %w", rawPath, err)
 		}
 

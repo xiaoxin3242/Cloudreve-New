@@ -164,15 +164,28 @@ const Devices = () => {
       <Container maxWidth="lg">
         <PageHeader
           secondaryAction={
-            <Grow in={tab == DevicePageTab.Dav || tab == DevicePageTab.Ftp}>
+            // The MCP tab reuses the same header button so both tabs create
+            // through one visible entry point, matching the WebDAV layout.
+            <Grow in={tab == DevicePageTab.Dav || tab == DevicePageTab.Ftp || (tab == DevicePageTab.Mcp && mcpEnabled)}>
               <Button variant={"contained"} startIcon={<Add />} onClick={() => setCreateAccountDialog(true)}>
-                {t("setting.createNewAccount")}
+                {t(tab == DevicePageTab.Mcp ? "setting.createNewToken" : "setting.createNewAccount")}
               </Button>
             </Grow>
           }
           title={t("application:navbar.connect")}
         />
-        <ResponsiveTabs value={tab} onChange={(_e, newValue) => setTab(newValue)} tabs={tabs} />
+        <ResponsiveTabs
+          value={tab}
+          onChange={(_e, newValue) => {
+            // The create dialog is shared by the Dav/Ftp/Mcp tabs. Leaving it
+            // open across a tab switch meant the flag stayed true while its
+            // owner unmounted, so switching back re-opened the dialog out of
+            // nowhere. Close it as part of the switch instead.
+            setCreateAccountDialog(false);
+            setTab(newValue);
+          }}
+          tabs={tabs}
+        />
         {tab == DevicePageTab.Dav && webDavEnabled && (
           <>
             <DavGatewayNodesCard />
@@ -190,7 +203,9 @@ const Devices = () => {
             setCreateAccountDialog={setCreateAccountDialog}
           />
         )}
-        {tab == DevicePageTab.Mcp && mcpEnabled && <McpConnect />}
+        {tab == DevicePageTab.Mcp && mcpEnabled && (
+          <McpConnect createDialog={creatAccountDialog} setCreateDialog={setCreateAccountDialog} />
+        )}
         {tab == DevicePageTab.App && appPromotion && <AppPromotion />}
         {tab == DevicePageTab.DesktopApp && desktopAppPromotion && <DesktopAppPromotion />}
 

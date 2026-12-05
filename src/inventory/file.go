@@ -188,6 +188,17 @@ type FileClient interface {
 	GetEntitiesByIDs(ctx context.Context, ids []int, page int) ([]*ent.Entity, int, error)
 	// GetEntityByID returns an entity by its ID.
 	GetEntityByID(ctx context.Context, id int) (*ent.Entity, error)
+	// GetFilesByEntityID returns every file referencing the given entity. One
+	// entity can be shared by several files through deduplication, so this is a
+	// one-to-many lookup.
+	//
+	// Callers must use this instead of (*ent.Entity).QueryFile(): that method
+	// rebuilds a client from the entity's unexported config, which is only
+	// populated for rows produced by the ent query builder. An entity built by
+	// hand (fs.NewEmptyEntity) or obtained from any non-query path carries a
+	// zero config, and QueryFile then dereferences a nil interceptor set and
+	// panics.
+	GetFilesByEntityID(ctx context.Context, entityID int) ([]*ent.File, error)
 	// Rename renames a file
 	Rename(ctx context.Context, original *ent.File, newName string) (*ent.File, error)
 	// SetParent sets parent of group of files
@@ -1232,6 +1243,24 @@ func (f *fileClient) GetEntitiesByIDs(ctx context.Context, ids []int, page int) 
 
 func (f *fileClient) GetEntityByID(ctx context.Context, id int) (*ent.Entity, error) {
 	return withEntityEagerLoading(ctx, f.client.Entity.Query().Where(entity.ID(id))).First(ctx)
+}
+
+// GetFilesByEntityID returns every file that references the given entity.
+// The query starts from the file table on purpose: it keeps the caller
+// independent of the entity's unexported ent config, which (*ent.Entity).
+// QueryFile() would otherwise require (see the interface comment).
+func (f *fileClient) GetFilesByEntityID(ctx context.Context, entityID int) ([]*ent.File, error) {
+	if entityID <= 0 {
+		return nil, fmt.Errorf("entity id is required")
+	}
+
+	files, err := withFileEagerLoading(ctx,
+		f.client.File.Query().Where(file.HasEntitiesWith(entity.ID(entityID))),
+	).All(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("failed to query files of entity %d: %w", entityID, err)
+	}
+	return files, nil
 }
 
 func (f *fileClient) GetByID(ctx context.Context, ids int) (*ent.File, error) {

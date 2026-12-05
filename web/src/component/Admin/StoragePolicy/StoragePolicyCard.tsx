@@ -8,6 +8,7 @@ import { StoragePolicy } from "../../../api/dashboard";
 import { useAppDispatch } from "../../../redux/hooks";
 import { confirmOperation } from "../../../redux/thunks/dialog";
 import { sizeToString } from "../../../util";
+import { assetUrl } from "../../../util/assetUrl.ts";
 import { NoWrapBox, SquareChip } from "../../Common/StyledComponents";
 import Delete from "../../Icons/Delete";
 import Info from "../../Icons/Info";
@@ -70,7 +71,7 @@ const StoragePolicyCard = ({ policy, onRefresh, loading }: StoragePolicyCardProp
           lg: 4,
         }}
       >
-        <BorderedCardClickableBaImg img="/static/img/local.png">
+        <BorderedCardClickableBaImg img={assetUrl("/static/img/local.png")}>
           <Box
             sx={{
               display: "flex",

@@ -508,6 +508,7 @@ func (m *RemoteDownloadTask) masterTransfer(ctx context.Context, dep dependency.
 			File: fileStream,
 		}
 
+		// 远程下载重跑时目标目录里可能已有上次下载的文件，需要覆盖语义。
 		_, err = fm.Update(ctx, fileData, fs.WithNoEntityType())
 		if err != nil {
 			m.l.Warning("Failed to upload file %s: %s", src, err.Error())

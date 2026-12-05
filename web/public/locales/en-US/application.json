@@ -1289,7 +1289,8 @@
     "fileList": "File list",
     "timeZone": "Timezone",
     "webdavServer": "Server",
-    "ftpServer": "FTP Server Address",    "userName": "Username",
+    "ftpServer": "FTP Server Address",
+    "userName": "Username",
     "manageAccount": "Manage accounts",
     "uploadImage": "Upload from file",
     "useGravatar": "Use Gravatar ",
@@ -1391,7 +1392,8 @@
     "finance": "Finance",
     "relocatedEntities": "Relocated entities",
     "transferringRelocateDes": "Transfer data to new storage policy.",
-    "relocateFinishing": "Update entity reference to new storage policy."
+    "relocateFinishing": "Update entity reference to new storage policy.",
+    "createNewToken": "New token"
   },
   "vas": {
     "points": "Points",

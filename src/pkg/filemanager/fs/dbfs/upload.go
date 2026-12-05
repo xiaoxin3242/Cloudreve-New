@@ -98,7 +98,14 @@ func (f *DBFS) PrepareUpload(ctx context.Context, req *fs.UploadRequest, opts ..
 	}
 
 	// If file already exist, and update operation is suspended or existing file is not a file
-	if fileExisted && (req.Props.EntityType == nil || ancestor.Type() != types.FileTypeFile) {
+	//
+	// 注意：这里不能因为 EntityType == nil 就拒绝。nil 在后续流程中是合法的，
+	// 下方创建 entity 与 CompleteUpload 都会把它兜底成 EntityTypeVersion：
+	// 同一个路径再次上传（解压覆盖、从机失败重试、远程下载重跑）时，
+	// FileManager.Update 会通过 fs.WithNoEntityType() 清空 EntityType，
+	// 若在此处拦截，任务会以 "Object existed" 直接失败且无法重试。
+	// 只有目标不是文件（文件夹/符号链接以外的非文件类型）时才需要拒绝。
+	if fileExisted && ancestor.Type() != types.FileTypeFile {
 		return nil, fs.ErrFileExisted
 	}
 

@@ -34,6 +34,55 @@ type AgentTokenMeta struct {
 	Scopes []string
 	// Roots limits which folders the token may touch; empty means anywhere.
 	Roots []string
+	// DisabledRoots is the subset of Roots that the owner has temporarily
+	// suspended. It is kept as a separate list rather than turning Roots into a
+	// struct slice for one reason: these records are gob-encoded in the KV, and
+	// gob can decode old data into a struct that gained fields but NOT into one
+	// whose field types changed. Adding a list keeps every token issued before
+	// this field existed working; re-typing Roots would have invalidated them
+	// all and forced every user to recreate their agent tokens.
+	DisabledRoots []string
+	// Disabled pauses the whole token without deleting it. Unlike Expires this
+	// is reversible with one click, which is what "disable" means to a user who
+	// is debugging an integration rather than retiring it.
+	Disabled bool
+}
+
+// EffectiveRoots returns the roots that are currently active, i.e. Roots minus
+// DisabledRoots. Order follows Roots so the UI stays stable across edits.
+func (m AgentTokenMeta) EffectiveRoots() []string {
+	if len(m.DisabledRoots) == 0 {
+		return m.Roots
+	}
+	disabled := make(map[string]struct{}, len(m.DisabledRoots))
+	for _, root := range m.DisabledRoots {
+		disabled[root] = struct{}{}
+	}
+	out := make([]string, 0, len(m.Roots))
+	for _, root := range m.Roots {
+		if _, off := disabled[root]; off {
+			continue
+		}
+		out = append(out, root)
+	}
+	return out
+}
+
+// RootDisabled reports whether a single configured root is suspended.
+func (m AgentTokenMeta) RootDisabled(root string) bool {
+	for _, off := range m.DisabledRoots {
+		if off == root {
+			return true
+		}
+	}
+	return false
+}
+
+// Active reports whether the token may be used at all. Expired and Disabled are
+// kept apart on purpose: the UI shows them as different states, and only the
+// expiry is irreversible.
+func (m AgentTokenMeta) Active(now time.Time) bool {
+	return !m.Disabled && !m.Expired(now)
 }
 
 func init() {

@@ -11,6 +11,7 @@ import GeneralImagePreview from "./GeneralImagePreview.tsx";
 import LogoPreview from "./LogoPreview.tsx";
 import SiteURLInput from "./SiteURLInput.tsx";
 import HelpDocsSection from "./HelpDocsSection.tsx";
+import StaticCdnSection from "./StaticCdnSection.tsx";
 
 const SiteInformation = () => {
   const { t } = useTranslation("dashboard");
@@ -330,6 +331,9 @@ const SiteInformation = () => {
               </FormControl>
             </SettingForm>
           </SettingSectionContent>
+        </SettingSection>
+        <SettingSection>
+          <StaticCdnSection />
         </SettingSection>
         <HelpDocsSection />
       </Stack>

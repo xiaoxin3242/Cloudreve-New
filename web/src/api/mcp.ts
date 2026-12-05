@@ -2,6 +2,13 @@
 // permission bit; when that bit is clear the backend reports enabled: false and
 // the UI renders nothing MCP-related at all.
 
+// One folder restriction row. `enabled` lets the owner suspend a single folder
+// without deleting it, so its position in the list survives a temporary pause.
+export interface AgentRootView {
+  path: string;
+  enabled: boolean;
+}
+
 export interface AgentTokenView {
   id: string;
   // Operator-visible label typed at creation; cosmetic only.
@@ -10,8 +17,10 @@ export interface AgentTokenView {
   // Empty means the token never expires.
   expires_at?: string;
   expired: boolean;
+  // Paused by the owner. Reversible, unlike expired.
+  disabled: boolean;
   scopes: string[];
-  roots: string[];
+  roots: AgentRootView[];
 }
 
 export interface AgentTokenList {
@@ -22,12 +31,19 @@ export interface AgentTokenList {
   endpoint: string;
 }
 
+// The server also accepts a bare string for a root, but the UI always sends the
+// object form so it can carry the per-folder enabled flag.
+export interface AgentRootInput {
+  path: string;
+  enabled: boolean;
+}
+
 export interface CreateAgentTokenService {
   name?: string;
   // 0 means never expires.
   expires_in_days: number;
   scopes?: string[];
-  roots?: string[];
+  roots?: AgentRootInput[];
 }
 
 export interface CreateAgentTokenResponse {
@@ -38,9 +54,11 @@ export interface CreateAgentTokenResponse {
 
 export interface UpdateAgentTokenService {
   id: string;
+  name?: string;
   expires_in_days?: number;
+  disabled?: boolean;
   scopes?: string[];
-  roots?: string[];
+  roots?: AgentRootInput[];
 }
 
 export interface RevokeAgentTokenService {

@@ -319,6 +319,8 @@ type (
 		Entity             Entity
 		IsThumb            bool
 		EntityType         *types.EntityType
+		// EntityTypeNil forces EntityType to nil regardless of any other option,
+		// see WithNoEntityType.
 		EntityTypeNil      bool
 		SkipSoftDelete     bool
 		SysSkipSoftDelete  bool
@@ -628,7 +630,12 @@ func WithEntityType(t types.EntityType) Option {
 	})
 }
 
-// WithNoEntityType sets entity type to nil for manager.
+// WithNoEntityType clears the entity type carried by the upload request, so the
+// underlying file system decides on its own (it falls back to EntityTypeVersion).
+// It does not skip creating an entity: an existing target file is still
+// overwritten with a new version entity. Used by internal workflows (extract,
+// remote download, slave upload transfers) that replay an entire file tree and
+// must be able to overwrite files left behind by a previous, interrupted run.
 func WithNoEntityType() Option {
 	return OptionFunc(func(o *FsOption) {
 		o.EntityTypeNil = true

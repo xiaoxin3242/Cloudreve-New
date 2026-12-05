@@ -59,7 +59,7 @@ func registerTools(server *mcp.Server, store Store, principal Principal) {
 			return nil, out, err
 		})
 
-	add(server, "search_full_text", "Search inside file contents. Requires the site's full-text index.", true, false,
+	add(server, "search_full_text", "Search inside file contents. Requires the site's full-text index. Unavailable when the token is limited to specific folders.", true, false,
 		func(ctx context.Context, _ *mcp.CallToolRequest, in fullTextInput) (*mcp.CallToolResult, fullTextOutput, error) {
 			if err := principal.allow(types.ScopeFilesRead); err != nil {
 				return nil, fullTextOutput{}, err
@@ -158,7 +158,7 @@ func registerTools(server *mcp.Server, store Store, principal Principal) {
 			return nil, ack{OK: err == nil}, err
 		})
 
-	add(server, "empty_trash", "Permanently delete everything in the trash.", false, true,
+	add(server, "empty_trash", "Permanently delete everything in the trash. Unavailable when the token is limited to specific folders.", false, true,
 		func(ctx context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, ack, error) {
 			if err := principal.allow(types.ScopeFilesWrite); err != nil {
 				return nil, ack{}, err
@@ -167,7 +167,7 @@ func registerTools(server *mcp.Server, store Store, principal Principal) {
 			return nil, ack{OK: err == nil}, err
 		})
 
-	add(server, "list_shares", "List share links created by the authenticated user.", true, false,
+	add(server, "list_shares", "List share links created by the authenticated user. Unavailable when the token is limited to specific folders.", true, false,
 		func(ctx context.Context, _ *mcp.CallToolRequest, in pageInput) (*mcp.CallToolResult, shareList, error) {
 			if err := principal.allow(types.ScopeSharesRead); err != nil {
 				return nil, shareList{}, err
@@ -185,7 +185,7 @@ func registerTools(server *mcp.Server, store Store, principal Principal) {
 			return nil, info, err
 		})
 
-	add(server, "delete_shares", "Delete share links owned by the authenticated user.", false, true,
+	add(server, "delete_shares", "Delete share links owned by the authenticated user. Unavailable when the token is limited to specific folders.", false, true,
 		func(ctx context.Context, _ *mcp.CallToolRequest, in idsInput) (*mcp.CallToolResult, ack, error) {
 			if err := principal.allow(types.ScopeSharesWrite); err != nil {
 				return nil, ack{}, err

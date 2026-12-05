@@ -7,6 +7,7 @@ import Backend from "i18next-http-backend";
 import LanguageDetector from "i18next-browser-languagedetector";
 import ChainedBackend from "i18next-chained-backend";
 import LocalStorageBackend from "i18next-localstorage-backend";
+import { assetUrl } from "./util/assetUrl.ts";
 
 // Injected by vite.config.ts: the assets version plus the build date. Every
 // rebuild changes it, which drops the localStorage translation cache and
@@ -32,7 +33,7 @@ i18n
       process.env.NODE_ENV === "development"
         ? {
             backends: [Backend],
-            backendOptions: [{ loadPath: "/locales/{{lng}}/{{ns}}.json" }],
+            backendOptions: [{ loadPath: assetUrl("/locales/{{lng}}/{{ns}}.json") }],
           }
         : {
             backends: [LocalStorageBackend, Backend],
@@ -49,7 +50,7 @@ i18n
                 // a release the locale files get a new URL instead of being
                 // served from a stale cache entry, so fresh translation keys
                 // can never show as raw IDs.
-                loadPath: `/locales/{{lng}}/{{ns}}.json?v=${encodeURIComponent(__I18N_BUILD_VERSION__)}`,
+                loadPath: assetUrl(`/locales/{{lng}}/{{ns}}.json?v=${encodeURIComponent(__I18N_BUILD_VERSION__)}`),
               },
             ],
           },

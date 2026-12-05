@@ -200,6 +200,21 @@ type Logo struct {
 	Light  string
 }
 
+// StaticCDNDomain is one operator-configured static asset acceleration host.
+// Domain is a bare host (no scheme/port/path); Fallback is the absolute URL
+// that non-static requests arriving on Domain are 302-redirected to.
+type StaticCDNDomain struct {
+	Domain   string `json:"domain"`
+	Enabled  bool   `json:"enabled"`
+	Fallback string `json:"fallback"`
+}
+
+// StaticCDN holds the fully resolved static asset acceleration configuration.
+type StaticCDN struct {
+	Enabled bool
+	Domains []StaticCDNDomain
+}
+
 type LegalDocuments struct {
 	PrivacyPolicy  string
 	TermsOfService string

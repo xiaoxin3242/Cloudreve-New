@@ -10,8 +10,8 @@ import (
 // deployment that has not overridden it — the exact failure mode this whole
 // mechanism exists to avoid.
 func TestDefaultHelpDocURLIsAbsolute(t *testing.T) {
-	if len(DefaultHelpDocURL) != 12 {
-		t.Fatalf("expected 12 topics, got %d", len(DefaultHelpDocURL))
+	if len(DefaultHelpDocURL) != 13 {
+		t.Fatalf("expected 13 topics, got %d", len(DefaultHelpDocURL))
 	}
 	for topic, u := range DefaultHelpDocURL {
 		if !strings.HasPrefix(u, "http://") && !strings.HasPrefix(u, "https://") {

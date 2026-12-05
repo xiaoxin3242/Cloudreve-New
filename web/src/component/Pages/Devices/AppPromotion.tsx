@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { useAppSelector } from "../../../redux/hooks.ts";
 import SessionManager from "../../../session";
+import { assetUrl } from "../../../util/assetUrl.ts";
 import { SecondaryButton } from "../../Common/StyledComponents.tsx";
 
 const AppPromotion = () => {
@@ -77,7 +78,7 @@ const AppPromotion = () => {
                 </Typography>
                 <Box marginTop={1}>
                   <Box component={"a"} href={"https://apps.apple.com/us/app/cloudreve/id1619480823"} target={"_blank"}>
-                    <Box component={"img"} src={"/static/img/appstore.svg"} />
+                    <Box component={"img"} src={assetUrl("/static/img/appstore.svg")} />
                   </Box>
                 </Box>
               </li>

@@ -86,6 +86,8 @@ const protocolLabel = (source?: string): string => {
       return "WebDAV";
     case "ftp":
       return "FTP";
+    case "extract":
+      return "Extract";
     default:
       return "";
   }
@@ -372,6 +374,7 @@ const ErrorLogs = () => {
                 <MenuItem value="http">{t("diagnostics.sourceHttp")}</MenuItem>
                 <MenuItem value="logger">{t("diagnostics.sourceLogger")}</MenuItem>
                 <MenuItem value="panic">{t("diagnostics.sourcePanic")}</MenuItem>
+                <MenuItem value="extract">{t("diagnostics.sourceExtract")}</MenuItem>
               </TextField>
               <TextField
                 size="small"

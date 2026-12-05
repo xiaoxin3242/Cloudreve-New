@@ -69,6 +69,23 @@ export default defineConfig({
       },
     },
     {
+      // CSS is itself a static file: a root-absolute url(/assets/*.woff2)
+      // would keep resolving against the main site even when the stylesheet
+      // is served from an acceleration domain. Rewriting to url(./...) makes
+      // fonts follow whichever host delivered the CSS. In the default build
+      // (CSS at /assets/index.css) ./... resolves identically, so there is no
+      // behaviour change when CDN acceleration is off.
+      name: "relative-asset-urls",
+      enforce: "post",
+      generateBundle(_options, bundle) {
+        for (const file of Object.values(bundle)) {
+          if (file.type === "asset" && typeof file.source === "string" && file.fileName.endsWith(".css")) {
+            file.source = file.source.replace(/url\(\/assets\//g, "url(./");
+          }
+        }
+      },
+    },
+    {
       name: "generate-version",
       async writeBundle(outputOptions) {
         const version = {

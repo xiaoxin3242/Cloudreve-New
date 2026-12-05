@@ -8,6 +8,7 @@ import { getStoragePolicyList } from "../../../api/api";
 import { StoragePolicy } from "../../../api/dashboard";
 import { PolicyType } from "../../../api/explorer";
 import { useAppDispatch } from "../../../redux/hooks";
+import { assetUrl } from "../../../util/assetUrl.ts";
 import { DenseSelect, SecondaryButton } from "../../Common/StyledComponents";
 import { SquareMenuItem } from "../../FileManager/ContextMenu/ContextMenu";
 import Add from "../../Icons/Add";
@@ -70,20 +71,20 @@ export interface PolicyProps {
 export const PolicyPropsMap: Record<PolicyType, PolicyProps> = {
   [PolicyType.local]: {
     name: "policy.local",
-    img: "/static/img/local.png",
+    img: assetUrl("/static/img/local.png"),
     wizardSize: "sm",
     wizard: LocalWizard,
     chunkSizeDes: "policy.chunkSizeDes",
   },
   [PolicyType.load_balance]: {
     name: "policy.load_balance",
-    img: "/static/img/lb.svg",
+    img: assetUrl("/static/img/lb.svg"),
     wizardSize: "sm",
     wizard: LoadBalanceWizard,
   },
   [PolicyType.remote]: {
     name: "policy.remote",
-    img: "/static/img/remote.png",
+    img: assetUrl("/static/img/remote.png"),
     wizardSize: "sm",
     wizard: RemoteWizard,
     nativeThumbDes: "policy.nativeThumbNailsGeneralRemote",
@@ -93,7 +94,7 @@ export const PolicyPropsMap: Record<PolicyType, PolicyProps> = {
   },
   [PolicyType.s3]: {
     name: "policy.s3",
-    img: "/static/img/s3.png",
+    img: assetUrl("/static/img/s3.png"),
     wizardSize: "sm",
     wizard: S3Wizard,
     bucketName: "policy.bucketName",
@@ -110,7 +111,7 @@ export const PolicyPropsMap: Record<PolicyType, PolicyProps> = {
   },
   [PolicyType.ks3]: {
     name: "policy.ks3",
-    img: "/static/img/ks3.png",
+    img: assetUrl("/static/img/ks3.png"),
     wizardSize: "sm",
     wizard: KS3Wizard,
     bucketName: "policy.bucketName",
@@ -128,7 +129,7 @@ export const PolicyPropsMap: Record<PolicyType, PolicyProps> = {
   },
   [PolicyType.cos]: {
     name: "policy.cos",
-    img: "/static/img/cos.png",
+    img: assetUrl("/static/img/cos.png"),
     wizardSize: "sm",
     wizard: CosWizard,
     bucketName: "policy.cosObsBucketName",
@@ -168,7 +169,7 @@ export const PolicyPropsMap: Record<PolicyType, PolicyProps> = {
   },
   [PolicyType.oss]: {
     name: "policy.oss",
-    img: "/static/img/oss.png",
+    img: assetUrl("/static/img/oss.png"),
     wizardSize: "sm",
     wizard: OssWizard,
     chunkSizeMin: 100 * 1024, //100KB
@@ -217,7 +218,7 @@ export const PolicyPropsMap: Record<PolicyType, PolicyProps> = {
   },
   [PolicyType.obs]: {
     name: "policy.obs",
-    img: "/static/img/obs.png",
+    img: assetUrl("/static/img/obs.png"),
     wizardSize: "sm",
     wizard: ObsWizard,
     bucketName: "policy.cosObsBucketName",
@@ -264,7 +265,7 @@ export const PolicyPropsMap: Record<PolicyType, PolicyProps> = {
   },
   [PolicyType.qiniu]: {
     name: "policy.qiniu",
-    img: "/static/img/qiniu.png",
+    img: assetUrl("/static/img/qiniu.png"),
     wizardSize: "sm",
     wizard: QiniuWizard,
     bucketName: "policy.qiniuBucketName",
@@ -290,7 +291,7 @@ export const PolicyPropsMap: Record<PolicyType, PolicyProps> = {
   },
   [PolicyType.upyun]: {
     name: "policy.upyun",
-    img: "/static/img/upyun.png",
+    img: assetUrl("/static/img/upyun.png"),
     wizardSize: "sm",
     wizard: UpyunWizard,
     bucketName: "policy.storageServiceName",
@@ -313,7 +314,7 @@ export const PolicyPropsMap: Record<PolicyType, PolicyProps> = {
   },
   [PolicyType.onedrive]: {
     name: "policy.onedrive",
-    img: "/static/img/onedrive.png",
+    img: assetUrl("/static/img/onedrive.png"),
     wizardSize: "sm",
     wizard: OneDriveWizard,
     chunkSizeMin: 5 * 1024 * 1024, //5MB

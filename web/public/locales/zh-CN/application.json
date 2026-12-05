@@ -1289,7 +1289,8 @@
     "fileList": "文件列表",
     "timeZone": "时区",
     "webdavServer": "连接地址",
-    "ftpServer": "FTP 服务器地址",    "userName": "用户名",
+    "ftpServer": "FTP 服务器地址",
+    "userName": "用户名",
     "manageAccount": "账号管理",
     "uploadImage": "从文件上传",
     "useGravatar": "使用 Gravatar 头像 ",
@@ -1391,7 +1392,8 @@
     "finance": "财务",
     "relocatedEntities": "已转存的实体",
     "transferringRelocateDes": "将数据转移到新的存储策略。",
-    "relocateFinishing": "更新文件实体指向新的存储策略。"
+    "relocateFinishing": "更新文件实体指向新的存储策略。",
+    "createNewToken": "新建令牌"
   },
   "vas": {
     "points": "积分",

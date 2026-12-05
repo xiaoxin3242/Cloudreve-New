@@ -14,6 +14,7 @@ import { GrowDialogTransition } from "./component/FileManager/Search/SearchPopup
 import Warning from "./component/Icons/Warning.tsx";
 import { useAppSelector } from "./redux/hooks.ts";
 import { changeThemeColor } from "./util";
+import { staticCdnEnabled } from "./util/assetUrl.ts";
 import { capturePromoRef } from "./util/promotionAttribution";
 
 export const applyThemeWithOverrides = (themeConfig: ThemeOptions): ThemeOptions => {
@@ -242,6 +243,23 @@ export const App = () => {
       return;
     }
 
+    // 静态资源加速开启时绝不注册功能性 SW：它的 precache 使用主站相对路径，
+    // 会让同一资源主站、CDN 各下一遍。若浏览器里还残留旧的功能性 SW，注册
+    // 一次性注销脚本清掉它和 Workbox 缓存后受控刷新一次。注销脚本会在
+    // navigate 之前 unregister 自身，因此刷新后 getRegistrations() 为空，
+    // 不会陷入「注册→刷新→再注册」的死循环。
+    if (staticCdnEnabled()) {
+      navigator.serviceWorker.getRegistrations().then((registrations) => {
+        if (registrations.length === 0) {
+          return;
+        }
+        navigator.serviceWorker
+          .register(`${import.meta.env.BASE_URL}service-worker.js`)
+          .catch((error) => console.log("SW cleanup registration error", error));
+      });
+      return;
+    }
+
     let cancelled = false;
 
     navigator.serviceWorker
@@ -274,6 +292,11 @@ export const App = () => {
 
   useEffect(() => {
     if (!("serviceWorker" in navigator)) {
+      return;
+    }
+    // CDN 模式下没有功能性 SW 需要更新；注销脚本激活时的 controllerchange
+    // 不应再触发一次刷新（它自己已经 navigate 过了）。
+    if (staticCdnEnabled()) {
       return;
     }
 

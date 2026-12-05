@@ -28,6 +28,8 @@ type (
 		ExternalLoginProvider(ctx context.Context, id int) *ExternalLoginProvider
 		// PWA related settings
 		PWA(ctx context.Context) *PWASetting
+		// StaticCDN returns the static asset acceleration configuration.
+		StaticCDN(ctx context.Context) *StaticCDN
 		// RegisterEnabled returns true if public sign-up is enabled.
 		RegisterEnabled(ctx context.Context) bool
 		// AuthnEnabled returns true if Webauthn is enabled.
@@ -526,6 +528,7 @@ type HelpDocTopic string
 
 const (
 	HelpDocGateway        HelpDocTopic = "gateway"
+	HelpDocMcp            HelpDocTopic = "mcp"
 	HelpDocFullTextSearch HelpDocTopic = "fulltext_search"
 	HelpDocFileEncryption HelpDocTopic = "file_encryption"
 	HelpDocMasterKey      HelpDocTopic = "master_key"
@@ -539,12 +542,20 @@ const (
 	HelpDocStorageCompare HelpDocTopic = "storage_compare"
 )
 
+// HelpDocMcp is the agent (MCP) integration guide. The MCP page used to reuse
+// the gateway topic because this topic did not exist; operators can now point
+// the two pages at genuinely different documents.
+
 // DefaultHelpDocURL is the upstream documentation page for each topic. The
 // frontend ships the same table (web/src/util/helpDocs.ts); keeping the source
 // of truth here as well lets the API hand the frontend a fully resolved map so
 // an untouched deployment keeps pointing at upstream docs.
+// MCP is a feature of this fork, so upstream has no dedicated page. Its default
+// falls back to the docs root to keep the help icon useful until an operator
+// sets a real guide in admin settings.
 var DefaultHelpDocURL = map[HelpDocTopic]string{
 	HelpDocGateway:        "https://docs.cloudreve.org",
+	HelpDocMcp:            "https://docs.cloudreve.org",
 	HelpDocFullTextSearch: "https://docs.cloudreve.org/usage/search/fts",
 	HelpDocFileEncryption: "https://docs.cloudreve.org/usage/file-encryption",
 	HelpDocMasterKey:      "https://docs.cloudreve.org/usage/file-encryption#rotate-master-encryption-key",
@@ -1980,6 +1991,18 @@ func (s *settingProvider) PWA(ctx context.Context) *PWASetting {
 		Display:         s.getString(ctx, "pwa_display", ""),
 		ThemeColor:      s.getString(ctx, "pwa_theme_color", ""),
 		BackgroundColor: s.getString(ctx, "pwa_background_color", ""),
+	}
+}
+
+func (s *settingProvider) StaticCDN(ctx context.Context) *StaticCDN {
+	domains := make([]StaticCDNDomain, 0)
+	raw := s.getString(ctx, "static_cdn_domains", "[]")
+	if err := json.Unmarshal([]byte(raw), &domains); err != nil {
+		domains = make([]StaticCDNDomain, 0)
+	}
+	return &StaticCDN{
+		Enabled: s.getBoolean(ctx, "static_cdn_enabled", false),
+		Domains: domains,
 	}
 }
 

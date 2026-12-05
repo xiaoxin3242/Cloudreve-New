@@ -15,6 +15,7 @@ import { useAppSelector } from "../redux/hooks.ts";
  */
 export type HelpDocTopic =
   | "gateway"
+  | "mcp"
   | "fulltext_search"
   | "file_encryption"
   | "master_key"
@@ -34,6 +35,9 @@ export type HelpDocTopic =
  */
 export const defaultHelpDocs: Record<HelpDocTopic, string> = {
   gateway: "https://docs.cloudreve.org",
+  // MCP is a feature of this fork, so upstream has no dedicated page. The docs
+  // root keeps the icon useful until an operator sets a real guide above.
+  mcp: "https://docs.cloudreve.org",
   fulltext_search: "https://docs.cloudreve.org/usage/search/fts",
   file_encryption: "https://docs.cloudreve.org/usage/file-encryption",
   master_key: "https://docs.cloudreve.org/usage/file-encryption#rotate-master-encryption-key",

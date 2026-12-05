@@ -194,6 +194,8 @@ const Settings = () => {
                     "app_feedback_link",
                     "app_forum_link",
                     "cache_cleanup_enabled",
+                    "static_cdn_enabled",
+                    "static_cdn_domains",
                   ]}
                 >
                   <SiteInformation />

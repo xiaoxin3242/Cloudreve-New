@@ -231,6 +231,7 @@ var (
 		"mime_mapping":             mimeMappingPreProcessor,
 		"secret_key":               secretKeyPreProcessor,
 		"external_login_providers": externalLoginProvidersPreProcessor,
+		"static_cdn_domains":       staticCDNDomainsPreProcessor,
 	}
 	postprocessors = map[string]SettingPostProcessor{
 		"mime_mapping":                               mimeMappingPostProcessor,
@@ -287,8 +288,8 @@ var (
 		"fts_tika_max_file_size":                     tikaPostProcessor,
 		// Drop the guest home render cache so the admin preview right after a
 		// save shows the fresh content.
-		"guest_home_enabled":                         guestHomeInvalidatePostProcessor,
-		"guest_home_html":                            guestHomeInvalidatePostProcessor,
+		"guest_home_enabled": guestHomeInvalidatePostProcessor,
+		"guest_home_html":    guestHomeInvalidatePostProcessor,
 	}
 )
 
@@ -387,6 +388,109 @@ func mimeMappingPreProcessor(ctx context.Context, settings map[string]string) er
 	}
 
 	return nil
+}
+
+// staticCDNDomainsPreProcessor validates and normalizes the configured static
+// asset acceleration domains. It fails closed on malformed input: every enabled
+// domain must carry a bare host and a non-empty absolute http(s) fallback URL,
+// otherwise a misconfiguration could turn an acceleration host into an open
+// proxy for the whole site (no fallback means "serve the SPA", see §3.4).
+func staticCDNDomainsPreProcessor(ctx context.Context, settings map[string]string) error {
+	raw := settings["static_cdn_domains"]
+	var domains []setting.StaticCDNDomain
+	if err := json.Unmarshal([]byte(raw), &domains); err != nil {
+		return serializer.NewError(serializer.CodeParamErr, "Invalid static CDN domains", err)
+	}
+
+	// An acceleration host that is also a site URL would put the whole site
+	// behind the fail-closed 302 guard: every non-static request on that host
+	// is redirected to the fallback, which is very often the same host, and the
+	// browser ends in an infinite redirect loop. Reject the overlap outright
+	// instead of relying on the operator to notice.
+	siteHosts := siteHostsFromSettings(ctx, settings)
+
+	seen := make(map[string]struct{}, len(domains))
+	for i := range domains {
+		domain := strings.ToLower(strings.TrimSpace(domains[i].Domain))
+		// Reject scheme, port, path and whitespace: only a bare host is stored.
+		if domain == "" || strings.ContainsAny(domain, "/:@?# ") {
+			return serializer.NewError(serializer.CodeParamErr, "Invalid static CDN domain", nil)
+		}
+		if _, dup := seen[domain]; dup {
+			return serializer.NewError(serializer.CodeParamErr, "Duplicate static CDN domain", nil)
+		}
+		if _, clash := siteHosts[domain]; clash {
+			return serializer.NewError(serializer.CodeParamErr,
+				"Static CDN domain must not be one of the site URLs", nil)
+		}
+		seen[domain] = struct{}{}
+		domains[i].Domain = domain
+
+		// Every domain must carry a fallback, enabled or not: a disabled domain
+		// may be switched on later, and an empty fallback would then fail open
+		// and let the acceleration host serve the whole site.
+		fallback := strings.TrimSpace(domains[i].Fallback)
+		parsed, err := url.Parse(fallback)
+		if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" {
+			return serializer.NewError(serializer.CodeParamErr, "Invalid static CDN fallback URL", nil)
+		}
+		domains[i].Fallback = fallback
+	}
+
+	// A fallback pointing back at one of the acceleration hosts redirects a
+	// non-static request from that host to itself, which is the same infinite
+	// loop as configuring a site URL as an acceleration domain. Checked after
+	// normalisation so the comparison uses the stored host form.
+	for i := range domains {
+		parsed, err := url.Parse(domains[i].Fallback)
+		if err != nil {
+			continue
+		}
+		fallbackHost := strings.ToLower(parsed.Hostname())
+		if _, loop := seen[fallbackHost]; loop {
+			return serializer.NewError(serializer.CodeParamErr,
+				"Static CDN fallback URL must not point at an acceleration domain", nil)
+		}
+	}
+
+	normalized, err := json.Marshal(domains)
+	if err != nil {
+		return serializer.NewError(serializer.CodeParamErr, "Invalid static CDN domains", err)
+	}
+	settings["static_cdn_domains"] = string(normalized)
+	return nil
+}
+
+// siteHostsFromSettings collects the bare host names of every configured site
+// URL. The submitted settings win when they carry a siteURL (the admin may be
+// saving both fields at once); otherwise the persisted value is used. The
+// acceleration host is compared against this set to keep the 302 guard from
+// capturing the site itself.
+func siteHostsFromSettings(ctx context.Context, settings map[string]string) map[string]struct{} {
+	hosts := make(map[string]struct{})
+	raw := settings["siteURL"]
+	if strings.TrimSpace(raw) == "" {
+		// dependency.FromContext panics on a context without a dependency, so
+		// probe the key directly: settings preprocessors are also exercised by
+		// tests that build a bare context.
+		if dep, ok := ctx.Value(dependency.DepCtx{}).(dependency.Dep); ok {
+			for _, u := range dep.SettingProvider().AllSiteURLs(ctx) {
+				if u != nil && u.Hostname() != "" {
+					hosts[strings.ToLower(u.Hostname())] = struct{}{}
+				}
+			}
+		}
+		return hosts
+	}
+
+	for _, u := range strings.Split(raw, ",") {
+		parsed, err := url.Parse(strings.TrimSpace(u))
+		if err != nil || parsed.Hostname() == "" {
+			continue
+		}
+		hosts[strings.ToLower(parsed.Hostname())] = struct{}{}
+	}
+	return hosts
 }
 
 func externalLoginProvidersPreProcessor(ctx context.Context, settings map[string]string) error {

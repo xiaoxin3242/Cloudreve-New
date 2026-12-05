@@ -457,6 +457,14 @@ func (s liveStore) ListShares(ctx context.Context, p Principal, in pageInput) (s
 	if p.User == nil {
 		return shareList{}, fmt.Errorf("login required")
 	}
+	// A share has no path parameter and the list is queried straight from the
+	// share table, so it cannot be narrowed to the token's roots. The payload
+	// carries file names and public URLs, which would leak anything outside
+	// the restriction. Refuse it for restricted tokens, like empty_trash and
+	// search_full_text, rather than silently returning the whole drive.
+	if p.folderRestricted() {
+		return shareList{}, errFolderScoped
+	}
 	ctx = context.WithValue(ctx, inventory.LoadShareFile{}, true)
 	res, err := s.dep.ShareClient().List(ctx, &inventory.ListShareArgs{
 		PaginationArgs: &inventory.PaginationArgs{
@@ -481,6 +489,12 @@ func (s liveStore) DeleteShares(ctx context.Context, p Principal, ids []string) 
 	}
 	if len(ids) == 0 {
 		return fmt.Errorf("at least one share id is required")
+	}
+	// Share ids are opaque and carry no path, so a restricted token cannot be
+	// proven to own them. Deleting is destructive, so refuse rather than risk
+	// removing a share that points outside the token's roots.
+	if p.folderRestricted() {
+		return errFolderScoped
 	}
 	hasher := s.dep.HashIDEncoder()
 	decoded := make([]int, 0, len(ids))
