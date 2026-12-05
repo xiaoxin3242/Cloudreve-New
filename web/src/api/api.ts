@@ -104,6 +104,14 @@ import {
   ViewerSessionResponse,
 } from "./explorer.ts";
 import { AppError, Code, CrHeaders, defaultOpts, isRequestAbortedError, send, ThunkResponse } from "./request.ts";
+import {
+  AgentTokenList,
+  AgentTokenView,
+  CreateAgentTokenResponse,
+  CreateAgentTokenService,
+  RevokeAgentTokenService,
+  UpdateAgentTokenService,
+} from "./mcp.ts";
 import { CreateDavAccountService, DavAccount, ListDavAccountsResponse, ListDavAccountsService, DavGatewaySettings } from "./setting.ts";
 import { ListShareResponse, ListShareService, ShareACL } from "./share.ts";
 import { CaptchaResponse, SiteConfig } from "./site.ts";
@@ -1324,6 +1332,78 @@ export function sendSetDavGatewayPreferred(nodeId: string): ThunkResponse {
         {
           method: "PUT",
           data: { node_id: nodeId },
+        },
+        {
+          ...defaultOpts,
+        },
+      ),
+    );
+  };
+}
+
+// ---- MCP agent tokens -------------------------------------------------------
+// Every one of these is gated server-side on the group's `mcp` permission bit;
+// listMcpAgentTokens additionally reports enabled: false so the UI can hide the
+// whole tab instead of showing an error.
+
+export function listMcpAgentTokens(): ThunkResponse<AgentTokenList> {
+  return async (dispatch, _getState) => {
+    return await dispatch(
+      send(
+        "/devices/mcp/token",
+        {
+          method: "GET",
+        },
+        {
+          ...defaultOpts,
+        },
+      ),
+    );
+  };
+}
+
+export function createMcpAgentToken(service: CreateAgentTokenService): ThunkResponse<CreateAgentTokenResponse> {
+  return async (dispatch, _getState) => {
+    return await dispatch(
+      send(
+        "/devices/mcp/token",
+        {
+          method: "POST",
+          data: service,
+        },
+        {
+          ...defaultOpts,
+        },
+      ),
+    );
+  };
+}
+
+export function updateMcpAgentToken(service: UpdateAgentTokenService): ThunkResponse<AgentTokenView> {
+  return async (dispatch, _getState) => {
+    return await dispatch(
+      send(
+        "/devices/mcp/token",
+        {
+          method: "PATCH",
+          data: service,
+        },
+        {
+          ...defaultOpts,
+        },
+      ),
+    );
+  };
+}
+
+export function revokeMcpAgentToken(service: RevokeAgentTokenService): ThunkResponse {
+  return async (dispatch, _getState) => {
+    return await dispatch(
+      send(
+        "/devices/mcp/token",
+        {
+          method: "DELETE",
+          data: service,
         },
         {
           ...defaultOpts,

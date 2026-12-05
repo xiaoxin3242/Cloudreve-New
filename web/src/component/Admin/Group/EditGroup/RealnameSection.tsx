@@ -26,6 +26,14 @@ const permissionToggles = [
   ["realname_upload", "realname.permUpload", "realname.permUploadHint"],
   ["realname_download", "realname.permDownload", "realname.permDownloadHint"],
   ["realname_webdav", "realname.permWebdav", "realname.permWebdavHint"],
+  // FTP sits next to WebDAV: the backend already enforces realname_ftp in
+  // pkg/ftp/driver.go and middleware/auth.go, but the toggle was missing here,
+  // so the permission could only be flipped by editing the bitmask directly.
+  ["realname_ftp", "realname.permFtp", "realname.permFtpHint"],
+  // MCP joins FTP here for the same reason: pkg/mcp enforces realname_mcp on the
+  // agent endpoint, but without a toggle the bit could only be set by editing the
+  // group's permission bitmask by hand.
+  ["realname_mcp", "realname.permMcp", "realname.permMcpHint"],
   ["realname_remote_download", "realname.permRemoteDownload", "realname.permRemoteDownloadHint"],
 ] as const;
 

@@ -345,6 +345,12 @@ const (
 	GroupPermissionFtp
 	GroupPermissionFtpProxy
 	GroupPermissionRealnameFTP
+
+	// MCP (agent) related permissions. Appended after the FTP block for the same
+	// reason: the bit index is persisted inside groups.permissions, so inserting
+	// anywhere else would silently re-map every existing group's permissions.
+	GroupPermissionMcp
+	GroupPermissionRealnameMcp
 )
 
 const (

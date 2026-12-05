@@ -15,6 +15,7 @@ import (
 	"github.com/cloudreve/Cloudreve/v4/pkg/ftp"
 	"github.com/cloudreve/Cloudreve/v4/pkg/hashid"
 	"github.com/cloudreve/Cloudreve/v4/pkg/logging"
+	mcpsvc "github.com/cloudreve/Cloudreve/v4/pkg/mcp"
 	"github.com/cloudreve/Cloudreve/v4/pkg/webdav"
 	"github.com/cloudreve/Cloudreve/v4/routers/controllers"
 	adminsvc "github.com/cloudreve/Cloudreve/v4/service/admin"
@@ -267,6 +268,20 @@ func initMasterRouter(dep dependency.Dep) *gin.Engine {
 
 	// 禁止缓存
 	v4.Use(middleware.CacheControl()) // Done
+
+	// MCP 智能体端点必须走自己的路由组，不能挂在 v4 上。v4 的
+	// middleware.CurrentUser 在令牌无效时会回 HTTP 200 + JSON 错误体，
+	// 而 MCP 客户端靠 401/403 判断认证失败——挂上去会让客户端把认证
+	// 错误当成成功响应去解析。这里只挂 Session（用于取出请求信息），
+	// 鉴权由 pkg/mcp 自己的 tokenAuthenticator 完成并返回标准状态码。
+	//
+	// 路径必须是 /api/v4/mcp，与 pkg/auth.AgentEndpointPath 完全一致：
+	// 智能体令牌只在那个路径上被接受（pkg/mcp 的测试会断言这一点）。
+	mcpGroup := r.Group(constants.APIPrefix)
+	mcpGroup.Use(middleware.Session(dep), middleware.CacheControl())
+	for _, method := range []string{http.MethodGet, http.MethodPost, http.MethodDelete, http.MethodOptions} {
+		mcpGroup.Handle(method, "mcp", mcpsvc.Handler(dep))
+	}
 
 	// Signed downloads must remain reachable from a browser navigation or
 	// iframe, where the JWT Authorization header is unavailable.
@@ -2250,6 +2265,30 @@ func initMasterRouter(dep dependency.Dep) *gin.Engine {
 						middleware.RequiredScopes(types.ScopeDavAccountWrite),
 						controllers.FromJSON[usersvc.SetDavGatewayPreferredService](usersvc.SetDavGatewayPreferredParamCtx{}),
 						controllers.UserSetDavGatewayPreferred,
+					)
+				}
+
+				// MCP 智能体令牌（连接与挂载 -> Agents (MCP)）。
+				// 该功能是否出现完全由用户组的 mcp 权限位决定：未开启时
+				// ListAgentTokens 返回 enabled=false，前端不渲染该标签页；
+				// 其余三个写接口直接以 CodeGroupNotAllowed 拒绝。
+				mcpGroup := devices.Group("mcp")
+				{
+					mcpGroup.GET("token", controllers.UserListAgentTokens)
+					mcpGroup.POST("token",
+						middleware.RequiredScopes(types.ScopeDavAccountWrite),
+						controllers.FromJSON[usersvc.CreateAgentTokenService](usersvc.CreateAgentTokenParamCtx{}),
+						controllers.UserCreateAgentToken,
+					)
+					mcpGroup.PATCH("token",
+						middleware.RequiredScopes(types.ScopeDavAccountWrite),
+						controllers.FromJSON[usersvc.UpdateAgentTokenService](usersvc.UpdateAgentTokenParamCtx{}),
+						controllers.UserUpdateAgentToken,
+					)
+					mcpGroup.DELETE("token",
+						middleware.RequiredScopes(types.ScopeDavAccountWrite),
+						controllers.FromJSON[usersvc.RevokeAgentTokenService](usersvc.RevokeAgentTokenParamCtx{}),
+						controllers.UserRevokeAgentToken,
 					)
 				}
 				//// 获取账号信息

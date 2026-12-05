@@ -22,12 +22,23 @@ var (
 	masterUserActivate *url.URL
 	masterUserReset    *url.URL
 	masterHome         *url.URL
+	// masterMcpEndpoint is the MCP agent endpoint. It is built from
+	// constants.APIPrefix so it cannot drift from the route actually registered.
+	masterMcpEndpoint *url.URL
 )
 
 func init() {
 	masterPing, _ = url.Parse(constants.APIPrefix + "/site/ping")
 	masterUserActivate, _ = url.Parse("/session/activate")
 	masterUserReset, _ = url.Parse("/session/reset")
+	masterMcpEndpoint, _ = url.Parse(constants.APIPrefix + "/mcp")
+}
+
+// MasterMcpEndpoint returns the absolute MCP endpoint for the given site root.
+// ResolveReference is used rather than concatenation so a siteURL carrying a
+// sub-path (https://host/drive) or a trailing slash still resolves correctly.
+func MasterMcpEndpoint(base *url.URL) *url.URL {
+	return base.ResolveReference(masterMcpEndpoint)
 }
 
 func FrontendHomeUrl(base *url.URL, path string) *url.URL {

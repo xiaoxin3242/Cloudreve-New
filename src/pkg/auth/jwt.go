@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/cloudreve/Cloudreve/v4/application/constants"
 	"github.com/cloudreve/Cloudreve/v4/ent"
 	"github.com/cloudreve/Cloudreve/v4/inventory"
 	"github.com/cloudreve/Cloudreve/v4/pkg/cache"
@@ -40,6 +41,12 @@ type IssueTokenArgs struct {
 	ClientID           string
 	Scopes             []string
 	RefreshTTLOverride time.Duration
+	// AccessTTLOverride replaces the site access-token lifetime when set. Agent
+	// tokens use a far longer JWT lifetime than the site default because their
+	// real, editable expiry lives in the AgentTokenMeta record instead.
+	AccessTTLOverride time.Duration
+	// Agent marks the token as an MCP agent token.
+	Agent bool
 }
 
 // Token stores token pair for authentication
@@ -70,6 +77,12 @@ const (
 	AuthorizationHeader = "Authorization"
 	TokenHeaderPrefix   = "Bearer "
 	RevokeTokenPrefix   = "jwt_revoke_"
+
+	// AgentEndpointPath is the only route an agent token may be used on. It is
+	// declared here rather than in pkg/mcp so that pkg/auth does not have to
+	// import pkg/mcp (which imports pkg/auth) — the value is asserted against
+	// mcp.Endpoint at startup by the MCP package's own test.
+	AgentEndpointPath = constants.APIPrefix + "/mcp"
 )
 
 type Claims struct {
@@ -79,6 +92,10 @@ type Claims struct {
 	RootTokenID *uuid.UUID `json:"root_token_id,omitempty"`
 	Scopes      []string   `json:"scopes,omitempty"`
 	ClientID    string     `json:"client_id,omitempty"`
+	// Agent marks a token issued for the MCP endpoint. Agent tokens are refused
+	// by every other route, so a leaked token cannot be replayed against the
+	// ordinary REST API.
+	Agent bool `json:"agent,omitempty"`
 }
 
 // NewTokenAuth creates a new token based auth provider.
@@ -225,6 +242,24 @@ func (t *tokenAuth) VerifyAndRetrieveUser(c *gin.Context) (bool, error) {
 		return false, serializer.NewError(serializer.CodeNotFound, "User not found", err)
 	}
 
+	// Agent tokens are confined to the MCP endpoint. Without this check a token
+	// handed to a third-party MCP client would also work against the whole REST
+	// API, which is a much larger surface than the user agreed to delegate.
+	if claims.Agent {
+		if claims.RootTokenID == nil || c.Request == nil || c.Request.URL.Path != AgentEndpointPath {
+			return false, serializer.NewError(serializer.CodeCredentialInvalid, "Agent tokens only work on the MCP endpoint", nil)
+		}
+		meta, err := FindAgentToken(t.kv, uid, claims.RootTokenID.String())
+		if err != nil {
+			return false, serializer.NewError(serializer.CodeCacheOperation, "Failed to read agent token", err)
+		}
+		// A missing record means the token was revoked from the settings page;
+		// fail closed rather than falling back to the token's own claims.
+		if meta == nil || meta.Expired(time.Now()) {
+			return false, serializer.NewError(serializer.CodeCredentialInvalid, "Agent token expired or revoked", nil)
+		}
+	}
+
 	util.WithValue(c, inventory.UserIDCtx{}, uid)
 
 	if claims.ClientID != "" {
@@ -242,12 +277,23 @@ func (t *tokenAuth) Issue(ctx context.Context, args *IssueTokenArgs) (*Token, er
 	issueDate := time.Now()
 	accessTokenExpired := time.Now().Add(tokenSettings.AccessTokenTTL)
 	refreshTokenExpired := time.Now().Add(tokenSettings.RefreshTokenTTL)
+	if args.AccessTTLOverride > 0 {
+		accessTokenExpired = time.Now().Add(args.AccessTTLOverride)
+	}
 	if args.RefreshTTLOverride > 0 {
 		refreshTokenExpired = time.Now().Add(args.RefreshTTLOverride)
 	}
 	if rootTokenID == nil {
 		newRootTokenID := uuid.Must(uuid.NewV4())
 		rootTokenID = &newRootTokenID
+	}
+
+	// Agent tokens carry their root id on the access token too: revocation and
+	// the per-token policy lookup both key off it, and an agent never refreshes
+	// (there is no refresh token handed to the client).
+	accessRootTokenID := (*uuid.UUID)(nil)
+	if args.Agent {
+		accessRootTokenID = rootTokenID
 	}
 
 	accessToken, err := jwt.NewWithClaims(jwt.SigningMethodHS256, Claims{
@@ -257,8 +303,10 @@ func (t *tokenAuth) Issue(ctx context.Context, args *IssueTokenArgs) (*Token, er
 			NotBefore: jwt.NewNumericDate(issueDate),
 			ExpiresAt: jwt.NewNumericDate(accessTokenExpired),
 		},
-		ClientID: args.ClientID,
-		Scopes:   args.Scopes,
+		ClientID:    args.ClientID,
+		Scopes:      args.Scopes,
+		RootTokenID: accessRootTokenID,
+		Agent:       args.Agent,
 	}).SignedString(t.secret)
 	if err != nil {
 		return nil, fmt.Errorf("faield to sign access token: %w", err)

@@ -17,11 +17,13 @@ import AppPromotion from "./AppPromotion.tsx";
 import DesktopAppPromotion from "./DesktopAppPromotion.tsx";
 import PageContainer from "../PageContainer.tsx";
 import DavGatewayNodesCard from "./DavGatewayNodesCard.tsx";
+import McpConnect from "./McpConnect.tsx";
 import { getUserMe } from "../../../api/api.ts";
 
 export enum DevicePageTab {
   Dav = "dav",
   Ftp = "ftp",
+  Mcp = "mcp",
   App = "app",
   DesktopApp = "desktop",
 }
@@ -79,6 +81,21 @@ const Devices = () => {
     return enabled;
   }, [permissionTick]);
 
+  // MCP is a per-group switch. When the bit is clear the tab is not added to the
+  // list at all, so the page shows no trace of the feature — not a disabled tab,
+  // not an empty panel, nothing. The backend independently refuses the endpoint,
+  // so this is presentation only.
+  const mcpEnabled = useMemo(() => {
+    const user = SessionManager.currentLoginOrNull();
+    let enabled = false;
+    if (user && user.user.group?.permission) {
+      const bs = new Boolset(user.user.group.permission);
+      enabled = bs.enabled(GroupPermission.mcp);
+    }
+
+    return enabled;
+  }, [permissionTick]);
+
   const tabs = useMemo(() => {
     const res = [];
     if (webDavEnabled) {
@@ -91,6 +108,12 @@ const Devices = () => {
       res.push({
         label: t("application:setting.ftpAccounts"),
         value: DevicePageTab.Ftp,
+      });
+    }
+    if (mcpEnabled) {
+      res.push({
+        label: t("application:setting.mcpAgents"),
+        value: DevicePageTab.Mcp,
       });
     }
     if (appPromotion) {
@@ -106,11 +129,17 @@ const Devices = () => {
       });
     }
     return res;
-  }, [webDavEnabled, ftpEnabled, appPromotion, desktopAppPromotion]);
+  }, [webDavEnabled, ftpEnabled, mcpEnabled, appPromotion, desktopAppPromotion]);
 
   const [tab, setTab] = useState(
     searchParams.get(PageTabQuery) ??
-      (webDavEnabled ? DevicePageTab.Dav : ftpEnabled ? DevicePageTab.Ftp : DevicePageTab.App),
+      (webDavEnabled
+        ? DevicePageTab.Dav
+        : ftpEnabled
+          ? DevicePageTab.Ftp
+          : mcpEnabled
+            ? DevicePageTab.Mcp
+            : DevicePageTab.App),
   );
 
   useEffect(() => {
@@ -161,10 +190,11 @@ const Devices = () => {
             setCreateAccountDialog={setCreateAccountDialog}
           />
         )}
+        {tab == DevicePageTab.Mcp && mcpEnabled && <McpConnect />}
         {tab == DevicePageTab.App && appPromotion && <AppPromotion />}
         {tab == DevicePageTab.DesktopApp && desktopAppPromotion && <DesktopAppPromotion />}
 
-        {!webDavEnabled && !ftpEnabled && !appPromotion && !desktopAppPromotion && (
+        {!webDavEnabled && !ftpEnabled && !mcpEnabled && !appPromotion && !desktopAppPromotion && (
           <Nothing primary={t("setting.deviceNothing")} />
         )}
       </Container>

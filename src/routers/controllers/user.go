@@ -446,3 +446,50 @@ func ListPublicShare(c *gin.Context) {
 		})
 	}
 }
+
+// UserListAgentTokens lists the caller's MCP agent tokens (metadata only).
+func UserListAgentTokens(c *gin.Context) {
+	res, err := user.ListAgentTokens(c)
+	if err != nil {
+		c.JSON(200, serializer.Err(c, err))
+		c.Abort()
+		return
+	}
+	c.JSON(200, serializer.Response{Data: res})
+}
+
+// UserCreateAgentToken issues a new MCP agent token. The secret in the response
+// is the only time it is ever transmitted.
+func UserCreateAgentToken(c *gin.Context) {
+	service := ParametersFromContext[*user.CreateAgentTokenService](c, user.CreateAgentTokenParamCtx{})
+	res, err := user.CreateAgentToken(service, c)
+	if err != nil {
+		c.JSON(200, serializer.Err(c, err))
+		c.Abort()
+		return
+	}
+	c.JSON(200, serializer.Response{Data: res})
+}
+
+// UserUpdateAgentToken edits an existing token's expiry, scopes or folder roots.
+func UserUpdateAgentToken(c *gin.Context) {
+	service := ParametersFromContext[*user.UpdateAgentTokenService](c, user.UpdateAgentTokenParamCtx{})
+	res, err := user.UpdateAgentToken(service, c)
+	if err != nil {
+		c.JSON(200, serializer.Err(c, err))
+		c.Abort()
+		return
+	}
+	c.JSON(200, serializer.Response{Data: res})
+}
+
+// UserRevokeAgentToken deletes a token record, invalidating it immediately.
+func UserRevokeAgentToken(c *gin.Context) {
+	service := ParametersFromContext[*user.RevokeAgentTokenService](c, user.RevokeAgentTokenParamCtx{})
+	if err := user.RevokeAgentToken(service, c); err != nil {
+		c.JSON(200, serializer.Err(c, err))
+		c.Abort()
+		return
+	}
+	c.JSON(200, serializer.Response{})
+}

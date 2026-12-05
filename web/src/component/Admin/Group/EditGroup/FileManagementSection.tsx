@@ -185,10 +185,20 @@ const FileManagementSection = () => {
 
   const onAllowFtpChange = useCallback(
     (e: React.ChangeEvent<HTMLInputElement>) => {
-      setGroup((p: GroupEnt) => ({
-        ...p,
-        permissions: new Boolset(p.permissions).set(GroupPermission.ftp, e.target.checked).toString(),
-      }));
+      setGroup((p: GroupEnt) => {
+        let bits = new Boolset(p.permissions).set(GroupPermission.ftp, e.target.checked);
+        // Turning FTP off must also drop its sub-permissions. Otherwise the
+        // group keeps "FTP disabled but realname-FTP allowed", and re-enabling
+        // FTP later silently restores permissions the admin had not re-granted.
+        // WebDAV's parent switch leaves its sub-switches alone because those are
+        // rendered inside a Collapse that is unreachable while it is off; FTP's
+        // realname toggle lives in a different section, so it can be flipped
+        // independently and needs the explicit cleanup.
+        if (!e.target.checked) {
+          bits = bits.set(GroupPermission.ftp_proxy, false).set(GroupPermission.realname_ftp, false);
+        }
+        return { ...p, permissions: bits.toString() };
+      });
     },
     [setGroup],
   );
@@ -209,6 +219,24 @@ const FileManagementSection = () => {
         ...p,
         permissions: new Boolset(p.permissions).set(GroupPermission.realname_ftp, e.target.checked).toString(),
       }));
+    },
+    [setGroup],
+  );
+
+  const onAllowMcpChange = useCallback(
+    (e: React.ChangeEvent<HTMLInputElement>) => {
+      setGroup((p: GroupEnt) => {
+        let bits = new Boolset(p.permissions).set(GroupPermission.mcp, e.target.checked);
+        // Same reasoning as the FTP parent switch: realname_mcp is rendered in
+        // the real-name section, which is not nested under this Collapse, so it
+        // can be flipped while MCP is off. Leaving it set would mean "MCP
+        // disabled but real-name MCP required", and re-enabling MCP would
+        // silently restore a restriction the admin never re-granted.
+        if (!e.target.checked) {
+          bits = bits.set(GroupPermission.realname_mcp, false);
+        }
+        return { ...p, permissions: bits.toString() };
+      });
     },
     [setGroup],
   );
@@ -335,6 +363,15 @@ const FileManagementSection = () => {
                 </SettingForm>
               </Stack>
             </Collapse>
+            <SettingForm lgWidth={5}>
+              <FormControl fullWidth>
+                <FormControlLabel
+                  control={<Switch checked={permission.enabled(GroupPermission.mcp)} onChange={onAllowMcpChange} />}
+                  label={t("group.allowMcp")}
+                />
+                <NoMarginHelperText>{t("group.allowMcpDes")}</NoMarginHelperText>
+              </FormControl>
+            </SettingForm>
             <SettingForm lgWidth={5}>
               <FormControl fullWidth>
                 <FormControlLabel
