@@ -51,7 +51,10 @@ const FileMetadata = () => {
   };
   return (
     <TableContainer component={StyledTableContainerPaper} sx={{ maxHeight: "300px" }}>
-      <Table size="small" stickyHeader sx={{ width: "100%", tableLayout: "fixed" }}>
+      {/* minWidth: width:100% + tableLayout:"fixed" without a minWidth pins the
+          table to the dialog, so the declared pixel columns were proportionally
+          squeezed and the wrapped text raised every row. */}
+      <Table size="small" stickyHeader sx={{ width: "100%", minWidth: 500, tableLayout: "fixed" }}>
         <TableHead>
           <TableRow>
             <NoWrapTableCell width={150}>{t("file.key")}</NoWrapTableCell>

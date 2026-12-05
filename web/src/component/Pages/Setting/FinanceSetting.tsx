@@ -104,7 +104,10 @@ const CreditChangeTable = () => {
                   </Typography>
                 </TableCell>
                 <TableCell component="th" scope="row">
-                  <TimeBadge datetime={change.changed_at ?? change.created_at} variant="inherit" />
+                  {/* TimeBadge renders a plain span, so a long relative time in
+                      a verbose locale could wrap inside the 200px column and
+                      make that one row taller. */}
+                  <TimeBadge datetime={change.changed_at ?? change.created_at} variant="inherit" noWrap />
                 </TableCell>
                 <TableCell component="th" scope="row">
                   <Typography variant="inherit" noWrap>

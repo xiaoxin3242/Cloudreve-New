@@ -34,8 +34,11 @@ const ErrorTable = (props: ErrorTableProps) => {
   return (
     <TableContainer component={StyledTableContainerPaper}>
       {/* Two columns, so fixed layout is enough to stop a long error message
-          from widening the dialog; the second cell wraps instead of overflowing. */}
-      <Table sx={{ width: "100%", tableLayout: "fixed" }} size="small">
+          from widening the dialog; the second cell wraps instead of overflowing.
+          A minWidth is still required: without one the table always equals the
+          dialog width and the 40% object column collapses on a small screen,
+          wrapping the file name one character per line. */}
+      <Table sx={{ width: "100%", minWidth: 420, tableLayout: "fixed" }} size="small">
         <TableHead>
           <TableRow>
             <TableCell sx={{ width: "40%" }}>{t("common:object")}</TableCell>

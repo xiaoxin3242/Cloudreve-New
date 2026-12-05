@@ -35,7 +35,7 @@ import { useAppDispatch, useAppSelector } from "../../../redux/hooks";
 import { confirmOperation } from "../../../redux/thunks/dialog";
 import { loadSiteConfig } from "../../../redux/thunks/site";
 import { formatPrice } from "../../../util";
-import { DenseFilledTextField, DenseSelect, SecondaryButton, StyledTableContainerPaper } from "../../Common/StyledComponents";
+import { DenseFilledTextField, DenseSelect, NoWrapTableCell, NoWrapTypography, SecondaryButton, StyledTableContainerPaper } from "../../Common/StyledComponents";
 import TimeBadge from "../../Common/TimeBadge";
 import UserAvatar from "../../Common/User/UserAvatar";
 import { SquareMenuItem } from "../../FileManager/ContextMenu/ContextMenu";
@@ -375,22 +375,27 @@ const PaymentRow = ({
           disabled={deleting || deleteLoading}
         />
       </TableCell>
-      <TableCell>
+      {/* Every body cell is a NoWrapTableCell: with tableLayout:"fixed" a long
+          order name, trade number or translated status label used to wrap onto
+          a second line and raise the height of that one row. NoWrapTypography
+          adds the ellipsis so an over-long value is clipped instead of spilling
+          into the neighbouring column. */}
+      <NoWrapTableCell>
         <Typography variant="inherit">{payment?.id}</Typography>
-      </TableCell>
-      <TableCell>
-        <Typography variant="inherit">{payment?.name}</Typography>
-      </TableCell>
-      <TableCell>
-        <Typography variant="inherit">
+      </NoWrapTableCell>
+      <NoWrapTableCell>
+        <NoWrapTypography variant="inherit">{payment?.name}</NoWrapTypography>
+      </NoWrapTableCell>
+      <NoWrapTableCell>
+        <NoWrapTypography variant="inherit">
           {labels.product[payment?.product_type ?? ProductType.points]}
-        </Typography>
-      </TableCell>
-      <TableCell>
-        <Typography variant="inherit">{payment?.trade_no}</Typography>
-      </TableCell>
-      <TableCell>
-        <Typography variant="inherit">
+        </NoWrapTypography>
+      </NoWrapTableCell>
+      <NoWrapTableCell>
+        <NoWrapTypography variant="inherit">{payment?.trade_no}</NoWrapTypography>
+      </NoWrapTableCell>
+      <NoWrapTableCell>
+        <NoWrapTypography variant="inherit">
           {payment?.price_mark && payment.price_unit
             ? formatPrice(
                 payment.price_mark,
@@ -399,19 +404,19 @@ const PaymentRow = ({
               )
             : t("application:vas.creditsTotalNum", { num: payment?.price_unit ?? 0 })}
           {` x ${payment?.qyt}`}
-        </Typography>
-      </TableCell>
-      <TableCell sx={{ color: statusColor(payment?.status) }}>
-        <Typography variant="inherit">{labels.status[payment?.status ?? PaymentStatus.created]}</Typography>
-      </TableCell>
-      <TableCell>
-        <Typography variant="inherit">{provider?.name}</Typography>
-      </TableCell>
-      <TableCell>
+        </NoWrapTypography>
+      </NoWrapTableCell>
+      <NoWrapTableCell sx={{ color: statusColor(payment?.status) }}>
+        <NoWrapTypography variant="inherit">{labels.status[payment?.status ?? PaymentStatus.created]}</NoWrapTypography>
+      </NoWrapTableCell>
+      <NoWrapTableCell>
+        <NoWrapTypography variant="inherit">{provider?.name}</NoWrapTypography>
+      </NoWrapTableCell>
+      <NoWrapTableCell>
         {owner?.nick && (
-          <Stack direction="row" alignItems="center" gap={1}>
+          <Stack direction="row" alignItems="center" gap={1} sx={{ minWidth: 0 }}>
             <UserAvatar
-              sx={{ width: 24, height: 24 }}
+              sx={{ width: 24, height: 24, flexShrink: 0 }}
               overwriteTextSize
               user={{
                 id: payment?.user_hash_id ?? "",
@@ -419,9 +424,9 @@ const PaymentRow = ({
                 created_at: owner.created_at,
               }}
             />
-            <Typography variant="inherit">
+            <Typography variant="inherit" sx={{ minWidth: 0 }}>
               <Link
-                sx={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}
+                sx={{ display: "block", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}
                 onClick={handleUserClick}
                 underline="hover"
                 href="#/"
@@ -431,13 +436,13 @@ const PaymentRow = ({
             </Typography>
           </Stack>
         )}
-      </TableCell>
-      <TableCell>
+      </NoWrapTableCell>
+      <NoWrapTableCell>
         <Typography variant="inherit">
           <TimeBadge datetime={payment?.created_at ?? ""} variant="inherit" timeAgoThreshold={0} />
         </Typography>
-      </TableCell>
-      <TableCell>
+      </NoWrapTableCell>
+      <NoWrapTableCell>
         <Stack direction="row" alignItems="center" gap={1}>
           {(payment?.status === PaymentStatus.created ||
             payment?.status === PaymentStatus.paid ||
@@ -460,7 +465,7 @@ const PaymentRow = ({
             <Delete fontSize="small" />
           </IconButton>
         </Stack>
-      </TableCell>
+      </NoWrapTableCell>
     </TableRow>
   );
 };
@@ -640,7 +645,12 @@ const PaymentList = () => {
           </Stack>
         )}
         <TableContainer component={StyledTableContainerPaper} sx={{ mt: 2 }}>
-          <Table size="small" stickyHeader sx={{ width: "100%", tableLayout: "fixed" }}>
+          {/* minWidth is what makes the declared pixel widths meaningful: with
+              tableLayout:"fixed" and width:100% but no minWidth, the table always
+              equals the container, so the browser proportionally shrank all eleven
+              columns on a narrow screen and every cell wrapped onto several lines,
+              stretching the rows. minWidth lets the container scroll instead. */}
+          <Table size="small" stickyHeader sx={{ width: "100%", minWidth: 1490, tableLayout: "fixed" }}>
             <TableHead>
               <TableRow>
                 <TableCell padding="checkbox" sx={{ width: "36px!important" }} width={50}>

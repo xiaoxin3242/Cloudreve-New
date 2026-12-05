@@ -177,7 +177,10 @@ const EmojiList = memo(({ config, onChange }: EmojiListProps) => {
         {render && Object.keys(configParsed ?? {}).length > 0 && (
           <DndProvider backend={HTML5Backend}>
             <TableContainer sx={{ mt: 1, maxHeight: 440 }} component={StyledTableContainerPaper}>
-              <Table stickyHeader sx={{ width: "100%", tableLayout: "fixed" }} size="small">
+              {/* minWidth: width:100% + tableLayout:"fixed" without a minWidth
+                  pins the table to the container, so the declared pixel columns
+                  were rescaled proportionally and the wrapped text raised rows. */}
+              <Table stickyHeader sx={{ width: "100%", minWidth: 364, tableLayout: "fixed" }} size="small">
                 <TableHead>
                   <TableRow>
                     <NoWrapTableCell width={64}>{t("settings.category")}</NoWrapTableCell>

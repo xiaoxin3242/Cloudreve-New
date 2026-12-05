@@ -174,7 +174,11 @@ const ViewerGroupRow = memo(({ group, index, onDelete, onGroupChange, dndType }:
       <AccordionDetails sx={{ display: "block" }}>
         <DndProvider backend={HTML5Backend}>
           <TableContainer sx={{ mt: 1, maxHeight: 440 }}>
-            <Table stickyHeader sx={{ width: "100%", tableLayout: "fixed" }} size="small">
+            {/* minWidth: width:100% + tableLayout:"fixed" without a minWidth
+                pins the table to the container, so the nine declared pixel
+                columns were proportionally squeezed on narrow screens and the
+                wrapped text raised every row. */}
+            <Table stickyHeader sx={{ width: "100%", minWidth: 1128, tableLayout: "fixed" }} size="small">
               <TableHead>
                 <TableRow>
                   <NoWrapTableCell width={64}>{t("settings.icon")}</NoWrapTableCell>

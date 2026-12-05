@@ -335,40 +335,46 @@ const OrdersPanel = ({
             ))}
           </Box>
           <TableContainer component={StyledTableContainerPaper}>
-            <Table size="small" stickyHeader sx={{ minWidth: 900, tableLayout: "fixed" }}>
+            {/* The old 900px budget gave the status column 9% (81px) and the
+                actions column 12% (108px), which cannot hold a translated status
+                chip plus a promotion badge, or two buttons plus a hint. Those
+                cells wrapped and made the rows taller than their neighbours, so
+                the percentages now reserve room for the widest content and the
+                total is pinned by minWidth: 1060 instead of 900. */}
+            <Table size="small" stickyHeader sx={{ minWidth: 1060, tableLayout: "fixed" }}>
               <TableHead>
                 <TableRow sx={{ bgcolor: "action.hover" }}>
-                  <TableCell sx={{ width: "20%", px: 1, py: 1 }}>
+                  <TableCell sx={{ width: "19%", px: 1, py: 1 }}>
                     <NoWrapTypography variant="body2" fontWeight={600}>
                       {t("application:refund.orderName")}
                     </NoWrapTypography>
                   </TableCell>
-                  <TableCell sx={{ width: "22%", px: 1, py: 1 }}>
+                  <TableCell sx={{ width: "18%", px: 1, py: 1 }}>
                     <NoWrapTypography variant="body2" fontWeight={600}>
                       {t("application:refund.orderNo")}
                     </NoWrapTypography>
                   </TableCell>
-                  <TableCell sx={{ width: "9%", px: 1, py: 1 }}>
+                  <TableCell sx={{ width: "10%", px: 1, py: 1 }}>
                     <NoWrapTypography variant="body2" fontWeight={600}>
                       {t("application:refund.amount")}
                     </NoWrapTypography>
                   </TableCell>
-                  <TableCell sx={{ width: "10%", px: 1, py: 1 }}>
+                  <TableCell sx={{ width: "15%", px: 1, py: 1 }}>
                     <NoWrapTypography variant="body2" fontWeight={600}>
                       {t("application:refund.statusLabel")}
                     </NoWrapTypography>
                   </TableCell>
-                  <TableCell sx={{ width: "11%", px: 1, py: 1 }}>
+                  <TableCell sx={{ width: "10%", px: 1, py: 1 }}>
                     <NoWrapTypography variant="body2" fontWeight={600}>
                       {t("application:refund.provider")}
                     </NoWrapTypography>
                   </TableCell>
-                  <TableCell sx={{ width: "16%", px: 1, py: 1 }}>
+                  <TableCell sx={{ width: "13%", px: 1, py: 1 }}>
                     <NoWrapTypography variant="body2" fontWeight={600}>
                       {t("application:refund.createdAt")}
                     </NoWrapTypography>
                   </TableCell>
-                  <TableCell sx={{ width: "12%", px: 1, py: 1 }}>
+                  <TableCell sx={{ width: "15%", px: 1, py: 1 }}>
                     <NoWrapTypography variant="body2" fontWeight={600}>
                       {t("application:refund.actions")}
                     </NoWrapTypography>
@@ -540,8 +546,17 @@ const OrderRow = ({
         </NoWrapTypography>
       </TableCell>
       <TableCell sx={{ px: 1 }}>
-        <Stack direction="row" alignItems="center" spacing={0.5} useFlexGap sx={{ minWidth: 0, flexWrap: "wrap" }}>
-          <Chip size="small" color={status.color} label={t(status.labelKey)} />
+        {/* flexWrap:"wrap" made the promotion badge drop to a second line inside
+            the cell on narrow screens, which doubled the height of exactly those
+            rows. The chips are clipped instead of wrapped so every row keeps the
+            same height. */}
+        <Stack direction="row" alignItems="center" spacing={0.5} useFlexGap sx={{ minWidth: 0 }}>
+          <Chip
+            size="small"
+            color={status.color}
+            label={t(status.labelKey)}
+            sx={{ maxWidth: "100%", "& .MuiChip-label": { overflow: "hidden", textOverflow: "ellipsis" } }}
+          />
           {order.promotion_confirm_status === "pending" ? (
             <Tooltip
               title={
@@ -553,11 +568,23 @@ const OrderRow = ({
               }
               enterDelay={400}
             >
-              <Chip size="small" variant="outlined" color="warning" label={t("application:promotion.confirmPending")} />
+              <Chip
+                size="small"
+                variant="outlined"
+                color="warning"
+                label={t("application:promotion.confirmPending")}
+                sx={{ flexShrink: 0 }}
+              />
             </Tooltip>
           ) : null}
           {order.promotion_confirm_status === "confirmed" ? (
-            <Chip size="small" variant="outlined" color="success" label={t("application:promotion.confirmed")} />
+            <Chip
+              size="small"
+              variant="outlined"
+              color="success"
+              label={t("application:promotion.confirmed")}
+              sx={{ flexShrink: 0 }}
+            />
           ) : null}
         </Stack>
       </TableCell>
@@ -576,24 +603,34 @@ const OrderRow = ({
         </Tooltip>
       </TableCell>
       <TableCell sx={{ px: 1 }} onClick={(event) => event.stopPropagation()}>
-        <Stack direction="row" spacing={0.5} alignItems="center" useFlexGap sx={{ flexWrap: "wrap", rowGap: 0.5 }}>
+        {/* Only one action is ever rendered at a time (the conditions below are
+            mutually exclusive), so wrapping was never needed - but it still
+            kicked in once the translated button label exceeded the column and
+            pushed the row to two lines. nowrap keeps the row single-height. */}
+        <Stack direction="row" spacing={0.5} alignItems="center" useFlexGap sx={{ flexWrap: "nowrap", minWidth: 0 }}>
           {order.refund_status === "pending" && order.refund_id ? (
-            <LoadingButton size="small" variant="outlined" loading={canceling} onClick={cancel}>
+            <LoadingButton size="small" variant="outlined" loading={canceling} onClick={cancel} sx={{ flexShrink: 0 }}>
               {t("application:refund.cancelRequest")}
             </LoadingButton>
           ) : null}
           {order.promotion_confirm_status === "pending" && !order.refund_status ? (
-            <Button size="small" variant="outlined" color="primary" onClick={onConfirm}>
+            <Button size="small" variant="outlined" color="primary" onClick={onConfirm} sx={{ flexShrink: 0 }}>
               {t("application:promotion.confirmAction")}
             </Button>
           ) : null}
           {order.promotion_confirm_status === "confirmed" && !order.refund_status ? (
             <Tooltip title={noRefundNotice} enterDelay={400}>
-              <Chip size="small" variant="outlined" color="success" label={t("application:promotion.confirmedNoRefund")} />
+              <Chip
+                size="small"
+                variant="outlined"
+                color="success"
+                label={t("application:promotion.confirmedNoRefund")}
+                sx={{ maxWidth: "100%", "& .MuiChip-label": { overflow: "hidden", textOverflow: "ellipsis" } }}
+              />
             </Tooltip>
           ) : null}
           {!order.refund_status && order.calc_eligible && order.promotion_confirm_status !== "confirmed" ? (
-            <Button size="small" variant="contained" onClick={onRefund}>
+            <Button size="small" variant="contained" onClick={onRefund} sx={{ flexShrink: 0 }}>
               {t("application:refund.requestRefund")}
             </Button>
           ) : null}

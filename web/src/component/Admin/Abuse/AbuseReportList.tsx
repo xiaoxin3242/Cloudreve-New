@@ -222,7 +222,11 @@ const AbuseReportList = () => {
         <UserDialog open={userDialogOpen} onClose={() => setUserDialogOpen(false)} userID={userDialogID} />
         <ShareDialog open={shareDialogOpen} onClose={() => setShareDialogOpen(false)} shareID={shareDialogID} />
         <TableContainer component={StyledTableContainerPaper} sx={{ mt: 2 }}>
-          <Table size="small" stickyHeader sx={{ width: "100%", tableLayout: "fixed" }}>
+          {/* minWidth: width:100% + tableLayout:"fixed" without a minWidth keeps
+              the table exactly as wide as the container, so the nine declared
+              pixel columns were shrunk proportionally on a narrow screen and the
+              wrapped text stretched the rows. */}
+          <Table size="small" stickyHeader sx={{ width: "100%", minWidth: 1170, tableLayout: "fixed" }}>
             <TableHead>
               <TableRow>
                 <TableCell padding="checkbox" sx={{ width: "36px!important" }} width={50}>

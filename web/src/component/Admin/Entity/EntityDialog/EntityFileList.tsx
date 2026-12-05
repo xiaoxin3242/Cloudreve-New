@@ -41,7 +41,10 @@ const EntityFileList = ({ files, userHashIDMap }: { files: File[]; userHashIDMap
       <UserDialog open={userDialogOpen} onClose={() => setUserDialogOpen(false)} userID={userDialogID} />
       <FileDialog open={fileDialogOpen} onClose={() => setFileDialogOpen(false)} fileID={fileDialogID} />
       <TableContainer component={StyledTableContainerPaper} sx={{ maxHeight: "300px" }}>
-        <Table size="small" stickyHeader sx={{ width: "100%", tableLayout: "fixed" }}>
+        {/* minWidth: width:100% + tableLayout:"fixed" without a minWidth pins
+            the table to the dialog, so the declared pixel columns were
+            proportionally squeezed and the wrapped text raised every row. */}
+        <Table size="small" stickyHeader sx={{ width: "100%", minWidth: 690, tableLayout: "fixed" }}>
           <TableHead>
             <TableRow>
               <NoWrapTableCell width={90}>{t("group.#")}</NoWrapTableCell>

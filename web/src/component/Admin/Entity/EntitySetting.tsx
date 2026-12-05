@@ -232,7 +232,12 @@ const EntitySetting = () => {
           </Stack>
         )}
         <TableContainer component={StyledTableContainerPaper} sx={{ mt: 2 }}>
-          <Table size="small" stickyHeader sx={{ width: "100%", tableLayout: "fixed" }}>
+          {/* minWidth: tableLayout:"fixed" with width:100% and no minWidth makes
+              the table equal the container at every size, so ten columns were
+              proportionally squeezed and their text wrapped, raising row height.
+              The declared pixel widths only take effect once the table can be
+              wider than the viewport and scroll inside the container. */}
+          <Table size="small" stickyHeader sx={{ width: "100%", minWidth: 1290, tableLayout: "fixed" }}>
             <TableHead>
               <TableRow>
                 <TableCell padding="checkbox" sx={{ width: "36px!important" }} width={50}>

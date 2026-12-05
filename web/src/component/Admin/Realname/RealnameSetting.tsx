@@ -53,7 +53,7 @@ import { copyToClipboard, formatPrice } from "../../../util/index.ts";
 import PageContainer from "../../Pages/PageContainer.tsx";
 import PageHeader from "../../Pages/PageHeader.tsx";
 import ResponsiveTabs from "../../Common/ResponsiveTabs.tsx";
-import { StyledTableContainerPaper } from "../../Common/StyledComponents.tsx";
+import { NoWrapTableCell, NoWrapTypography, StyledTableContainerPaper } from "../../Common/StyledComponents.tsx";
 import TablePagination from "../Common/TablePagination.tsx";
 import { SavingFloat } from "../Settings/SettingWrapper.tsx";
 
@@ -613,7 +613,13 @@ const TemplateTab = () => {
         </Alert>
       )}
       <TableContainer component={StyledTableContainerPaper}>
-        <Table size="small" stickyHeader sx={{ minWidth: 680, tableLayout: "fixed" }}>
+        {/* minWidth must be >= the sum of the declared column widths (830px),
+            otherwise fixed layout still hands the table a narrower box than its
+            columns need and the browser shrinks every column proportionally -
+            which is what wrapped the method list and the validity text onto a
+            second line and stretched the row. At 830 the container scrolls
+            horizontally on a narrow screen instead of squeezing the cells. */}
+        <Table size="small" stickyHeader sx={{ minWidth: 830, tableLayout: "fixed" }}>
           <TableHead>
             <TableRow>
               <TableCell width={160}>{t("realname.colName")}</TableCell>
@@ -629,32 +635,52 @@ const TemplateTab = () => {
           <TableBody>
             {templates.map((tpl) => (
               <TableRow key={tpl.id}>
-                <TableCell>{tpl.name}</TableCell>
-                <TableCell>{tpl.provider}</TableCell>
-                <TableCell>{tpl.methods.map((m) => (methodNames[m] ? t(methodNames[m]) : m)).join(" / ")}</TableCell>
-                <TableCell align="right">
-                  {tpl.price === 0
-                    ? t("realname.free")
-                    : tpl.price_unit === "payment"
-                      ? formatPrice(
-                          paymentSetting?.currency_mark ?? "¥",
-                          tpl.price,
-                          paymentSetting?.currency_unit ?? 100,
-                        )
-                      : `${tpl.price} ${priceUnits[tpl.price_unit] ? t(priceUnits[tpl.price_unit]) : tpl.price_unit}`}
-                </TableCell>
-                <TableCell align="right">{tpl.free_count}</TableCell>
-                <TableCell align="right">
-                  {tpl.valid_months === 0 ? t("realname.permanent") : t("realname.months", { count: tpl.valid_months })}
-                </TableCell>
-                <TableCell>
+                {/* NoWrapTableCell + NoWrapTypography (the project's standard
+                    pair) keep a long template name or a long "face / idcard /
+                    bankcard" method list on one line and clip it with an
+                    ellipsis. Plain TableCell let the text wrap, which is what
+                    made a single row twice as tall as its neighbours. */}
+                <NoWrapTableCell>
+                  <NoWrapTypography variant="inherit">{tpl.name}</NoWrapTypography>
+                </NoWrapTableCell>
+                <NoWrapTableCell>
+                  <NoWrapTypography variant="inherit">{tpl.provider}</NoWrapTypography>
+                </NoWrapTableCell>
+                <NoWrapTableCell>
+                  <NoWrapTypography variant="inherit">
+                    {tpl.methods.map((m) => (methodNames[m] ? t(methodNames[m]) : m)).join(" / ")}
+                  </NoWrapTypography>
+                </NoWrapTableCell>
+                <NoWrapTableCell align="right">
+                  <NoWrapTypography variant="inherit">
+                    {tpl.price === 0
+                      ? t("realname.free")
+                      : tpl.price_unit === "payment"
+                        ? formatPrice(
+                            paymentSetting?.currency_mark ?? "¥",
+                            tpl.price,
+                            paymentSetting?.currency_unit ?? 100,
+                          )
+                        : `${tpl.price} ${priceUnits[tpl.price_unit] ? t(priceUnits[tpl.price_unit]) : tpl.price_unit}`}
+                  </NoWrapTypography>
+                </NoWrapTableCell>
+                <NoWrapTableCell align="right">
+                  <NoWrapTypography variant="inherit">{tpl.free_count}</NoWrapTypography>
+                </NoWrapTableCell>
+                <NoWrapTableCell align="right">
+                  <NoWrapTypography variant="inherit">
+                    {tpl.valid_months === 0 ? t("realname.permanent") : t("realname.months", { count: tpl.valid_months })}
+                  </NoWrapTypography>
+                </NoWrapTableCell>
+                <NoWrapTableCell>
                   <Chip
                     size="small"
                     label={tpl.enabled ? t("realname.enabledTag") : t("realname.disabledTag")}
                     color={tpl.enabled ? "success" : "default"}
+                    sx={{ maxWidth: "100%", "& .MuiChip-label": { overflow: "hidden", textOverflow: "ellipsis" } }}
                   />
-                </TableCell>
-                <TableCell align="right">
+                </NoWrapTableCell>
+                <NoWrapTableCell align="right">
                   <Button
                     size="small"
                     onClick={() => {
@@ -667,7 +693,7 @@ const TemplateTab = () => {
                   <IconButton size="small" onClick={() => setDeleteTarget(tpl)}>
                     <Delete fontSize="small" />
                   </IconButton>
-                </TableCell>
+                </NoWrapTableCell>
               </TableRow>
             ))}
             {templates.length === 0 && !templateLoading && (
@@ -1260,8 +1286,11 @@ const RecordTab = () => {
       )}
 
       <TableContainer component={StyledTableContainerPaper}>
-        {/* minWidth + fixed 布局：窄屏下横向滚动，长邮箱/模板名不再撑高行高或溢出重叠 */}
-        <Table size="small" stickyHeader sx={{ minWidth: 1080, tableLayout: "fixed" }}>
+        {/* 1168 = 48 + 200 + 220 + 110 + 140 + 110 + 160 + 180, the sum of the
+            declared column widths. A smaller minWidth let fixed layout crush the
+            columns below their declared size on narrow screens, so the masked
+            name/id-card pair and the timestamp wrapped and the rows grew taller. */}
+        <Table size="small" stickyHeader sx={{ minWidth: 1168, tableLayout: "fixed" }}>
           <TableHead>
             <TableRow>
               <TableCell padding="checkbox" width={48}>
@@ -1304,37 +1333,46 @@ const RecordTab = () => {
                     }
                   />
                 </TableCell>
-                <TableCell>
-                  <Typography
+                <NoWrapTableCell>
+                  <NoWrapTypography
                     variant="inherit"
-                    noWrap
                     title={item.user_name || item.user_email || (item.user_id ? String(item.user_id) : "")}
                   >
                     {item.user_name || item.user_email || item.user_id}
-                  </Typography>
-                </TableCell>
-                <TableCell>
-                  <Typography
+                  </NoWrapTypography>
+                </NoWrapTableCell>
+                <NoWrapTableCell>
+                  <NoWrapTypography
                     variant="inherit"
-                    noWrap
                     title={item.template_name || (item.template_id ? String(item.template_id) : "")}
                   >
                     {item.template_name || `#${item.template_id}`}
-                  </Typography>
-                </TableCell>
-                <TableCell>
-                  <Stack direction="row" spacing={0.5} alignItems="center" flexWrap="wrap">
+                  </NoWrapTypography>
+                </NoWrapTableCell>
+                <NoWrapTableCell>
+                  {/* flexWrap:"wrap" let the "valid" badge drop onto a second line
+                      inside the cell, which raised the row height; the chips are
+                      small enough to stay side by side, and the cell clips them
+                      with an ellipsis instead of growing. */}
+                  <Stack direction="row" spacing={0.5} alignItems="center" sx={{ minWidth: 0 }}>
                     <Chip
                       size="small"
                       label={statusNames[item.status ?? ""] ? t(statusNames[item.status ?? ""]) : item.status}
+                      sx={{ maxWidth: "100%", "& .MuiChip-label": { overflow: "hidden", textOverflow: "ellipsis" } }}
                     />
                     {/* 聚合视图里最新一次尝试可能失败，但用户仍持有有效实名 */}
                     {grouped && item.has_valid_verification && item.status !== "verified" && (
-                      <Chip size="small" variant="outlined" color="success" label={t("realname.validBadge")} />
+                      <Chip
+                        size="small"
+                        variant="outlined"
+                        color="success"
+                        label={t("realname.validBadge")}
+                        sx={{ flexShrink: 0 }}
+                      />
                     )}
                   </Stack>
-                </TableCell>
-                <TableCell>
+                </NoWrapTableCell>
+                <NoWrapTableCell>
                   {item.renewal ? (
                     <Tooltip
                       title={t("realname.renewalHint", {
@@ -1347,30 +1385,30 @@ const RecordTab = () => {
                   ) : item.paid ? (
                     <Chip size="small" label={t("realname.paidState")} />
                   ) : item.status === "pending_payment" ? (
-                    <Typography variant="body2" color="text.secondary">
+                    <NoWrapTypography variant="body2" color="text.secondary">
                       {t("realname.pendingPaymentState")}
-                    </Typography>
+                    </NoWrapTypography>
                   ) : (
-                    <Typography variant="body2" color="text.secondary">
+                    <NoWrapTypography variant="body2" color="text.secondary">
                       {t("realname.freeState")}
-                    </Typography>
+                    </NoWrapTypography>
                   )}
-                </TableCell>
-                <TableCell>
-                  <Typography variant="inherit" noWrap>
+                </NoWrapTableCell>
+                <NoWrapTableCell>
+                  <NoWrapTypography variant="inherit">
                     {methodNames[item.method ?? ""] ? t(methodNames[item.method ?? ""]) : item.method}
-                  </Typography>
-                </TableCell>
-                <TableCell>
-                  <Typography variant="inherit" noWrap>
+                  </NoWrapTypography>
+                </NoWrapTableCell>
+                <NoWrapTableCell>
+                  <NoWrapTypography variant="inherit">
                     {item.real_name_mask} {item.id_card_mask}
-                  </Typography>
-                </TableCell>
-                <TableCell>
-                  <Typography variant="inherit" noWrap>
+                  </NoWrapTypography>
+                </NoWrapTableCell>
+                <NoWrapTableCell>
+                  <NoWrapTypography variant="inherit">
                     {item.verified_at ? new Date(item.verified_at).toLocaleString() : "-"}
-                  </Typography>
-                </TableCell>
+                  </NoWrapTypography>
+                </NoWrapTableCell>
               </TableRow>
             ))}
             {items.length === 0 && !recordLoading && (

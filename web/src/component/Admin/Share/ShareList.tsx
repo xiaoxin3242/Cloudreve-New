@@ -230,7 +230,11 @@ const ShareList = () => {
           </Stack>
         )}
         <TableContainer component={StyledTableContainerPaper} sx={{ mt: 2 }}>
-          <Table size="small" stickyHeader sx={{ width: "100%", tableLayout: "fixed" }}>
+          {/* minWidth: without it, width:100% + tableLayout:"fixed" pins the
+              table to the container, so the ten declared pixel widths were
+              rescaled proportionally on narrow screens and the wrapped text
+              raised every row. minWidth lets the container scroll instead. */}
+          <Table size="small" stickyHeader sx={{ width: "100%", minWidth: 1390, tableLayout: "fixed" }}>
             <TableHead>
               <TableRow>
                 <TableCell padding="checkbox" sx={{ width: "36px!important" }} width={50}>

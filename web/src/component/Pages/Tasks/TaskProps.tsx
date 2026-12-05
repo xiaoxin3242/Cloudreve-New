@@ -61,7 +61,10 @@ export const getTaskStatusText = (status: TaskStatus, t: TFunction) => {
     case TaskStatus.completed:
       return t("application:setting.finished");
     default:
-      return t("application:uplaoder.unknownStatus");
+      // "uplaoder" was a typo that silently rendered the raw key: the real
+      // namespace is "uploader", so the lookup always missed and fell through
+      // to the fallback language, which also missed.
+      return t("application:uploader.unknownStatus");
   }
 };
 

@@ -111,7 +111,11 @@ const GroupSetting = () => {
           </SecondaryButton>
         </Stack>
         <TableContainer component={StyledTableContainerPaper} sx={{ mt: 2 }}>
-          <Table size="small" stickyHeader sx={{ width: "100%", tableLayout: "fixed" }}>
+          {/* minWidth: width:100% + tableLayout:"fixed" without a minWidth keeps
+              the table at container width, so the declared pixel columns were
+              proportionally squeezed on narrow screens and the wrapped text
+              raised every row. */}
+          <Table size="small" stickyHeader sx={{ width: "100%", minWidth: 850, tableLayout: "fixed" }}>
             <TableHead>
               <TableRow>
                 <NoWrapTableCell width={50} sortDirection={orderById ? direction : false}>

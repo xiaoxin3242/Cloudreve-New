@@ -463,10 +463,15 @@ const FileViewerEditDialog = ({ viewer, onChange, open, onClose }: FileViewerEdi
               {viewerShadowed?.templates && viewerShadowed.templates.length > 0 && (
                 <DndProvider backend={HTML5Backend}>
                   <TableContainer sx={{ mt: 1, maxHeight: 440 }} component={StyledTableContainerPaper}>
+                    {/* minWidth: width:100% + tableLayout:"fixed" without a
+                        minWidth pins the table to the dialog, so the declared
+                        pixel columns were rescaled proportionally and the
+                        wrapped text raised rows. */}
                     <Table
                       stickyHeader
                       sx={{
                         width: "100%",
+                        minWidth: 400,
                         maxHeight: 300,
                         tableLayout: "fixed",
                       }}

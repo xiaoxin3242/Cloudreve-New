@@ -257,7 +257,11 @@ const AuditLogList = () => {
           eventID={detailID}
         />
         <TableContainer component={StyledTableContainerPaper} sx={{ mt: 2 }}>
-          <Table size="small" stickyHeader sx={{ width: "100%", tableLayout: "fixed" }}>
+          {/* minWidth: width:100% + tableLayout:"fixed" without a minWidth keeps
+              the table at container width, so the eight declared pixel columns
+              were proportionally squeezed on narrow screens and the wrapped text
+              raised every row. */}
+          <Table size="small" stickyHeader sx={{ width: "100%", minWidth: 970, tableLayout: "fixed" }}>
             <TableHead>
               <TableRow>
                 <TableCell padding="checkbox" sx={{ width: "36px!important" }} width={50}>

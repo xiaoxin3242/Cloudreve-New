@@ -320,7 +320,11 @@ const CustomNavItems = ({ value, onChange }: CustomNavItemsProps) => {
 
       <TableContainer component={StyledTableContainerPaper} sx={{ mt: 2 }}>
         <DndProvider backend={HTML5Backend}>
-          <Table size="small" stickyHeader sx={{ width: "100%", tableLayout: "fixed" }}>
+          {/* minWidth: width:100% + tableLayout:"fixed" without a minWidth pins
+              the table to the container, so the declared pixel widths were
+              rescaled proportionally on narrow screens and the wrapped text
+              raised every row. */}
+          <Table size="small" stickyHeader sx={{ width: "100%", minWidth: 870, tableLayout: "fixed" }}>
             <TableHead>
               <TableRow>
                 <NoWrapTableCell width={60}>{t("settings.icon")}</NoWrapTableCell>

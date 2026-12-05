@@ -125,7 +125,10 @@ const Uploader = () => {
       if (e instanceof UploaderError) {
         enqueueSnackbar(e.Message(), { variant: "warning" });
       } else {
-        enqueueSnackbar(t("uploader:unknownError", { msg: e.message }), {
+        // i18n only loads the common/application/dashboard namespaces, so a
+        // bare "uploader:" prefix never resolved and the raw key was rendered
+        // in the toast. The strings live under application.uploader.
+        enqueueSnackbar(t("application:uploader.unknownError", { msg: e.message }), {
           variant: "error",
         });
       }

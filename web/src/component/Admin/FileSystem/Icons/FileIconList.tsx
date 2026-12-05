@@ -108,7 +108,11 @@ const FileIconList = memo(({ config, onChange }: FileIconListProps) => {
     <Box>
       {configParsed?.length > 0 && (
         <TableContainer sx={{ mt: 1, maxHeight: 440 }} component={StyledTableContainerPaper}>
-          <Table stickyHeader sx={{ width: "100%", tableLayout: "fixed" }} size="small">
+          {/* minWidth: width:100% + tableLayout:"fixed" without a minWidth pins
+              the table to the container, so the declared pixel widths were
+              rescaled proportionally on narrow screens and the wrapped text
+              raised every row. */}
+          <Table stickyHeader sx={{ width: "100%", minWidth: 878, tableLayout: "fixed" }} size="small">
             <TableHead>
               <TableRow>
                 <NoWrapTableCell width={64}>{t("settings.icon")}</NoWrapTableCell>

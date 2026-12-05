@@ -46,7 +46,10 @@ const FileEntity = () => {
         onClose={() => setEntityDialogOpen(false)}
         entityID={entityDialogId ?? undefined}
       />
-      <Table size="small" stickyHeader sx={{ width: "100%", tableLayout: "fixed" }}>
+      {/* minWidth: width:100% + tableLayout:"fixed" without a minWidth pins the
+          table to the container, so the declared pixel widths were rescaled
+          proportionally on narrow screens and the wrapped text raised every row. */}
+      <Table size="small" stickyHeader sx={{ width: "100%", minWidth: 1040, tableLayout: "fixed" }}>
         <TableHead>
           <TableRow>
             <NoWrapTableCell width={90}>{t("group.#")}</NoWrapTableCell>

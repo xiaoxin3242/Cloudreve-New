@@ -126,7 +126,10 @@ const DefaultViewerApps = memo(({ config, fileViewers, onChange }: DefaultViewer
       </SecondaryButton>
       {configuredMappings.length > 0 && (
         <TableContainer sx={{ maxHeight: 440 }}>
-          <Table stickyHeader sx={{ width: "100%", tableLayout: "fixed" }} size="small">
+          {/* 120 + 64 are the two fixed columns; without a matching minWidth the
+              fixed layout squeezed the extension column and the viewer select on
+              a narrow panel. */}
+          <Table stickyHeader sx={{ width: "100%", minWidth: 360, tableLayout: "fixed" }} size="small">
             <TableHead>
               <TableRow>
                 <NoWrapTableCell width={120}>{t("settings.ext")}</NoWrapTableCell>
