@@ -86,6 +86,47 @@ export default defineConfig({
       },
     },
     {
+      // Vite compiles its preload helper to `h=function(o){return"/"+o},f={}`:
+      // the modulepreload/stylesheet links it injects for lazy chunks are
+      // root-absolute, so every lazy route preloads its deps from the main
+      // site even when the entry itself is served from an acceleration
+      // domain (and the same chunk then loads a second time from the CDN via
+      // relative imports — two module instances of one file). Rewriting the
+      // helper to consult window.__STATIC_BASE__ (injected into <head> by
+      // the backend when acceleration is on, undefined otherwise) makes
+      // preloads follow whichever host delivered the document. The `||""`
+      // keeps behaviour byte-identical ("/"+o) when acceleration is off.
+      // The trailing `,f={}` (the helper's seen-assets set) is part of Vite
+      // 5.4's fixed emission and makes the match unambiguous — a bare
+      // function returning "/"+arg could theoretically occur elsewhere.
+      name: "static-base-preload-helper",
+      enforce: "post",
+      generateBundle(_options, bundle) {
+        const helper = /(\w+)=function\((\w+)\)\{return"\/"\+\2\},(\w+)=\{\}/g;
+        let patched = 0;
+        for (const file of Object.values(bundle)) {
+          if (file.type === "chunk" && typeof file.code === "string") {
+            const next = file.code.replace(
+              helper,
+              `${"$1"}=function(${"$2"}){return(window.__STATIC_BASE__||"")+"/"+${"$2"}},${"$3"}={}`,
+            );
+            if (next !== file.code) {
+              file.code = next;
+              patched++;
+            }
+          }
+        }
+        // A silent miss would quietly reintroduce double-fetching from two
+        // origins after a Vite upgrade, so fail loudly instead.
+        if (patched === 0) {
+          this.warn(
+            "static-base-preload-helper: Vite preload helper pattern not found; " +
+              "modulepreload URLs will not follow the acceleration domain",
+          );
+        }
+      },
+    },
+    {
       name: "generate-version",
       async writeBundle(outputOptions) {
         const version = {

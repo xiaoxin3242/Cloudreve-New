@@ -2,7 +2,10 @@ package user
 
 import (
 	"encoding/json"
+	"fmt"
+	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/cloudreve/Cloudreve/v4/application/constants"
@@ -58,8 +61,55 @@ type AgentTokenList struct {
 	Tokens  []AgentTokenView `json:"tokens"`
 	// Scopes lists the values a token may be limited to, for the UI pickers.
 	Scopes []string `json:"scopes"`
-	// Endpoint is the absolute URL a client should be pointed at.
-	Endpoint string `json:"endpoint"`
+	// Endpoint is the absolute URL a client should be pointed at. It is the
+	// first entry of Endpoints, kept as a flat field for older frontends.
+	Endpoint  string              `json:"endpoint"`
+	Endpoints []AgentEndpointView `json:"endpoints"`
+}
+
+// AgentEndpointView is one reachable MCP endpoint, rendered like a WebDAV
+// gateway node card. Exactly one entry carries Default: true — the main-site
+// endpoint — and the rest are operator-configured dedicated nodes.
+type AgentEndpointView struct {
+	Url string `json:"url"`
+	// Default marks the main-site endpoint (site URL + /api/v4/mcp), which is
+	// also the one an administrator may switch off entirely.
+	Default bool `json:"default"`
+	// Name is the operator label of a dedicated node; the main-site endpoint
+	// leaves it empty and the frontend renders its own label.
+	Name string `json:"name,omitempty"`
+	// Available is the reachability probe result of a dedicated node; the
+	// main-site endpoint leaves it unset (nil) — the page is served by this
+	// very instance, so probing it adds nothing.
+	Available *bool `json:"available,omitempty"`
+}
+
+// Endpoint probe cache TTL: matches the WebDAV gateway probe cadence.
+const mcpEndpointProbeCacheTTL = 300
+
+// probeMcpEndpoint checks whether a dedicated node's public host responds at
+// all, with a 5-minute KV cache and a short timeout. Any HTTP response
+// (including 401/404) means the domain routes back to this instance; only
+// transport errors mark the node unreachable. Modeled after probeDavGateway.
+func probeMcpEndpoint(c *gin.Context, dep dependency.Dep, domain string) bool {
+	cacheKey := fmt.Sprintf("%s%s", "cr_mcp_endpoint_probe/", domain)
+	if v, ok := dep.KV().Get(cacheKey); ok {
+		if b, ok := v.(bool); ok {
+			return b
+		}
+	}
+
+	client := &http.Client{Timeout: 5 * time.Second}
+	// /api/v4/site/ping is public and served by the same process the MCP
+	// endpoint lives on, so it is the cheapest liveness signal.
+	resp, err := client.Get("https://" + domain + constants.APIPrefix + "/site/ping")
+	alive := err == nil
+	if resp != nil {
+		_ = resp.Body.Close()
+	}
+
+	_ = dep.KV().Set(cacheKey, alive, mcpEndpointProbeCacheTTL)
+	return alive
 }
 
 // AgentRootInput accepts either a bare path string or {"path":..,"enabled":..}.
@@ -314,19 +364,70 @@ func ListAgentTokens(c *gin.Context) (*AgentTokenList, error) {
 		views = append(views, agentTokenView(meta, now))
 	}
 
+	// The endpoint list is order-stable: the main-site endpoint comes first
+	// (when enabled), followed by every enabled dedicated node in configured
+	// order. Endpoint keeps pointing at the first entry for old frontends.
+	endpointViews := make([]*AgentEndpointView, 0, 1)
 	endpoint := ""
-	if base := dep.SettingProvider().SiteURL(c); base != nil {
-		// ResolveReference, not string concatenation: siteURL may carry a
-		// sub-path (https://host/drive) or a trailing slash, and naive
-		// concatenation produced "https://host/driveapi/v4/mcp".
-		endpoint = routes.MasterMcpEndpoint(base).String()
+	cfg := dep.SettingProvider().MCPEndpoint(c)
+	if cfg.DefaultEnabled {
+		if base := dep.SettingProvider().SiteURL(c); base != nil {
+			// ResolveReference, not string concatenation: siteURL may carry a
+			// sub-path (https://host/drive) or a trailing slash, and naive
+			// concatenation produced "https://host/driveapi/v4/mcp".
+			endpointViews = append(endpointViews, &AgentEndpointView{
+				Url:     routes.MasterMcpEndpoint(base).String(),
+				Default: true,
+			})
+		}
+	}
+	for _, d := range cfg.Domains {
+		if !d.Enabled || d.Domain == "" {
+			continue
+		}
+		endpointViews = append(endpointViews, &AgentEndpointView{
+			// auth.AgentEndpointPath, not concatenation onto a path: domains are
+			// bare hosts by validation, so this can only ever produce
+			// https://<host>/api/v4/mcp.
+			Url:  "https://" + d.Domain + auth.AgentEndpointPath,
+			Name: d.Name,
+		})
+	}
+
+	// Probe the dedicated nodes concurrently, like the WebDAV gateway node
+	// list does: a sequential probe would block up to 5s per offline node.
+	var probeWg sync.WaitGroup
+	for _, ep := range endpointViews {
+		if ep.Default {
+			continue
+		}
+		// Url is "https://<domain><AgentEndpointPath>" and domains are bare
+		// hosts, so the domain is the middle segment.
+		host := strings.TrimSuffix(strings.TrimPrefix(ep.Url, "https://"), auth.AgentEndpointPath)
+		probeWg.Add(1)
+		go func(ep *AgentEndpointView, host string) {
+			defer probeWg.Done()
+			alive := probeMcpEndpoint(c, dep, host)
+			ep.Available = &alive
+		}(ep, host)
+	}
+	probeWg.Wait()
+
+	// Deref the probe pointers for the response struct.
+	finalEndpoints := make([]AgentEndpointView, len(endpointViews))
+	for i, ep := range endpointViews {
+		finalEndpoints[i] = *ep
+	}
+	if len(finalEndpoints) > 0 {
+		endpoint = finalEndpoints[0].Url
 	}
 
 	return &AgentTokenList{
-		Enabled:  true,
-		Tokens:   views,
-		Scopes:   []string{types.ScopeFilesRead, types.ScopeFilesWrite, types.ScopeSharesRead, types.ScopeSharesWrite},
-		Endpoint: endpoint,
+		Enabled:   true,
+		Tokens:    views,
+		Scopes:    []string{types.ScopeFilesRead, types.ScopeFilesWrite, types.ScopeSharesRead, types.ScopeSharesWrite},
+		Endpoint:  endpoint,
+		Endpoints: finalEndpoints,
 	}, nil
 }
 

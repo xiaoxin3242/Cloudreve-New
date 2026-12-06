@@ -24,7 +24,7 @@ import { bindMenu, bindTrigger, usePopupState } from "material-ui-popup-state/ho
 import { useTranslation } from "react-i18next";
 import { useSnackbar } from "notistack";
 import { listMcpAgentTokens, revokeMcpAgentToken, updateMcpAgentToken } from "../../../api/api.ts";
-import { AgentTokenList, AgentTokenView } from "../../../api/mcp.ts";
+import { AgentEndpointView, AgentTokenList, AgentTokenView } from "../../../api/mcp.ts";
 import { FileType } from "../../../api/explorer.ts";
 import { useAppDispatch } from "../../../redux/hooks.ts";
 import { copyToClipboard } from "../../../util/index.ts";
@@ -113,6 +113,17 @@ const McpConnect = ({ createDialog, setCreateDialog }: McpConnectProps) => {
   }, [fetchTokens]);
 
   const endpoint = data?.endpoint ?? "";
+  // Every reachable host: the main-site endpoint first (when the admin has not
+  // disabled it), then each dedicated MCP domain. An older backend returns no
+  // list at all — synthesize one from the flat endpoint so the card keeps
+  // rendering exactly one row as before.
+  const endpoints = useMemo<AgentEndpointView[]>(() => {
+    const list = data?.endpoints ?? [];
+    if (list.length > 0) {
+      return list;
+    }
+    return endpoint ? [{ url: endpoint, default: true }] : [];
+  }, [data?.endpoints, endpoint]);
 
   const onRevoke = (token: AgentTokenView) => {
     setBusyId(token.id);
@@ -167,28 +178,68 @@ const McpConnect = ({ createDialog, setCreateDialog }: McpConnectProps) => {
     setEditOpen(true);
   };
 
-  const endpointRow = useMemo(
-    () => (
-      <Box sx={{ display: "flex", alignItems: "center", gap: 0.5, minWidth: 0, maxWidth: "100%" }}>
-        <Tooltip title={endpoint} placement="top">
-          <NoWrapTypography variant="caption" color="text.secondary" sx={{ fontFamily: "monospace" }}>
-            {endpoint}
-          </NoWrapTypography>
-        </Tooltip>
-        <Tooltip title={t("dashboard:mcp.copyEndpoint")}>
-          <IconButton
-            size="small"
-            aria-label={t("dashboard:mcp.copyEndpoint")}
-            onClick={() => copyToClipboard(endpoint)}
-            sx={{ flexShrink: 0, p: 0.25 }}
-          >
-            <CopyOutlined sx={{ fontSize: 16 }} />
-          </IconButton>
-        </Tooltip>
+  // One bordered card per reachable host, laid out like the WebDAV gateway
+  // node cards: a name row with a status chip, then the URL with a one-click
+  // copy. The URL is what users paste into their MCP client config, so the
+  // copy button saves a manual select-and-copy of a long path.
+  const endpointCard = (ep: AgentEndpointView) => {
+    const name =
+      ep.default
+        ? t("dashboard:mcp.endpointDefault")
+        : ep.name ||
+          (() => {
+            // An older backend may omit the name; fall back to the bare host.
+            try {
+              return new URL(ep.url).hostname;
+            } catch {
+              return ep.url;
+            }
+          })();
+    return (
+      <Box
+        key={ep.url}
+        sx={{
+          border: "1px solid " + theme.palette.divider,
+          borderRadius: 1,
+          p: 1.5,
+          display: "flex",
+          flexDirection: "column",
+          gap: 0.75,
+          minWidth: 0,
+        }}
+      >
+        <Box sx={{ display: "flex", alignItems: "center", gap: 1, flexWrap: "wrap", minWidth: 0 }}>
+          <Typography variant="body2" fontWeight={600} sx={{ wordBreak: "break-word", minWidth: 0, flex: "1 1 auto" }}>
+            {name}
+          </Typography>
+          {!ep.default && ep.available !== undefined && (
+            <Chip
+              size="small"
+              color={ep.available ? "success" : "default"}
+              label={t(ep.available ? "davGateway.online" : "davGateway.offline")}
+            />
+          )}
+        </Box>
+        <Box sx={{ display: "flex", alignItems: "center", gap: 0.5, minWidth: 0 }}>
+          <Tooltip title={ep.url} placement="top">
+            <NoWrapTypography variant="caption" color="text.secondary" sx={{ fontFamily: "monospace" }}>
+              {ep.url}
+            </NoWrapTypography>
+          </Tooltip>
+          <Tooltip title={t("dashboard:mcp.copyEndpoint")}>
+            <IconButton
+              size="small"
+              aria-label={t("dashboard:mcp.copyEndpoint")}
+              onClick={() => copyToClipboard(ep.url)}
+              sx={{ flexShrink: 0, p: 0.25 }}
+            >
+              <CopyOutlined sx={{ fontSize: 16 }} />
+            </IconButton>
+          </Tooltip>
+        </Box>
       </Box>
-    ),
-    [endpoint, t],
-  );
+    );
+  };
 
   if (loading && !data) {
     return (
@@ -211,6 +262,7 @@ const McpConnect = ({ createDialog, setCreateDialog }: McpConnectProps) => {
     <Box>
       <McpTokenDialog
         open={createDialog}
+        endpoint={endpoint}
         onClose={() => setCreateDialog(false)}
         onTokenAdded={(token) => setData((prev) => (prev ? { ...prev, tokens: [token, ...prev.tokens] } : prev))}
       />
@@ -239,22 +291,15 @@ const McpConnect = ({ createDialog, setCreateDialog }: McpConnectProps) => {
         <Typography variant="body2" color="text.secondary" sx={{ mb: 1, wordBreak: "break-word" }}>
           {t("dashboard:mcp.description")}
         </Typography>
-        <Box
-          sx={{
-            border: "1px solid " + theme.palette.divider,
-            borderRadius: 1,
-            p: 1.5,
-            minWidth: 0,
-          }}
-        >
-          <Typography variant="caption" color="text.secondary" display="block" sx={{ mb: 0.5 }}>
-            {t("dashboard:mcp.endpointLabel")}
-          </Typography>
-          {endpointRow}
-          <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 1.5 }}>
-            {t("dashboard:mcp.howTo")}
-          </Typography>
+        <Typography variant="caption" color="text.secondary" display="block" sx={{ mb: 0.5 }}>
+          {t("dashboard:mcp.endpointLabel")}
+        </Typography>
+        <Box sx={{ display: "flex", flexDirection: "column", gap: 1, minWidth: 0 }}>
+          {endpoints.map((ep) => endpointCard(ep))}
         </Box>
+        <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 1 }}>
+          {t("dashboard:mcp.howTo")}
+        </Typography>
       </StyledPaper>
 
       <TableContainer sx={{ mt: 1, overflowX: "auto", maxWidth: "100%" }}>

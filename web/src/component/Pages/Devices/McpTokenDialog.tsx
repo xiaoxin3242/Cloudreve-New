@@ -31,6 +31,10 @@ export interface McpTokenDialogProps extends DialogProps {
   onTokenAdded?: (token: AgentTokenView) => void;
   onTokenUpdated?: (token: AgentTokenView) => void;
   editTarget?: AgentTokenView;
+  // The primary MCP endpoint URL, shown next to the freshly created token so
+  // the client config (URL + Authorization header) can be copied in one go —
+  // the same all-in-one presentation as the WebDAV connection info dialog.
+  endpoint?: string;
 }
 
 const expiryOptions = [7, 30, 90, 365, 0];
@@ -44,6 +48,7 @@ const McpTokenDialog = ({
   onTokenAdded,
   onTokenUpdated,
   editTarget,
+  endpoint,
   open,
   ...rest
 }: McpTokenDialogProps) => {
@@ -102,10 +107,6 @@ const McpTokenDialog = ({
   }, [open, editTarget]);
 
   const onAccept = () => {
-    if (!name.trim() && !editTarget) {
-      return;
-    }
-
     setLoading(true);
     setError(undefined);
 
@@ -163,9 +164,10 @@ const McpTokenDialog = ({
   // switch on and then picking nothing would therefore widen the token instead
   // of narrowing it, so that combination blocks the accept button.
   const emptyRestriction = restrictRoots && roots.length === 0;
-  // In edit mode the name is allowed to be blank (it is cosmetic), so only a
-  // fresh create insists on one — matching the WebDAV dialog's requirement.
-  const acceptDisabled = isCreated ? false : (!editTarget && !name.trim()) || emptyRestriction;
+  // The name is labelled "optional" and the backend accepts an empty one
+  // (binding:"max=64", no required), so the accept button must not demand it.
+  // The only hard blocker is an enabled folder restriction with nothing in it.
+  const acceptDisabled = isCreated ? false : emptyRestriction;
 
   return (
     <DraggableDialog
@@ -197,40 +199,87 @@ const McpTokenDialog = ({
         {isCreated ? (
           <Stack spacing={2} direction="column">
             <Alert severity="warning">{t("dashboard:mcp.copyOnceWarning")}</Alert>
-            <Box
-              sx={{
-                display: "flex",
-                alignItems: "center",
-                gap: 0.5,
-                border: "1px solid " + theme.palette.divider,
-                borderRadius: 1,
-                p: 1,
-                minWidth: 0,
-              }}
-            >
-              <Tooltip title={createdToken} placement="top">
-                <Typography
-                  variant="caption"
+            {endpoint && (
+              <Box>
+                <Typography variant="caption" color="text.secondary" display="block" sx={{ mb: 0.5 }}>
+                  {t("dashboard:mcp.endpointLabel")}
+                </Typography>
+                <Box
                   sx={{
-                    flex: "1 1 auto",
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 0.5,
+                    border: "1px solid " + theme.palette.divider,
+                    borderRadius: 1,
+                    p: 1,
                     minWidth: 0,
-                    overflow: "hidden",
-                    textOverflow: "ellipsis",
-                    whiteSpace: "nowrap",
-                    fontFamily: "monospace",
                   }}
                 >
-                  {createdToken}
-                </Typography>
-              </Tooltip>
-              <IconButton
-                size="small"
-                aria-label={t("dashboard:mcp.copyToken")}
-                onClick={() => copyToClipboard(createdToken ?? "")}
-                sx={{ flexShrink: 0 }}
+                  <Tooltip title={endpoint} placement="top">
+                    <Typography
+                      variant="caption"
+                      sx={{
+                        flex: "1 1 auto",
+                        minWidth: 0,
+                        overflow: "hidden",
+                        textOverflow: "ellipsis",
+                        whiteSpace: "nowrap",
+                        fontFamily: "monospace",
+                      }}
+                    >
+                      {endpoint}
+                    </Typography>
+                  </Tooltip>
+                  <IconButton
+                    size="small"
+                    aria-label={t("dashboard:mcp.copyEndpoint")}
+                    onClick={() => copyToClipboard(endpoint)}
+                    sx={{ flexShrink: 0 }}
+                  >
+                    <CopyOutlined sx={{ fontSize: 16 }} />
+                  </IconButton>
+                </Box>
+              </Box>
+            )}
+            <Box>
+              <Typography variant="caption" color="text.secondary" display="block" sx={{ mb: 0.5 }}>
+                {t("dashboard:mcp.tokenLabel")}
+              </Typography>
+              <Box
+                sx={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 0.5,
+                  border: "1px solid " + theme.palette.divider,
+                  borderRadius: 1,
+                  p: 1,
+                  minWidth: 0,
+                }}
               >
-                <CopyOutlined sx={{ fontSize: 16 }} />
-              </IconButton>
+                <Tooltip title={createdToken} placement="top">
+                  <Typography
+                    variant="caption"
+                    sx={{
+                      flex: "1 1 auto",
+                      minWidth: 0,
+                      overflow: "hidden",
+                      textOverflow: "ellipsis",
+                      whiteSpace: "nowrap",
+                      fontFamily: "monospace",
+                    }}
+                  >
+                    {createdToken}
+                  </Typography>
+                </Tooltip>
+                <IconButton
+                  size="small"
+                  aria-label={t("dashboard:mcp.copyToken")}
+                  onClick={() => copyToClipboard(createdToken ?? "")}
+                  sx={{ flexShrink: 0 }}
+                >
+                  <CopyOutlined sx={{ fontSize: 16 }} />
+                </IconButton>
+              </Box>
             </Box>
             <Typography variant="caption" color="text.secondary">
               {t("dashboard:mcp.clientHint")}

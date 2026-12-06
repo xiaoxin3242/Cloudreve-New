@@ -30,6 +30,8 @@ type (
 		PWA(ctx context.Context) *PWASetting
 		// StaticCDN returns the static asset acceleration configuration.
 		StaticCDN(ctx context.Context) *StaticCDN
+		// MCPEndpoint returns the dedicated MCP endpoint configuration.
+		MCPEndpoint(ctx context.Context) *MCPEndpointConfig
 		// RegisterEnabled returns true if public sign-up is enabled.
 		RegisterEnabled(ctx context.Context) bool
 		// AuthnEnabled returns true if Webauthn is enabled.
@@ -2003,6 +2005,18 @@ func (s *settingProvider) StaticCDN(ctx context.Context) *StaticCDN {
 	return &StaticCDN{
 		Enabled: s.getBoolean(ctx, "static_cdn_enabled", false),
 		Domains: domains,
+	}
+}
+
+func (s *settingProvider) MCPEndpoint(ctx context.Context) *MCPEndpointConfig {
+	domains := make([]StaticCDNDomain, 0)
+	raw := s.getString(ctx, "mcp_endpoint_domains", "[]")
+	if err := json.Unmarshal([]byte(raw), &domains); err != nil {
+		domains = make([]StaticCDNDomain, 0)
+	}
+	return &MCPEndpointConfig{
+		DefaultEnabled: s.getBoolean(ctx, "mcp_endpoint_default_enabled", true),
+		Domains:        domains,
 	}
 }
 

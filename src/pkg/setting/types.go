@@ -207,12 +207,26 @@ type StaticCDNDomain struct {
 	Domain   string `json:"domain"`
 	Enabled  bool   `json:"enabled"`
 	Fallback string `json:"fallback"`
+	// Name is an optional operator label shown to end users, used only by the
+	// dedicated MCP endpoint hosts (which render like gateway node cards);
+	// static acceleration entries leave it empty.
+	Name string `json:"name,omitempty"`
 }
 
 // StaticCDN holds the fully resolved static asset acceleration configuration.
 type StaticCDN struct {
 	Enabled bool
 	Domains []StaticCDNDomain
+}
+
+// MCPEndpointConfig holds the operator-configured dedicated MCP hosts plus
+// whether the default main-site endpoint stays reachable. It reuses
+// StaticCDNDomain: a dedicated host only serves the MCP API path, and every
+// other request is 302-redirected to the configured fallback — the same
+// fail-closed contract as a static acceleration host.
+type MCPEndpointConfig struct {
+	DefaultEnabled bool
+	Domains        []StaticCDNDomain
 }
 
 type LegalDocuments struct {

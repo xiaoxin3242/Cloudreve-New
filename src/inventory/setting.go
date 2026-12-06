@@ -681,8 +681,13 @@ var DefaultSettings = map[string]string{
 	"siteScript": "",
 	// Static asset CDN acceleration. Off by default; when on, the backend
 	// rewrites every page's static asset URLs to one of the configured hosts.
-	"static_cdn_enabled":                         `0`,
-	"static_cdn_domains":                         `[]`,
+	"static_cdn_enabled": `0`,
+	"static_cdn_domains": `[]`,
+	// Dedicated MCP endpoint hosts. The default main-site endpoint is enabled
+	// unless the operator turns it off; every custom host only serves the MCP
+	// API path and 302-redirects everything else to its fallback.
+	"mcp_endpoint_default_enabled":               `1`,
+	"mcp_endpoint_domains":                       `[]`,
 	"pwa_small_icon":                             "/static/img/favicon.ico",
 	"pwa_medium_icon":                            "/static/img/logo192.png",
 	"pwa_large_icon":                             "/static/img/logo512.png",

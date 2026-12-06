@@ -12,6 +12,7 @@ import LogoPreview from "./LogoPreview.tsx";
 import SiteURLInput from "./SiteURLInput.tsx";
 import HelpDocsSection from "./HelpDocsSection.tsx";
 import StaticCdnSection from "./StaticCdnSection.tsx";
+import McpDomainSection from "./McpDomainSection.tsx";
 
 const SiteInformation = () => {
   const { t } = useTranslation("dashboard");
@@ -334,6 +335,9 @@ const SiteInformation = () => {
         </SettingSection>
         <SettingSection>
           <StaticCdnSection />
+        </SettingSection>
+        <SettingSection>
+          <McpDomainSection />
         </SettingSection>
         <HelpDocsSection />
       </Stack>

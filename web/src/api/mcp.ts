@@ -27,8 +27,26 @@ export interface AgentTokenList {
   enabled: boolean;
   tokens: AgentTokenView[];
   scopes: string[];
-  // Absolute URL a client should be pointed at.
+  // Absolute URL a client should be pointed at. Equals endpoints[0]?.url,
+  // kept as a flat field for older frontends.
   endpoint: string;
+  // Every reachable MCP endpoint: the main-site endpoint first (when the
+  // administrator has not disabled it), then each enabled dedicated host.
+  endpoints: AgentEndpointView[];
+}
+
+// One reachable MCP endpoint, rendered like a WebDAV gateway node card.
+// Exactly one entry has default: true — the main-site endpoint — the rest are
+// operator-configured dedicated nodes.
+export interface AgentEndpointView {
+  url: string;
+  default: boolean;
+  // Operator label of a dedicated node; the main-site endpoint has none and
+  // the UI renders its own label.
+  name?: string;
+  // Reachability probe result of a dedicated node; unset for the main-site
+  // endpoint (this very instance serves the page, probing it adds nothing).
+  available?: boolean;
 }
 
 // The server also accepts a bare string for a root, but the UI always sends the

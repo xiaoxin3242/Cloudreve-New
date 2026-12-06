@@ -8,6 +8,7 @@ import (
 	"github.com/cloudreve/Cloudreve/v4/application/dependency"
 	"github.com/cloudreve/Cloudreve/v4/pkg/util"
 	"github.com/cloudreve/Cloudreve/v4/service/guesthome"
+	"github.com/cloudreve/Cloudreve/v4/service/mcpdomain"
 	"github.com/cloudreve/Cloudreve/v4/service/shortlink"
 	"github.com/cloudreve/Cloudreve/v4/service/staticcdn"
 	"github.com/gin-gonic/gin"
@@ -27,8 +28,19 @@ func FrontendFileHandler(dep dependency.Dep) gin.HandlerFunc {
 		return staticcdn.Guard(c, settingProvider)
 	}
 
+	// The dedicated MCP domain guard runs right after the static CDN guard.
+	// It must cover /api as well: a dedicated MCP host redirects everything
+	// except /api/v4/mcp, and the main site may have its MCP endpoint turned
+	// off entirely. Both checks only ever fire for operator-configured hosts.
+	mcpGuard := func(c *gin.Context) bool {
+		return mcpdomain.Guard(c, settingProvider)
+	}
+
 	ignoreFunc := func(c *gin.Context) {
 		if guard(c) {
+			return
+		}
+		if mcpGuard(c) {
 			return
 		}
 		// The optional custom guest landing page owns the site root for
@@ -68,6 +80,11 @@ func FrontendFileHandler(dep dependency.Dep) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		// Fail-closed 302 for non-static URLs arriving on an acceleration host.
 		if guard(c) {
+			return
+		}
+		// Fail-closed 302 for non-MCP URLs on a dedicated MCP host, plus the
+		// "default endpoint disabled" enforcement for every other host.
+		if mcpGuard(c) {
 			return
 		}
 

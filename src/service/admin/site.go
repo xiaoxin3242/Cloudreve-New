@@ -232,6 +232,7 @@ var (
 		"secret_key":               secretKeyPreProcessor,
 		"external_login_providers": externalLoginProvidersPreProcessor,
 		"static_cdn_domains":       staticCDNDomainsPreProcessor,
+		"mcp_endpoint_domains":     mcpEndpointDomainsPreProcessor,
 	}
 	postprocessors = map[string]SettingPostProcessor{
 		"mime_mapping":                               mimeMappingPostProcessor,
@@ -391,15 +392,55 @@ func mimeMappingPreProcessor(ctx context.Context, settings map[string]string) er
 }
 
 // staticCDNDomainsPreProcessor validates and normalizes the configured static
-// asset acceleration domains. It fails closed on malformed input: every enabled
-// domain must carry a bare host and a non-empty absolute http(s) fallback URL,
-// otherwise a misconfiguration could turn an acceleration host into an open
-// proxy for the whole site (no fallback means "serve the SPA", see §3.4).
+// asset acceleration domains.
 func staticCDNDomainsPreProcessor(ctx context.Context, settings map[string]string) error {
-	raw := settings["static_cdn_domains"]
+	return cdnDomainsPreProcessor(ctx, settings, "static_cdn_domains", "static CDN")
+}
+
+// mcpEndpointDomainsPreProcessor validates and normalizes the configured
+// dedicated MCP endpoint nodes. The same fail-closed contract as the static
+// asset acceleration domains applies: a dedicated host must never be a site
+// URL, and every domain must carry a working fallback so the 302 guard cannot
+// be bypassed by a hand-edited empty configuration.
+func mcpEndpointDomainsPreProcessor(ctx context.Context, settings map[string]string) error {
+	if err := cdnDomainsPreProcessor(ctx, settings, "mcp_endpoint_domains", "MCP"); err != nil {
+		return err
+	}
+
+	// Normalize the operator label after validation: an empty name defaults to
+	// the (now lower-cased) domain, and a stale name pointing at a different
+	// domain is corrected as well.
+	raw := settings["mcp_endpoint_domains"]
 	var domains []setting.StaticCDNDomain
 	if err := json.Unmarshal([]byte(raw), &domains); err != nil {
-		return serializer.NewError(serializer.CodeParamErr, "Invalid static CDN domains", err)
+		return serializer.NewError(serializer.CodeParamErr, "Invalid MCP domains", err)
+	}
+	for i := range domains {
+		name := strings.TrimSpace(domains[i].Name)
+		if name == "" {
+			name = domains[i].Domain
+		}
+		domains[i].Name = name
+	}
+	normalized, err := json.Marshal(domains)
+	if err != nil {
+		return serializer.NewError(serializer.CodeParamErr, "Invalid MCP domains", err)
+	}
+	settings["mcp_endpoint_domains"] = string(normalized)
+	return nil
+}
+
+// cdnDomainsPreProcessor is the shared validation core for the static asset
+// acceleration domain list and the dedicated MCP endpoint domain list. It
+// fails closed on malformed input: every enabled domain must carry a bare host
+// and a non-empty absolute http(s) fallback URL, otherwise a misconfiguration
+// could turn the host into an open proxy for the whole site (no fallback
+// means "serve the SPA", see §3.4).
+func cdnDomainsPreProcessor(ctx context.Context, settings map[string]string, key, subject string) error {
+	raw := settings[key]
+	var domains []setting.StaticCDNDomain
+	if err := json.Unmarshal([]byte(raw), &domains); err != nil {
+		return serializer.NewError(serializer.CodeParamErr, "Invalid "+subject+" domains", err)
 	}
 
 	// An acceleration host that is also a site URL would put the whole site
@@ -414,14 +455,14 @@ func staticCDNDomainsPreProcessor(ctx context.Context, settings map[string]strin
 		domain := strings.ToLower(strings.TrimSpace(domains[i].Domain))
 		// Reject scheme, port, path and whitespace: only a bare host is stored.
 		if domain == "" || strings.ContainsAny(domain, "/:@?# ") {
-			return serializer.NewError(serializer.CodeParamErr, "Invalid static CDN domain", nil)
+			return serializer.NewError(serializer.CodeParamErr, "Invalid "+subject+" domain", nil)
 		}
 		if _, dup := seen[domain]; dup {
-			return serializer.NewError(serializer.CodeParamErr, "Duplicate static CDN domain", nil)
+			return serializer.NewError(serializer.CodeParamErr, "Duplicate "+subject+" domain", nil)
 		}
 		if _, clash := siteHosts[domain]; clash {
 			return serializer.NewError(serializer.CodeParamErr,
-				"Static CDN domain must not be one of the site URLs", nil)
+				subject+" domain must not be one of the site URLs", nil)
 		}
 		seen[domain] = struct{}{}
 		domains[i].Domain = domain
@@ -432,7 +473,7 @@ func staticCDNDomainsPreProcessor(ctx context.Context, settings map[string]strin
 		fallback := strings.TrimSpace(domains[i].Fallback)
 		parsed, err := url.Parse(fallback)
 		if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" {
-			return serializer.NewError(serializer.CodeParamErr, "Invalid static CDN fallback URL", nil)
+			return serializer.NewError(serializer.CodeParamErr, "Invalid "+subject+" fallback URL", nil)
 		}
 		domains[i].Fallback = fallback
 	}
@@ -449,7 +490,7 @@ func staticCDNDomainsPreProcessor(ctx context.Context, settings map[string]strin
 		fallbackHost := strings.ToLower(parsed.Hostname())
 		if _, loop := seen[fallbackHost]; loop {
 			return serializer.NewError(serializer.CodeParamErr,
-				"Static CDN fallback URL must not point at an acceleration domain", nil)
+				subject+" fallback URL must not point at an acceleration domain", nil)
 		}
 	}
 
@@ -457,7 +498,7 @@ func staticCDNDomainsPreProcessor(ctx context.Context, settings map[string]strin
 	if err != nil {
 		return serializer.NewError(serializer.CodeParamErr, "Invalid static CDN domains", err)
 	}
-	settings["static_cdn_domains"] = string(normalized)
+	settings[key] = string(normalized)
 	return nil
 }
 
