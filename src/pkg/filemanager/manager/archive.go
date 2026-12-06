@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/bodgit/sevenzip"
 	"github.com/cloudreve/Cloudreve/v4/inventory/types"
@@ -314,4 +315,37 @@ func get7zFileList(ctx context.Context, file io.ReaderAt, size int64, extEncodin
 
 func getArchiveListCacheKey(entity int, encoding string) string {
 	return fmt.Sprintf("archive_list_%d_%s", entity, encoding)
+}
+
+// NormalizeArchiveEntryName makes sure an entry name taken from an archive is
+// valid UTF-8 before it reaches the file table.
+//
+// ZIP stores names as raw bytes without a mandated encoding. Archives produced
+// on Simplified Chinese Windows almost always use GBK and set neither the UTF-8
+// general purpose flag nor an Info-ZIP Unicode Path extra field, so the raw
+// bytes arrive here unchanged. Storing them as-is writes invalid UTF-8 into the
+// database: PostgreSQL rejects the row outright (surfacing as an opaque
+// "Failed to create file"), while SQLite accepts it and the file becomes
+// unreadable garbage in the UI.
+//
+// The conversion is only attempted when the bytes are not already valid UTF-8,
+// so correctly encoded names are never touched. GBK is tried before GB18030
+// because the latter accepts almost any byte sequence and would happily
+// "succeed" on unrelated encodings.
+func NormalizeArchiveEntryName(name string) string {
+	if name == "" || utf8.ValidString(name) {
+		return name
+	}
+
+	// Only the basename decides the encoding; directory separators are ASCII
+	// and converting them along with the name keeps the path shape intact.
+	decoded, err := simplifiedchinese.GBK.NewDecoder().String(name)
+	if err == nil && utf8.ValidString(decoded) {
+		return decoded
+	}
+
+	// Last resort: keep the bytes but make them storable. ToValidUTF8 replaces
+	// each invalid run with the replacement char instead of failing the whole
+	// extraction over one unreadable file name.
+	return strings.ToValidUTF8(name, "\uFFFD")
 }

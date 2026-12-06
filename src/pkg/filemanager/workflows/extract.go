@@ -381,7 +381,8 @@ func (m *ExtractArchiveTask) masterExtractArchive(ctx context.Context, dep depen
 
 	// extract and upload
 	err = extractor.Extract(ctx, readStream, func(ctx context.Context, f archives.FileInfo) error {
-		if needSkipToCursor && f.NameInArchive != m.state.ProcessedCursor {
+		entryName := manager.NormalizeArchiveEntryName(f.NameInArchive)
+		if needSkipToCursor && entryName != m.state.ProcessedCursor {
 			atomic.AddInt64(&m.progress[ProgressTypeExtractCount].Current, 1)
 			atomic.AddInt64(&m.progress[ProgressTypeExtractSize].Current, f.Size())
 			m.l.Info("File %q already processed, skipping...", f.NameInArchive)
@@ -389,14 +390,17 @@ func (m *ExtractArchiveTask) masterExtractArchive(ctx context.Context, dep depen
 		}
 
 		// Found cursor, start from cursor +1
-		if m.state.ProcessedCursor == f.NameInArchive {
+		if m.state.ProcessedCursor == entryName {
 			atomic.AddInt64(&m.progress[ProgressTypeExtractCount].Current, 1)
 			atomic.AddInt64(&m.progress[ProgressTypeExtractSize].Current, f.Size())
 			needSkipToCursor = false
 			return nil
 		}
 
-		rawPath := util.FormSlash(f.NameInArchive)
+		// 归档内的文件名可能是 GBK（简体中文 Windows 打包的 zip 几乎都是），
+		// 直接入库会写入非法 UTF-8：PostgreSQL 拒收整行，SQLite 存进去后
+		// 界面上显示为乱码。统一在拿到条目名的第一刻规范化。
+		rawPath := util.FormSlash(manager.NormalizeArchiveEntryName(f.NameInArchive))
 		savePath := dst.JoinRaw(rawPath)
 
 		// If file mask is not empty, check if the path is in the mask
@@ -422,7 +426,7 @@ func (m *ExtractArchiveTask) masterExtractArchive(ctx context.Context, dep depen
 			}
 
 			atomic.AddInt64(&m.progress[ProgressTypeExtractCount].Current, 1)
-			m.state.ProcessedCursor = f.NameInArchive
+			m.state.ProcessedCursor = entryName
 			return nil
 		}
 
@@ -462,7 +466,7 @@ func (m *ExtractArchiveTask) masterExtractArchive(ctx context.Context, dep depen
 		}
 
 		atomic.AddInt64(&m.progress[ProgressTypeExtractCount].Current, 1)
-		m.state.ProcessedCursor = f.NameInArchive
+		m.state.ProcessedCursor = entryName
 		return nil
 	})
 
@@ -791,7 +795,8 @@ func (m *SlaveExtractArchiveTask) Do(ctx context.Context) (task.Status, error) {
 
 	// 3. Extract and upload
 	err = extractor.Extract(ctx, readStream, func(ctx context.Context, f archives.FileInfo) error {
-		if needSkipToCursor && f.NameInArchive != m.state.ProcessedCursor {
+		entryName := manager.NormalizeArchiveEntryName(f.NameInArchive)
+		if needSkipToCursor && entryName != m.state.ProcessedCursor {
 			atomic.AddInt64(&m.progress[ProgressTypeExtractCount].Current, 1)
 			atomic.AddInt64(&m.progress[ProgressTypeExtractSize].Current, f.Size())
 			m.l.Info("File %q already processed, skipping...", f.NameInArchive)
@@ -799,14 +804,17 @@ func (m *SlaveExtractArchiveTask) Do(ctx context.Context) (task.Status, error) {
 		}
 
 		// Found cursor, start from cursor +1
-		if m.state.ProcessedCursor == f.NameInArchive {
+		if m.state.ProcessedCursor == entryName {
 			atomic.AddInt64(&m.progress[ProgressTypeExtractCount].Current, 1)
 			atomic.AddInt64(&m.progress[ProgressTypeExtractSize].Current, f.Size())
 			needSkipToCursor = false
 			return nil
 		}
 
-		rawPath := util.FormSlash(f.NameInArchive)
+		// 归档内的文件名可能是 GBK（简体中文 Windows 打包的 zip 几乎都是），
+		// 直接入库会写入非法 UTF-8：PostgreSQL 拒收整行，SQLite 存进去后
+		// 界面上显示为乱码。统一在拿到条目名的第一刻规范化。
+		rawPath := util.FormSlash(manager.NormalizeArchiveEntryName(f.NameInArchive))
 		savePath := dst.JoinRaw(rawPath)
 
 		// If file mask is not empty, check if the path is in the mask
@@ -830,7 +838,7 @@ func (m *SlaveExtractArchiveTask) Do(ctx context.Context) (task.Status, error) {
 			}
 
 			atomic.AddInt64(&m.progress[ProgressTypeExtractCount].Current, 1)
-			m.state.ProcessedCursor = f.NameInArchive
+			m.state.ProcessedCursor = entryName
 			return nil
 		}
 
@@ -868,7 +876,7 @@ func (m *SlaveExtractArchiveTask) Do(ctx context.Context) (task.Status, error) {
 		}
 
 		atomic.AddInt64(&m.progress[ProgressTypeExtractCount].Current, 1)
-		m.state.ProcessedCursor = f.NameInArchive
+		m.state.ProcessedCursor = entryName
 		return nil
 	})
 

@@ -705,7 +705,11 @@ func (f *DBFS) createFile(ctx context.Context, parent *File, name string, fileTy
 			return nil, fs.ErrFileExisted.WithError(err)
 		}
 
-		return nil, serializer.NewError(serializer.CodeDBError, "Failed to create file", err)
+		// Some ent/driver errors stringify to an empty message, which used to
+		// surface as the useless "Failed to create file: " with nothing after
+		// the colon. Always include the concrete type and the offending file
+		// name so the failure is diagnosable from the log alone.
+		return nil, serializer.NewError(serializer.CodeDBError, "Failed to create file", fmt.Errorf("%s (type %T, name %q)", errorText(err), err, name))
 	}
 
 	tx.AppendStorageDiff(storageDiff)
@@ -1102,4 +1106,17 @@ func allAncestors(targets []*File) []*ent.File {
 
 func WithBypassOwnerCheck(ctx context.Context) context.Context {
 	return context.WithValue(ctx, ByPassOwnerCheckCtxKey{}, true)
+}
+
+// errorText renders err for inclusion in a wrapped error. Plain err.Error() is
+// not enough: a few ent/driver errors produce an empty string, which leaves a
+// message ending in a bare colon and tells the operator nothing.
+func errorText(err error) string {
+	if err == nil {
+		return "<nil>"
+	}
+	if msg := err.Error(); msg != "" {
+		return msg
+	}
+	return fmt.Sprintf("%T", err)
 }

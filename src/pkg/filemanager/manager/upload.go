@@ -467,7 +467,12 @@ func (m *manager) Update(ctx context.Context, req *fs.UploadRequest, opts ...fs.
 
 	if err := m.Upload(ctx, req, uploadSession.Policy, uploadSession); err != nil {
 		m.OnUploadFailed(ctx, uploadSession)
-		return nil, fmt.Errorf("failed to upload new entity: %w", err)
+		// 带上实际选中的存储策略。一个用户组可以绑定多个策略、策略也可以是
+		// 负载均衡，因此同一个目录里的两次上传完全可能落到不同后端；报错里
+		// 没有策略信息时，看到 "InvalidAccessKeyId" 这类来自另一个云厂商的
+		// 错误码会让人误以为驱动串了，实际只是这条内容被写去了另一个策略。
+		return nil, fmt.Errorf("failed to upload new entity to storage policy %q (%s): %w",
+			policyLabel(uploadSession.Policy), policyType(uploadSession.Policy), err)
 	}
 
 	file, err := m.CompleteUpload(ctx, uploadSession)
@@ -531,7 +536,10 @@ func (m *manager) updateStateless(ctx context.Context, req *fs.UploadRequest, o 
 		}); err != nil {
 			m.l.Warning("Failed to call stateless OnUploadFailed: %s", err)
 		}
-		return nil, fmt.Errorf("failed to upload new entity: %w", err)
+		// 从机侧同样标注策略：解压的每个条目都会独立走一次主节点的
+		// PrepareUpload，策略是按目录/用户组重新选出来的，不一定是同一个。
+		return nil, fmt.Errorf("failed to upload new entity to storage policy %q (%s): %w",
+			policyLabel(res.Session.Policy), policyType(res.Session.Policy), err)
 	}
 
 	err = o.Node.CompleteUpload(ctx, &fs.StatelessCompleteUploadService{
@@ -661,4 +669,27 @@ func (m *UploadSentinelCheckTask) Do(ctx context.Context) (task.Status, error) {
 	}
 
 	return task.StatusCompleted, nil
+}
+
+// policyLabel returns a human readable name for a storage policy so error
+// messages can say which backend actually rejected the write. Uploading into a
+// group with several bound policies picks one per entity, so "the same folder
+// failed with an S3 error" is usually just "this entry landed on the S3 policy".
+func policyLabel(policy *ent.StoragePolicy) string {
+	if policy == nil {
+		return "<unknown>"
+	}
+	if policy.Name != "" {
+		return policy.Name
+	}
+	return fmt.Sprintf("#%d", policy.ID)
+}
+
+// policyType returns the storage policy type (onedrive, s3, local, ...) or an
+// empty string when the policy is missing.
+func policyType(policy *ent.StoragePolicy) string {
+	if policy == nil {
+		return "unknown"
+	}
+	return policy.Type
 }
