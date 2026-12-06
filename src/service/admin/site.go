@@ -233,6 +233,7 @@ var (
 		"external_login_providers": externalLoginProvidersPreProcessor,
 		"static_cdn_domains":       staticCDNDomainsPreProcessor,
 		"mcp_endpoint_domains":     mcpEndpointDomainsPreProcessor,
+		"dav_endpoint_redirect":    davEndpointRedirectPreProcessor,
 	}
 	postprocessors = map[string]SettingPostProcessor{
 		"mime_mapping":                               mimeMappingPostProcessor,
@@ -388,6 +389,37 @@ func mimeMappingPreProcessor(ctx context.Context, settings map[string]string) er
 		return serializer.NewError(serializer.CodeParamErr, "Invalid mime mapping", err)
 	}
 
+	return nil
+}
+
+// davEndpointRedirectPreProcessor validates and normalizes the 302 target
+// applied when the main-site WebDAV endpoint (/dav) is switched off. An empty
+// value is legal — it selects the "plain 403" mode. A non-empty value must be
+// an absolute http(s) URL; only its origin (scheme://host[:port]) is stored,
+// because the guard appends the request's original path and query string, and
+// an operator-pasted path like "/dav/" would otherwise double up. A redirect
+// pointing back at a site URL would 302 the request to itself in a loop and
+// is rejected outright.
+func davEndpointRedirectPreProcessor(ctx context.Context, settings map[string]string) error {
+	raw := strings.TrimSpace(settings["dav_endpoint_redirect"])
+	if raw == "" {
+		settings["dav_endpoint_redirect"] = ""
+		return nil
+	}
+
+	parsed, err := url.Parse(raw)
+	if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" {
+		return serializer.NewError(serializer.CodeParamErr,
+			"Invalid WebDAV redirect URL: expected an absolute http(s) address", nil)
+	}
+
+	host := strings.ToLower(parsed.Hostname())
+	if _, clash := siteHostsFromSettings(ctx, settings)[host]; clash {
+		return serializer.NewError(serializer.CodeParamErr,
+			"WebDAV redirect URL must not be one of the site URLs, otherwise the redirect loops", nil)
+	}
+
+	settings["dav_endpoint_redirect"] = parsed.Scheme + "://" + parsed.Host
 	return nil
 }
 

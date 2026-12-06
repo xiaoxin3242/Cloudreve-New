@@ -13,6 +13,7 @@ import SiteURLInput from "./SiteURLInput.tsx";
 import HelpDocsSection from "./HelpDocsSection.tsx";
 import StaticCdnSection from "./StaticCdnSection.tsx";
 import McpDomainSection from "./McpDomainSection.tsx";
+import DavEndpointSection from "./DavEndpointSection.tsx";
 
 const SiteInformation = () => {
   const { t } = useTranslation("dashboard");
@@ -338,6 +339,9 @@ const SiteInformation = () => {
         </SettingSection>
         <SettingSection>
           <McpDomainSection />
+        </SettingSection>
+        <SettingSection>
+          <DavEndpointSection />
         </SettingSection>
         <HelpDocsSection />
       </Stack>

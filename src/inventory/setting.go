@@ -688,6 +688,8 @@ var DefaultSettings = map[string]string{
 	// API path and 302-redirects everything else to its fallback.
 	"mcp_endpoint_default_enabled":               `1`,
 	"mcp_endpoint_domains":                       `[]`,
+	"dav_endpoint_default_enabled":               `1`,
+	"dav_endpoint_redirect":                      ``,
 	"pwa_small_icon":                             "/static/img/favicon.ico",
 	"pwa_medium_icon":                            "/static/img/logo192.png",
 	"pwa_large_icon":                             "/static/img/logo512.png",

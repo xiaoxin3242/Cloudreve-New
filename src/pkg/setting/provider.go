@@ -32,6 +32,9 @@ type (
 		StaticCDN(ctx context.Context) *StaticCDN
 		// MCPEndpoint returns the dedicated MCP endpoint configuration.
 		MCPEndpoint(ctx context.Context) *MCPEndpointConfig
+		// DavEndpoint returns the main-site WebDAV mount configuration: an
+		// on/off switch plus an optional 302 target applied when switched off.
+		DavEndpoint(ctx context.Context) *DavEndpointConfig
 		// RegisterEnabled returns true if public sign-up is enabled.
 		RegisterEnabled(ctx context.Context) bool
 		// AuthnEnabled returns true if Webauthn is enabled.
@@ -2017,6 +2020,13 @@ func (s *settingProvider) MCPEndpoint(ctx context.Context) *MCPEndpointConfig {
 	return &MCPEndpointConfig{
 		DefaultEnabled: s.getBoolean(ctx, "mcp_endpoint_default_enabled", true),
 		Domains:        domains,
+	}
+}
+
+func (s *settingProvider) DavEndpoint(ctx context.Context) *DavEndpointConfig {
+	return &DavEndpointConfig{
+		DefaultEnabled: s.getBoolean(ctx, "dav_endpoint_default_enabled", true),
+		Redirect:       s.getString(ctx, "dav_endpoint_redirect", ""),
 	}
 }
 

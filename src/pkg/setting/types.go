@@ -229,6 +229,17 @@ type MCPEndpointConfig struct {
 	Domains        []StaticCDNDomain
 }
 
+// DavEndpointConfig governs the main-site WebDAV mount address (/dav). When
+// DefaultEnabled is false the endpoint either answers 403 (Redirect empty) or
+// 302-redirects every request — original path and query string preserved — to
+// the configured gateway node origin, so clients configured with the old
+// main-site address are ushered to the new one. Redirect stores a bare origin
+// (scheme://host[:port]); the admin preprocessor normalizes it.
+type DavEndpointConfig struct {
+	DefaultEnabled bool
+	Redirect       string
+}
+
 type LegalDocuments struct {
 	PrivacyPolicy  string
 	TermsOfService string

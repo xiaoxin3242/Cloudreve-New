@@ -2308,8 +2308,10 @@ func initMasterRouter(dep dependency.Dep) *gin.Engine {
 
 	}
 
-	// 初始化WebDAV相关路由
-	initWebDAV(r.Group("dav"))
+	// 初始化WebDAV相关路由。DavEndpointGuard 实现主站挂载地址的禁用/302
+	// 引导开关；从机网关路由（initSlaveDavGateway）不挂载它，网关节点域名
+	// 不受此开关影响。
+	initWebDAV(r.Group("dav", middleware.DavEndpointGuard(dep.SettingProvider())))
 	return r
 }
 

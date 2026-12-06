@@ -1421,7 +1421,13 @@
     "mcpDomainEmpty": "No dedicated node configured",
     "mcpDomainHint": "When the main-site endpoint is disabled, agents can only connect through the enabled dedicated domains below, and /api/v4/mcp on the main site returns 403. Any request other than the MCP API is 302-redirected to the domain's fallback URL, so every domain must carry one.",
     "mcpDomainConflict": "Must not equal a site URL, otherwise the whole site redirects to itself in a loop.",
-    "mcpDomainFallbackConflict": "Must not point at any dedicated domain, otherwise the redirect loops."
+    "mcpDomainFallbackConflict": "Must not point at any dedicated domain, otherwise the redirect loops.",
+    "davEndpointTitle": "Main-site WebDAV mount address",
+    "davEndpointDes": "Controls whether the main-site /dav mount address stays reachable. If users are still configured with the old main-site address, you can disable it and set up a 302 redirect that ushers every request — original path and query string preserved — to a new gateway node, or disable it outright with a 403. Gateway node mount addresses are not affected by this switch.",
+    "davEndpointEnableDefault": "Enable main-site mount address",
+    "davEndpointRedirect": "302 redirect URL",
+    "davEndpointConflict": "Must not equal a site URL, otherwise the request redirects to itself in a loop.",
+    "davEndpointHint": "Leave empty to make the main-site /dav answer 403; when a gateway node address (e.g. https://webdav-ca.example.com) is set, requests to the main-site /dav are 302-redirected to that address plus the original path and query. Note: some WebDAV clients do not follow redirects on write operations such as PUT — the redirect mainly guides users to update their client config."
   },
   "giftCodes": {
     "giftCodesSettings": "Gift Codes",

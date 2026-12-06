@@ -1436,7 +1436,13 @@
     "mcpDomainEmpty": "尚未添加专用节点",
     "mcpDomainHint": "关闭主站端点后，智能体将只能使用下面启用的专用域名接入，主站的 /api/v4/mcp 会返回 403。通过专用域名访问 MCP API 以外的任何地址都会 302 跳转到对应的跳转地址，请务必为每个域名填写跳转地址。",
     "mcpDomainConflict": "不能与站点地址相同，否则整站会重定向到自己形成死循环。",
-    "mcpDomainFallbackConflict": "跳转地址不能指向任何一个专用域名，否则会形成重定向死循环。"
+    "mcpDomainFallbackConflict": "跳转地址不能指向任何一个专用域名，否则会形成重定向死循环。",
+    "davEndpointTitle": "WebDAV 主站挂载地址",
+    "davEndpointDes": "控制主站 /dav 挂载地址的可用性。如果有用户仍在使用旧的主站连接地址，可以禁用它并设置 302 跳转，把请求原样引导到新的网关节点（路径与查询参数全部保留）；也可以直接禁用，返回 403。网关节点的挂载地址不受此开关影响。",
+    "davEndpointEnableDefault": "启用主站挂载地址",
+    "davEndpointRedirect": "302 跳转地址",
+    "davEndpointConflict": "不能与站点地址相同，否则请求会重定向到自己形成死循环。",
+    "davEndpointHint": "留空时主站 /dav 直接返回 403；填写网关节点地址（如 https://webdav-ca.example.com）后，对主站 /dav 的请求会 302 跳转到 该地址 + 原路径和参数。注意：部分 WebDAV 客户端不跟随 PUT 等写入操作的重定向，跳转主要用于引导用户更新客户端配置。"
   },
   "giftCodes": {
     "giftCodesSettings": "礼品码",
