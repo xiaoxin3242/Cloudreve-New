@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"path"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/cloudreve/Cloudreve/v4/pkg/filemanager/chunk"
@@ -28,6 +29,36 @@ const (
 	ListRetry       = 1
 	chunkRetrySleep = time.Second * 5
 
+	// maxSafeURLLength is the ceiling for a path-addressed request URL.
+	// Microsoft rejects request URLs longer than 400 characters server-side
+	// (SharePoint/ASP.NET "maxUrlLength", not adjustable by the client); a
+	// percent-escaped deep path — sync-conflict folder names routinely hit
+	// 300+ characters — blows past it and Graph answers with a cryptic
+	// "The length of the URL for this request exceeds the configured
+	// maxUrlLength value". Stay comfortably below the hard limit so the
+	// expand/thumbnails query strings and similar suffixes still fit.
+	maxSafeURLLength = 380
+
+	// parentIDTTL bounds the cached parent item id lifetime. OneDrive item
+	// ids survive moves and renames, but a folder can be deleted and
+	// recreated (sync conflicts do this routinely); a stale cached id makes
+	// Graph answer 404, which triggers a one-shot re-resolution instead.
+	parentIDTTL = 15 * time.Minute
+)
+
+// parentIDEntry is one cached "folder path -> Graph item id" mapping.
+type parentIDEntry struct {
+	id      string
+	expires time.Time
+}
+
+// parentIDCache is process-level: driver instances are rebuilt per request
+// (manager.GetStorageDriver has no pooling), so a per-client cache would
+// never be hit. Keyed by endpoint+drive resource so SharePoint sites and
+// personal drives never share entries.
+var parentIDCache sync.Map
+
+const (
 	notFoundError = "itemNotFound"
 )
 
@@ -76,7 +107,14 @@ func (client *client) ListChildren(ctx context.Context, path string) ([]FileInfo
 	if dst == "" {
 		requestURL = client.getRequestURL("root/children")
 	} else {
-		requestURL = client.getRequestURL("root:/" + dst + ":/children")
+		// Item-id addressing kicks in automatically for paths whose URL
+		// would exceed Microsoft's limit, so conflict-renamed folders stay
+		// listable over WebDAV too.
+		listURL, _, err := client.uploadRequestURL(ctx, dst, ":/children")
+		if err != nil {
+			return nil, err
+		}
+		requestURL = listURL
 	}
 
 	// Add pagination parameter
@@ -132,7 +170,15 @@ func (client *client) Meta(ctx context.Context, id string, path string) (*FileIn
 		requestURL = client.getRequestURL("items/" + id)
 	} else {
 		dst := strings.TrimPrefix(path, "/")
-		requestURL = client.getRequestURL("root:/" + dst)
+		// Falls back to item-id addressing ("items/{parentId}:/{name}") when
+		// the path-based URL would exceed Microsoft's 400-character limit;
+		// CompleteUpload's post-upload size check depends on this staying
+		// reachable for deep conflict-renamed paths.
+		metaURL, _, err := client.uploadRequestURL(ctx, dst, "")
+		if err != nil {
+			return nil, err
+		}
+		requestURL = metaURL
 	}
 
 	res, err := client.requestWithStr(ctx, "GET", requestURL+"?expand=thumbnails", "", 200)
@@ -161,7 +207,12 @@ func (client *client) CreateUploadSession(ctx context.Context, dst string, opts 
 	}
 
 	dst = strings.TrimPrefix(dst, "/")
-	requestURL := client.getRequestURL("root:/" + dst + ":/createUploadSession")
+	// Large files hit the same URL-length ceiling as small ones: the session
+	// creation URL carries the full destination path too.
+	requestURL, _, err := client.uploadRequestURL(ctx, dst, ":/createUploadSession")
+	if err != nil {
+		return "", err
+	}
 	body := map[string]map[string]interface{}{
 		"item": {
 			"@microsoft.graph.conflictBehavior": options.conflictBehavior,
@@ -321,6 +372,127 @@ func (client *client) DeleteUploadSession(ctx context.Context, uploadURL string)
 	return nil
 }
 
+// uploadRequestURL builds the request URL for a file addressed by its
+// absolute destination path. Path addressing ("root:/<path><suffix>") is
+// preferred because it is stateless, but Microsoft rejects URLs longer than
+// 400 characters with an un-actionable "maxUrlLength" error. When the
+// path-based URL would be too long, the parent folder's Graph item id is
+// resolved (cached, TTL-bounded) and the upload is addressed as
+// "items/<id>:/<name><suffix>" instead — the URL then only carries a short
+// id plus the file name, however deep the folder tree is.
+//
+// suffix is the path suffix after the file name ("/content" or
+// "/createUploadSession"); query strings are appended by the caller. The
+// returned bool reports whether item-id addressing was used, so callers can
+// react to a 404 with a one-shot re-resolution of a stale cached id.
+func (client *client) uploadRequestURL(ctx context.Context, dst, suffix string) (string, bool, error) {
+	dst = strings.TrimPrefix(dst, "/")
+	pathURL := pathAddressedURL(client, dst, suffix)
+	if len(pathURL) <= maxSafeURLLength {
+		return pathURL, false, nil
+	}
+
+	parentPath, name := splitDstParent(dst)
+	if parentPath == "" {
+		// A file in the drive root has no folder prefix; its path URL cannot
+		// realistically exceed the limit. Reachable only via a hand-crafted
+		// dst like "/<380-char-name>".
+		return "", false, fmt.Errorf(
+			"the request URL for %q is %d characters, exceeding Microsoft's 400-character limit; shorten the file name",
+			dst, len(pathURL),
+		)
+	}
+
+	id, err := client.resolveParentID(ctx, parentPath)
+	if err != nil {
+		return "", false, fmt.Errorf(
+			"the request URL for %q is %d characters, exceeding Microsoft's 400-character limit, and resolving the parent folder failed: %w — rename or shorten the folder",
+			dst, len(pathURL), err,
+		)
+	}
+
+	client.l.Debug("Path-addressed URL for %q exceeds %d characters (%d); falling back to item-id addressing via parent %q",
+		dst, maxSafeURLLength, len(pathURL), parentPath)
+	return itemAddressedURL(client, id, name, suffix), true, nil
+}
+
+// resolveParentID returns the Graph item id of the folder at parentPath,
+// consulting the process-level TTL cache first.
+func (client *client) resolveParentID(ctx context.Context, parentPath string) (string, error) {
+	key := parentIDCacheKey(client, parentPath)
+	if v, ok := parentIDCache.Load(key); ok {
+		if e, ok := v.(parentIDEntry); ok && time.Now().Before(e.expires) {
+			return e.id, nil
+		}
+		parentIDCache.Delete(key)
+	}
+
+	// The Meta call itself is path-addressed; if even the folder URL is too
+	// long there is no way to resolve an id — fail with an actionable error
+	// instead of letting Graph return the cryptic maxUrlLength message.
+	metaURL := pathAddressedURL(client, parentPath, "")
+	if len(metaURL)+len("?expand=thumbnails") > maxSafeURLLength {
+		return "", fmt.Errorf(
+			"the folder path itself is %d characters (request URL would be %d), too long to resolve",
+			len(parentPath), len(metaURL),
+		)
+	}
+
+	info, err := client.Meta(ctx, "", parentPath)
+	if err != nil {
+		return "", err
+	}
+	if info.ID == "" {
+		return "", errors.New("Graph response carries no item id for the parent folder")
+	}
+
+	parentIDCache.Store(key, parentIDEntry{id: info.ID, expires: time.Now().Add(parentIDTTL)})
+	return info.ID, nil
+}
+
+// invalidateParentID drops the cached item id for a folder whose id turned
+// out to be stale (404 on upload), so the next resolution re-fetches it.
+func (client *client) invalidateParentID(parentPath string) {
+	parentIDCache.Delete(parentIDCacheKey(client, parentPath))
+}
+
+// splitDstParent splits "folder/sub/file.png" into ("folder/sub", "file.png").
+// The parent has no leading or trailing slash; empty when dst is a bare file
+// name (drive root).
+func splitDstParent(dst string) (string, string) {
+	parentPath, name := path.Split(dst)
+	return strings.TrimSuffix(parentPath, "/"), name
+}
+
+// pathAddressedURL builds "root:/<path><suffix>" under the endpoint base.
+func pathAddressedURL(client *client, p, suffix string) string {
+	return client.getRequestURL("root:/" + p + suffix)
+}
+
+// itemAddressedURL builds "items/<id>:/<name><suffix>" under the endpoint
+// base. Percent-escaping happens inside getRequestURL, so names with
+// non-ASCII characters stay well under the URL limit — an emoji costs 12
+// escaped characters here instead of dragging the whole folder path along.
+func itemAddressedURL(client *client, id, name, suffix string) string {
+	return client.getRequestURL("items/" + id + ":/" + name + suffix)
+}
+
+// parentIDCacheKey namespaces the cache entry by endpoint and drive resource:
+// two policies pointing at different SharePoint sites must never share ids.
+func parentIDCacheKey(client *client, parentPath string) string {
+	return client.endpoints.endpointURL + "\x00" + client.endpoints.driverResource + "\x00" + parentPath
+}
+
+// isNotFoundErr reports whether err is a Graph 404, either carried directly
+// or wrapped by intermediate layers.
+func isNotFoundErr(err error) bool {
+	var respErr *RespError
+	if errors.As(err, &respErr) {
+		return respErr.StatusCode == http.StatusNotFound || respErr.APIError.Code == notFoundError
+	}
+	return false
+}
+
 // SimpleUpload 上传小文件到dst
 //
 // Files under SmallFileSize bypass the chunked upload path, which means there is
@@ -336,7 +508,10 @@ func (client *client) SimpleUpload(ctx context.Context, dst string, body io.Read
 	}
 
 	dst = strings.TrimPrefix(dst, "/")
-	requestURL := client.getRequestURL("root:/" + dst + ":/content")
+	requestURL, usedItemID, urlErr := client.uploadRequestURL(ctx, dst, ":/content")
+	if urlErr != nil {
+		return nil, urlErr
+	}
 	requestURL += ("?@microsoft.graph.conflictBehavior=" + options.conflictBehavior)
 
 	bo := &backoff.ConstantBackoff{
@@ -379,6 +554,11 @@ func (client *client) SimpleUpload(ctx context.Context, dst string, body io.Read
 		contentLength = int64(len(buffered))
 	}
 
+	// The parent item id is cached; if the folder was deleted and recreated
+	// (sync conflicts do this routinely) the cached id goes stale and Graph
+	// answers 404. Drop the cache, re-resolve once, and retry with the fresh
+	// URL without consuming the transient-retry budget.
+	reResolved := false
 	for {
 		attemptBody := body
 		if buffered != nil {
@@ -403,6 +583,24 @@ func (client *client) SimpleUpload(ctx context.Context, dst string, body io.Read
 			}
 
 			return &uploadRes, nil
+		}
+
+		// A stale cached parent id surfaces as a 404. Re-resolve it once —
+		// anything else (including a second 404) falls through to the
+		// permanent-failure path below.
+		if usedItemID && !reResolved && isNotFoundErr(reqErr) {
+			reResolved = true
+			parentPath, _ := splitDstParent(dst)
+			client.invalidateParentID(parentPath)
+			freshURL, freshUsedID, urlErr := client.uploadRequestURL(ctx, dst, ":/content")
+			if urlErr == nil {
+				requestURL = freshURL + ("?@microsoft.graph.conflictBehavior=" + options.conflictBehavior)
+				usedItemID = freshUsedID
+				client.l.Warning("Cached parent item id for %q was stale (404); re-resolved and retrying", dst)
+				continue
+			}
+			// Re-resolution failed; surface the original 404.
+			return nil, reqErr
 		}
 
 		// Only transient failures (throttling, 5xx) are worth another attempt. A
@@ -533,7 +731,11 @@ func (client *client) makeBatchDeleteRequestsBody(files []string) string {
 // GetThumbURL 获取给定尺寸的缩略图URL
 func (client *client) GetThumbURL(ctx context.Context, dst string) (string, error) {
 	dst = strings.TrimPrefix(dst, "/")
-	requestURL := client.getRequestURL("root:/"+dst+":/thumbnails/0") + "/large"
+	thumbURL, _, err := client.uploadRequestURL(ctx, dst, ":/thumbnails/0")
+	if err != nil {
+		return "", err
+	}
+	requestURL := thumbURL + "/large"
 
 	res, err := client.requestWithStr(ctx, "GET", requestURL, "", 200)
 	if err != nil {

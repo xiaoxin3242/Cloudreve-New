@@ -48,6 +48,10 @@ type UploadSessionResponse struct {
 
 // FileInfo 文件元信息
 type FileInfo struct {
+	// Graph DriveItem id. Populated for Meta/ListChildren responses; used to
+	// address uploads via items/{id}:/<name>:/content when the path-based URL
+	// would exceed Microsoft's 400-character request URL limit.
+	ID              string          `json:"id"`
 	Name            string          `json:"name"`
 	Size            int64           `json:"size"`
 	Image           imageInfo       `json:"image"`
