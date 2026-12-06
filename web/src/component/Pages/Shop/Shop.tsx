@@ -18,8 +18,8 @@ import { useQueryState } from "nuqs";
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useSnackbar } from "notistack";
-import { getCredit, getGiftCode, redeemGiftCode } from "../../../api/api.ts";
-import { Payment, ProductType } from "../../../api/dashboard.ts";
+import { getCredit, getGiftCode, getUserSettings, redeemGiftCode } from "../../../api/api.ts";
+import { MembershipSnapshot, Payment, ProductType, StoragePack } from "../../../api/dashboard.ts";
 import {
   discountedSpecPrice,
   GroupProduct,
@@ -28,6 +28,7 @@ import {
   StorageProduct,
 } from "../../../api/site.ts";
 import { useAppDispatch, useAppSelector } from "../../../redux/hooks.ts";
+import SessionManager from "../../../session";
 import { loadSiteConfig } from "../../../redux/thunks/site.ts";
 import { formatPrice, sizeToString } from "../../../util/index.ts";
 import { sanitizeHtml } from "../../../util/sanitizeHtml.ts";
@@ -60,6 +61,12 @@ interface PurchaseTarget {
   specs?: ProductSpec[];
   discount?: number;
   purchaseNotice?: string;
+  /** Group the SKU grants; needed to tell a renewal from a group switch. */
+  groupID?: number;
+  /** The user's active storage packs of the same spec, as renewal targets. */
+  renewablePacks?: StoragePack[];
+  /** The user's current membership, for the renew / switch decision. */
+  membership?: MembershipSnapshot;
 }
 
 /** Cheapest discounted spec of a product, or undefined when it has none. */
@@ -313,6 +320,27 @@ const Shop = () => {
   const [resumePaymentData, setResumePaymentData] = useState<Payment>();
   const storageProducts = useAppSelector((state) => state.siteConfig.vas?.config?.storage_products);
   const groupProducts = useAppSelector((state) => state.siteConfig.vas?.config?.group_skus);
+  // The buyer's own packs and membership decide whether a purchase is a renewal
+  // or a switch. /user/setting is the only source that carries them, so it is
+  // loaded on mount and refreshed after a successful payment.
+  const [storagePacks, setStoragePacks] = useState<StoragePack[]>([]);
+  const [membership, setMembership] = useState<MembershipSnapshot>({});
+  const [settingsRefreshKey, setSettingsRefreshKey] = useState(0);
+  useEffect(() => {
+    if (!SessionManager.currentLoginOrNull()) {
+      return;
+    }
+    dispatch(getUserSettings())
+      .then((settings) => {
+        setStoragePacks(settings.storage_packs ?? []);
+        setMembership({
+          groupID: settings.group_users,
+          sku: settings.group_sku ?? "",
+          expiresAt: settings.group_expires,
+        });
+      })
+      .catch(() => undefined);
+  }, [dispatch, settingsRefreshKey]);
 
   const tabs = useMemo<Tab<ShopTab>[]>(() => {
     const result: Tab<ShopTab>[] = [];
@@ -352,6 +380,24 @@ const Shop = () => {
     setPurchaseOpen(true);
   };
 
+  // A pack is a renewal candidate only when it is still running and was bought
+  // from the same spec. A permanent pack (no expire_at) and a pack without a
+  // recorded sku_id are excluded: neither can be extended by a known duration,
+  // and the server refuses both.
+  const renewablePacksFor = (productID?: string): StoragePack[] => {
+    if (!productID) {
+      return [];
+    }
+    const now = Date.now();
+    return storagePacks.filter(
+      (pack) =>
+        !!pack.sku_id &&
+        pack.sku_id === productID &&
+        !!pack.expire_at &&
+        new Date(pack.expire_at).getTime() > now,
+    );
+  };
+
   return (
     <PageContainer>
       <Container maxWidth="lg">
@@ -380,6 +426,7 @@ const Shop = () => {
                         specs: hasDurationSpecs(product) ? product.specs : undefined,
                         discount: product.discount,
                         purchaseNotice: product.purchase_notice,
+                        renewablePacks: renewablePacksFor(product.id),
                       })
                     }
                   />
@@ -406,6 +453,8 @@ const Shop = () => {
                         specs: hasDurationSpecs(product) ? product.specs : undefined,
                         discount: product.discount,
                         purchaseNotice: product.purchase_notice,
+                        groupID: product.group_id ?? product.group,
+                        membership,
                       })
                     }
                   />
@@ -436,6 +485,9 @@ const Shop = () => {
         specs={target?.specs}
         discount={target?.discount}
         purchaseNotice={target?.purchaseNotice}
+        groupID={target?.groupID}
+        renewablePacks={target?.renewablePacks}
+        membership={target?.membership}
         initialPayment={resumePaymentData}
         onClose={() => {
           setPurchaseOpen(false);
@@ -444,6 +496,9 @@ const Shop = () => {
         onPaymentCompleted={() => {
           dispatch(getCredit()).catch(() => undefined);
           setOrdersRefreshKey((key) => key + 1);
+          // The granted pack / membership changed: reload so a follow-up
+          // purchase offers the right renewal target.
+          setSettingsRefreshKey((key) => key + 1);
         }}
       />
     </PageContainer>

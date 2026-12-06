@@ -160,7 +160,7 @@ func (s *ClaimRewardService) Claim(c *gin.Context) serializer.Response {
 
 	// Group switch detection: claiming a different group while the current
 	// membership is still running replaces it.
-	currentGroup, expires, err := dep.VASClient().GetUserGroupExpiry(c, user.ID)
+	currentGroup, expires, _, err := dep.VASClient().GetUserGroupExpiry(c, user.ID)
 	if err != nil {
 		return serviceError(err, "Failed to load current group")
 	}

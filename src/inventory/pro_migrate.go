@@ -937,6 +937,15 @@ func EnsureVASColumns(ctx context.Context, client *ent.Client, l logging.Logger)
 		{"storage_packs", "size", "BIGINT NOT NULL DEFAULT 0", "bigint NOT NULL DEFAULT 0", "integer NOT NULL DEFAULT 0"},
 		{"storage_packs", "user_storage_packs", "BIGINT NULL", "bigint NULL", "integer NULL"},
 		{"storage_packs", "payment_id", "BIGINT NULL", "bigint NULL", "integer NULL"},
+		// Renewal support: sku_id records which SKU the pack was bought from so
+		// a renewal can only target a pack of the same spec; renew_log keeps the
+		// list of renewal segments (JSON) so a refund can subtract exactly the
+		// days it granted and delete the segments it appended.
+		{"storage_packs", "sku_id", "TEXT NULL", "text NULL", "text NULL"},
+		{"storage_packs", "renew_log", "TEXT NULL", "text NULL", "text NULL"},
+		// group_sku records the SKU the current group subscription was bought
+		// from, so buying the same group with a different spec can be detected.
+		{"users", "group_sku", "TEXT NULL", "text NULL", "text NULL"},
 		{"gift_codes", "used", "TINYINT(1) NOT NULL DEFAULT 0", "bool NOT NULL DEFAULT false", "bool NOT NULL DEFAULT 0"},
 		{"gift_codes", "qyt", "BIGINT NOT NULL DEFAULT 0", "bigint NOT NULL DEFAULT 0", "integer NOT NULL DEFAULT 0"},
 		{"gift_codes", "product_props", "JSON NULL", "jsonb NULL", "text NULL"},

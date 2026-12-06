@@ -141,6 +141,13 @@ func FeeForChannel(cfg *setting.RefundSetting, providerID string) (float64, int6
 
 // EntitlementDays extracts the days an order granted, from the fulfillment
 // props written at purchase time.
+//
+// The duration snapshotted into props is the length of a single unit, while
+// fulfillment grants duration * quantity days (see the storage and group
+// branches of the payment callback). Both refund paths need the total granted
+// length: the prorated amount divides by it, and revoking walks it back. Using
+// the per-unit length here under-reports the entitlement, which clamps the
+// remaining days to a too-small total and refunds more than the buyer paid for.
 func EntitlementDays(payment *inventory.Payment) int {
 	var props struct {
 		Duration int `json:"duration"`
@@ -148,7 +155,23 @@ func EntitlementDays(payment *inventory.Payment) int {
 	if len(payment.ProductProps) > 0 {
 		_ = json.Unmarshal(payment.ProductProps, &props)
 	}
-	return props.Duration
+	if props.Duration <= 0 {
+		// A zero duration means a permanent entitlement; multiplying it by the
+		// quantity would only hide that signal from callers.
+		return props.Duration
+	}
+	qyt := payment.Qyt
+	if qyt <= 0 {
+		// Orders created before quantity was recorded, or orders whose quantity
+		// never reached the payment row, granted a single unit.
+		qyt = 1
+	}
+	if qyt > int64(math.MaxInt/props.Duration) {
+		// Overflow guard: an implausible quantity must not turn into a negative
+		// day count, so fall back to the single-unit duration.
+		return props.Duration
+	}
+	return props.Duration * int(qyt)
 }
 
 // EntitlementGroupID extracts the membership group of a group order.
@@ -160,6 +183,20 @@ func EntitlementGroupID(payment *inventory.Payment) int {
 		_ = json.Unmarshal(payment.ProductProps, &props)
 	}
 	return props.GroupID
+}
+
+// EntitlementSKU extracts the spec (SKU) of a group order.
+//
+// Orders created before the SKU was snapshotted into props return "", which
+// callers must treat as "unknown" rather than as a mismatch.
+func EntitlementSKU(payment *inventory.Payment) string {
+	var props struct {
+		SKUID string `json:"sku_id"`
+	}
+	if len(payment.ProductProps) > 0 {
+		_ = json.Unmarshal(payment.ProductProps, &props)
+	}
+	return props.SKUID
 }
 
 // EntitlementSize extracts the storage size of a storage order.

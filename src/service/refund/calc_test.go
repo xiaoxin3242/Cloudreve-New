@@ -108,3 +108,32 @@ func TestEntitlementProps(t *testing.T) {
 		t.Fatalf("size = %d, want 107374182400", got)
 	}
 }
+
+// TestEntitlementDaysQuantity covers the fact that props holds the length of a
+// single unit while fulfillment grants duration * quantity days. Reporting the
+// per-unit length here would under-report the entitlement and over-refund.
+func TestEntitlementDaysQuantity(t *testing.T) {
+	cases := []struct {
+		name     string
+		props    string
+		qyt      int64
+		expected int
+	}{
+		{"single unit", `{"duration":30}`, 1, 30},
+		{"legacy zero quantity", `{"duration":30}`, 0, 30},
+		{"three units", `{"duration":30}`, 3, 90},
+		{"permanent stays zero", `{"duration":0}`, 5, 0},
+		{"permanent with negative quantity", `{"duration":0}`, -2, 0},
+		{"negative quantity falls back to one", `{"duration":30}`, -3, 30},
+		{"overflow falls back to single unit", `{"duration":1099511627776}`, 1073741824, 1099511627776},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			payment := &inventory.Payment{Qyt: tc.qyt}
+			payment.ProductProps = []byte(tc.props)
+			if got := EntitlementDays(payment); got != tc.expected {
+				t.Fatalf("days = %d, want %d", got, tc.expected)
+			}
+		})
+	}
+}

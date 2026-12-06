@@ -21,12 +21,12 @@ import { QRCodeSVG } from "qrcode.react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { createPayment, getPaymentStatus } from "../../../api/api";
-import { Payment, PaymentStatus, ProductType } from "../../../api/dashboard";
+import { MembershipSnapshot, Payment, PaymentStatus, ProductType, StoragePack } from "../../../api/dashboard";
 import { discountedSpecPrice, ProductSpec } from "../../../api/site";
 import { useAppDispatch, useAppSelector } from "../../../redux/hooks";
 import { loadSiteConfig } from "../../../redux/thunks/site";
 import SessionManager from "../../../session";
-import { formatPrice } from "../../../util";
+import { formatPrice, sizeToString } from "../../../util";
 import { sanitizeHtml } from "../../../util/sanitizeHtml.ts";
 import DraggableDialog from "../../Dialogs/DraggableDialog";
 import CheckCircleFilled from "../../Icons/CheckCircleFilled";
@@ -46,10 +46,32 @@ export interface PurchaseDialogProps {
   discount?: number;
   /** Optional sanitized HTML notice shown on the spec selection step. */
   purchaseNotice?: string;
+  /** Group the SKU grants; used to tell a renewal from a group switch. */
+  groupID?: number;
+  /**
+   * The buyer's own packs of this exact spec that are still running. Only these
+   * can be renewed: a renewal must keep the spec and a permanent pack has no
+   * term to extend. Empty means "no renewal offer, just stack a new pack".
+   */
+  renewablePacks?: StoragePack[];
+  /** The buyer's active membership, if any. */
+  membership?: MembershipSnapshot;
   /** Restored cashier session for an unpaid order; skips the setup steps. */
   initialPayment?: Payment;
   onClose: () => void;
   onPaymentCompleted?: (payment: Payment) => void;
+}
+
+/** How a purchase relates to what the buyer already owns. */
+export enum PurchaseMode {
+  /** No existing entitlement: a plain first purchase. */
+  New = "new",
+  /** Same group, same spec (or the current spec is unknown): term extends. */
+  Renew = "renew",
+  /** Different group: the remaining days are given up. */
+  SwitchGroup = "switch_group",
+  /** Same group, different spec: the remaining days are given up. */
+  SwitchSku = "switch_sku",
 }
 
 interface PaymentOption {
@@ -69,6 +91,9 @@ const PurchaseDialog = ({
   specs,
   discount,
   purchaseNotice,
+  groupID,
+  renewablePacks,
+  membership,
   initialPayment,
   onClose,
   onPaymentCompleted,
@@ -105,6 +130,62 @@ const PurchaseDialog = ({
   // for permanent products (time=0) — otherwise the backend would reject the
   // purchase for a missing spec.
   const specsMode = useMemo(() => !!specs && specs.length > 0, [specs]);
+  // Storage: "stack a new pack" (default) or "renew one of mine".
+  const [packMode, setPackMode] = useState<"new" | "renew">("new");
+  const [renewPackID, setRenewPackID] = useState<number>();
+  // Group: set once the buyer has dismissed the "you will lose the remaining
+  // days" warning, so the order can be submitted with confirm_switch.
+  const [switchConfirmed, setSwitchConfirmed] = useState(false);
+  const [switchDialogOpen, setSwitchDialogOpen] = useState(false);
+
+  const activePacks = useMemo(() => renewablePacks ?? [], [renewablePacks]);
+  const renewTarget = useMemo(
+    () => activePacks.find((pack) => pack.id === renewPackID),
+    [activePacks, renewPackID],
+  );
+  // The renewal offer only makes sense when the buyer actually owns a running
+  // pack of this spec; otherwise the dialog stays exactly as before.
+  const hasRenewOption = type === ProductType.storage && activePacks.length > 0;
+  const renewing = hasRenewOption && packMode === "renew" && !!renewTarget;
+
+  // A renewal keeps the existing term, so it always covers exactly one unit.
+  // Pinning the quantity also keeps the displayed price honest.
+  useEffect(() => {
+    if (renewing) {
+      setQuantity(1);
+    }
+  }, [renewing]);
+
+  // The buyer's current membership, if it is still running.
+  const membershipActive = useMemo(
+    () => !!membership?.expiresAt && new Date(membership.expiresAt).getTime() > Date.now(),
+    [membership],
+  );
+  const purchaseMode = useMemo<PurchaseMode>(() => {
+    if (type !== ProductType.group || !membershipActive) {
+      return PurchaseMode.New;
+    }
+    if (membership?.groupID !== groupID) {
+      return PurchaseMode.SwitchGroup;
+    }
+    // An unknown current spec cannot be compared, so it degrades to a plain
+    // renewal — the safe choice, because nothing is given up.
+    if (!membership?.sku || !productId || membership.sku === productId) {
+      return PurchaseMode.Renew;
+    }
+    return PurchaseMode.SwitchSku;
+  }, [groupID, membership, membershipActive, productId, type]);
+  const needConfirmSwitch =
+    purchaseMode === PurchaseMode.SwitchGroup || purchaseMode === PurchaseMode.SwitchSku;
+  const membershipRemainDays = useMemo(() => {
+    if (!membershipActive || !membership?.expiresAt) {
+      return 0;
+    }
+    return Math.max(
+      0,
+      Math.ceil((new Date(membership.expiresAt).getTime() - Date.now()) / 86400000),
+    );
+  }, [membership, membershipActive]);
   const effectivePriceUnit = useMemo(
     () =>
       specsMode && selectedSpec
@@ -178,6 +259,10 @@ const PurchaseDialog = ({
     setError("");
     setNotice("");
     setPolling(false);
+    setPackMode("new");
+    setRenewPackID(undefined);
+    setSwitchConfirmed(false);
+    setSwitchDialogOpen(false);
   }, [clearPolling]);
 
   const finishPayment = useCallback(
@@ -268,8 +353,15 @@ const PurchaseDialog = ({
   const openTarget = linkURL || qrValue;
 
   const startPayment = useCallback(
-    (selectedProvider?: string) => {
+    (selectedProvider?: string, confirmedSwitch?: boolean) => {
       if (!paymentSetting) {
+        return;
+      }
+      // A group switch discards the buyer's remaining days, so it may only be
+      // submitted after the warning was accepted. The server enforces the same
+      // rule; opening the warning here keeps the two in sync.
+      if (needConfirmSwitch && !confirmedSwitch && !switchConfirmed) {
+        setSwitchDialogOpen(true);
         return;
       }
       const provider = (selectedProvider || providerID || paymentOptions[0]?.id || "").replace(/\s/g, "");
@@ -294,6 +386,14 @@ const PurchaseDialog = ({
           use_points: provider === "points",
           payment_method: provider,
           language: i18next.language,
+          // "renew" only when a target pack is actually selected. Choosing to
+          // stack a new pack must send nothing at all: the server accepts only
+          // "" (legacy: stack) and "renew", and would reject "new" with
+          // "Invalid storage pack mode" — a validation error for a UI state the
+          // dialog created itself.
+          pack_mode: renewing ? "renew" : undefined,
+          pack_id: renewing ? renewTarget?.id : undefined,
+          confirm_switch: needConfirmSwitch ? true : undefined,
         }),
       )
         .then((result) => {
@@ -332,14 +432,19 @@ const PurchaseDialog = ({
       dispatch,
       email,
       finishPayment,
+      hasRenewOption,
+      needConfirmSwitch,
       paymentOptions,
       paymentSetting,
       pollPayment,
       productId,
       providerID,
       quantity,
+      renewTarget,
+      renewing,
       specsMode,
       selectedSpec,
+      switchConfirmed,
       t,
       type,
     ],
@@ -501,6 +606,75 @@ const PurchaseDialog = ({
                 dangerouslySetInnerHTML={{ __html: safePurchaseNotice }}
               />
             )}
+            {hasRenewOption && (
+              <Stack
+                spacing={1.5}
+                sx={{
+                  p: 1.5,
+                  borderRadius: 2,
+                  border: "1px solid",
+                  borderColor: "divider",
+                  bgcolor: "action.hover",
+                }}
+              >
+                <Typography variant="body2" color="text.secondary">
+                  {t("application:vas.packPurchaseModeHint")}
+                </Typography>
+                <Stack direction="row" spacing={1}>
+                  <Chip
+                    label={t("application:vas.packModeRenew")}
+                    clickable
+                    color={packMode === "renew" ? "primary" : "default"}
+                    variant={packMode === "renew" ? "filled" : "outlined"}
+                    onClick={() => {
+                      setPackMode("renew");
+                      setRenewPackID((prev) => prev ?? activePacks[0]?.id);
+                    }}
+                  />
+                  <Chip
+                    label={t("application:vas.packModeNew")}
+                    clickable
+                    color={packMode === "new" ? "primary" : "default"}
+                    variant={packMode === "new" ? "filled" : "outlined"}
+                    onClick={() => {
+                      setPackMode("new");
+                      setRenewPackID(undefined);
+                    }}
+                  />
+                </Stack>
+                {packMode === "renew" && (
+                  <FormControl variant="outlined" fullWidth size="small">
+                    <InputLabel>{t("application:vas.packRenewTarget")}</InputLabel>
+                    <Select
+                      variant="outlined"
+                      label={t("application:vas.packRenewTarget")}
+                      value={renewPackID ?? ""}
+                      onChange={(event) => setRenewPackID(Number(event.target.value))}
+                    >
+                      {activePacks.map((pack) => (
+                        <MenuItem dense key={pack.id} value={pack.id}>
+                          {t("application:vas.packRenewTargetItem", {
+                            name: pack.name,
+                            size: sizeToString(pack.size),
+                            days: pack.remain_days ?? 0,
+                          })}
+                        </MenuItem>
+                      ))}
+                    </Select>
+                  </FormControl>
+                )}
+                {packMode === "renew" && renewTarget && (
+                  <Typography variant="caption" color="text.secondary">
+                    {t("application:vas.packRenewHint", {
+                      expire: renewTarget.expire_at
+                        ? new Date(renewTarget.expire_at).toLocaleDateString()
+                        : "-",
+                      days: renewTarget.remain_days ?? 0,
+                    })}
+                  </Typography>
+                )}
+              </Stack>
+            )}
             {specsMode && (
               <Stack
                 spacing={1.5}
@@ -622,7 +796,7 @@ const PurchaseDialog = ({
                 </Box>
               </Stack>
             )}
-            {duration > 0 && !specsMode && (
+            {duration > 0 && !specsMode && !renewing && (
               <TextField
                 label={t("application:vas.purchaseDuration")}
                 type="number"
@@ -713,6 +887,11 @@ const PurchaseDialog = ({
               variant="contained"
               size="large"
               disabled={
+                // A renewal pins quantity to 1 (see the effect above), so the
+                // quantity branch already passes; it still has to honour the
+                // spec and payment-method requirements, otherwise the buyer can
+                // reach the cashier with no spec and get "Duration spec is
+                // required" back from the server.
                 specsMode
                   ? !selectedSpec || paymentOptions.length === 0
                   : !quantity || quantity <= 0
@@ -720,7 +899,9 @@ const PurchaseDialog = ({
               onClick={() => setStep(1)}
               sx={{ mt: 0.5, borderRadius: 2, py: 1.2, fontWeight: 700, boxShadow: 2 }}
             >
-              {t("application:vas.payAmount", { price: cashPrice })}
+              {needConfirmSwitch
+                ? t("application:vas.switchContinue", { price: cashPrice })
+                : t("application:vas.payAmount", { price: cashPrice })}
             </Button>
           </Stack>
         )}
@@ -829,6 +1010,78 @@ const PurchaseDialog = ({
           </Alert>
         )}
       </DialogContent>
+      {/* The two switch cases share one dialog and differ only in wording: the
+          buyer is either leaving a group or replacing a spec within the same
+          group, and in both cases the remaining days are forfeited. */}
+      <DraggableDialog
+        title={
+          purchaseMode === PurchaseMode.SwitchSku
+            ? t("application:vas.switchSkuTitle")
+            : t("application:vas.switchGroupTitle")
+        }
+        hideOk
+        dialogProps={{
+          open: switchDialogOpen,
+          onClose: () => setSwitchDialogOpen(false),
+          fullWidth: true,
+          maxWidth: "xs",
+          PaperProps: { sx: { borderRadius: 2.5 } },
+        }}
+      >
+        <DialogContent sx={{ px: 3, pb: 2 }}>
+          <Stack spacing={2} sx={{ pt: 1 }}>
+            <Alert severity="warning" sx={{ alignItems: "flex-start" }}>
+              <Stack spacing={0.5}>
+                <Typography variant="body2">
+                  {purchaseMode === PurchaseMode.SwitchSku
+                    ? t("application:vas.switchSkuWarning", { name: effectiveName })
+                    : t("application:vas.switchGroupWarning", {
+                        group: membership?.groupID ?? "-",
+                      })}
+                </Typography>
+                {membership?.expiresAt && (
+                  <Typography variant="body2">
+                    {t("application:vas.switchExpireInfo", {
+                      expire: new Date(membership.expiresAt).toLocaleDateString(),
+                      days: membershipRemainDays,
+                    })}
+                  </Typography>
+                )}
+                <Typography variant="body2" fontWeight={600}>
+                  {t("application:vas.switchLoseWarning")}
+                </Typography>
+              </Stack>
+            </Alert>
+            <Stack direction="row" spacing={1}>
+              <Button
+                onClick={() => setSwitchDialogOpen(false)}
+                variant="outlined"
+                size="large"
+                sx={{ borderRadius: 2 }}
+              >
+                {t("application:vas.switchCancel")}
+              </Button>
+              <Button
+                onClick={() => {
+                  setSwitchConfirmed(true);
+                  setSwitchDialogOpen(false);
+                  // Continue straight into the cashier: the buyer already
+                  // answered the only question the dialog was going to ask.
+                  startPayment(undefined, true);
+                }}
+                variant="contained"
+                color="warning"
+                size="large"
+                sx={{ flexGrow: 1, borderRadius: 2, py: 1.1, fontWeight: 700 }}
+              >
+                {purchaseMode === PurchaseMode.SwitchSku
+                  ? t("application:vas.switchSkuConfirm")
+                  : t("application:vas.switchGroupConfirm")}
+              </Button>
+            </Stack>
+          </Stack>
+        </DialogContent>
+      </DraggableDialog>
     </DraggableDialog>
   );
 };

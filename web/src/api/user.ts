@@ -134,6 +134,14 @@ export interface UserSettings {
   disable_view_sync: boolean;
   share_links_in_profile: ShareLinksInProfileLevel;
   group_expires?: string;
+  /** Id of the group the user currently belongs to. */
+  group_users?: number;
+  /**
+   * Spec the active subscription was bought from. Empty/undefined for
+   * subscriptions bought before the field existed or granted by a gift code;
+   * the shop treats that as "cannot compare" and falls back to a plain renewal.
+   */
+  group_sku?: string;
   oauth_grants?: OAuthGrant[];
   open_id?: OpenIDLink[];
   login_activity?: LoginActivity[];

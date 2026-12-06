@@ -26,20 +26,26 @@ type PreparePasskeyLoginResponse struct {
 }
 
 type UserSettings struct {
-	VersionRetentionEnabled bool            `json:"version_retention_enabled"`
-	VersionRetentionExt     []string        `json:"version_retention_ext,omitempty"`
-	VersionRetentionMax     int             `json:"version_retention_max,omitempty"`
-	Paswordless             bool            `json:"passwordless"`
-	TwoFAEnabled            bool            `json:"two_fa_enabled"`
-	Passkeys                []Passkey       `json:"passkeys,omitempty"`
-	DisableViewSync         bool            `json:"disable_view_sync"`
-	ShareLinksInProfile     string          `json:"share_links_in_profile"`
-	GroupExpires            *time.Time      `json:"group_expires,omitempty"`
-	OAuthGrants             []OauthGrant    `json:"oauth_grants,omitempty"`
-	OpenID                  []OpenIDLink    `json:"open_id,omitempty"`
-	LoginActivity           []LoginActivity `json:"login_activity,omitempty"`
-	Credit                  int64           `json:"credit"`
-	StoragePacks            []StoragePack   `json:"storage_packs,omitempty"`
+	VersionRetentionEnabled bool       `json:"version_retention_enabled"`
+	VersionRetentionExt     []string   `json:"version_retention_ext,omitempty"`
+	VersionRetentionMax     int        `json:"version_retention_max,omitempty"`
+	Paswordless             bool       `json:"passwordless"`
+	TwoFAEnabled            bool       `json:"two_fa_enabled"`
+	Passkeys                []Passkey  `json:"passkeys,omitempty"`
+	DisableViewSync         bool       `json:"disable_view_sync"`
+	ShareLinksInProfile     string     `json:"share_links_in_profile"`
+	GroupExpires            *time.Time `json:"group_expires,omitempty"`
+	// GroupUsers is the id of the group the user currently belongs to, and
+	// GroupSKU is the spec the active subscription was bought from. The shop
+	// needs both to tell a renewal (same group, same spec) from a switch
+	// (different group or different spec, which discards the remaining days).
+	GroupUsers    int             `json:"group_users,omitempty"`
+	GroupSKU      string          `json:"group_sku,omitempty"`
+	OAuthGrants   []OauthGrant    `json:"oauth_grants,omitempty"`
+	OpenID        []OpenIDLink    `json:"open_id,omitempty"`
+	LoginActivity []LoginActivity `json:"login_activity,omitempty"`
+	Credit        int64           `json:"credit"`
+	StoragePacks  []StoragePack   `json:"storage_packs,omitempty"`
 }
 
 // StoragePack is the public view of a purchased storage expansion.
@@ -49,6 +55,14 @@ type StoragePack struct {
 	Size        int64      `json:"size"`
 	ActiveSince *time.Time `json:"active_since,omitempty"`
 	ExpireAt    *time.Time `json:"expire_at,omitempty"`
+	// SKUID identifies the spec the pack was bought from. Only a pack whose
+	// SKU matches the product being bought can be renewed; an empty value
+	// means the pack predates sku_id (or was granted by a gift code) and is
+	// never offered as a renewal target.
+	SKUID string `json:"sku_id,omitempty"`
+	// RemainDays is the whole number of days until ExpireAt, floored at zero.
+	// Zero for a permanent pack, which is also never renewable.
+	RemainDays int `json:"remain_days"`
 }
 
 // LoginActivity is one entry in the recent sign-in table shown by Pro's

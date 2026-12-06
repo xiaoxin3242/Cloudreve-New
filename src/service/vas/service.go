@@ -207,6 +207,11 @@ type (
 		Size        int64      `json:"size"`
 		ActiveSince *time.Time `json:"active_since,omitempty"`
 		ExpireAt    *time.Time `json:"expire_at,omitempty"`
+		// SKUID lets the shop offer this pack as a renewal target only for the
+		// product it was originally bought from.
+		SKUID string `json:"sku_id,omitempty"`
+		// RemainDays is floored at zero and is 0 for a permanent pack.
+		RemainDays int `json:"remain_days"`
 	}
 
 	// ListStoragePacksResponse lists a user's storage packs.
@@ -242,6 +247,18 @@ type (
 		// configuration; the client can never name its own price.
 		Spec    string                `json:"spec"`
 		Product *CreatePaymentProduct `json:"product"`
+		// PackMode is the buyer's answer to "renew an existing storage pack or
+		// stack a new one". Only meaningful for storage products, and only
+		// required when the buyer actually owns a renewable pack of the same
+		// spec; an empty value keeps the legacy "always stack" behaviour.
+		PackMode string `json:"pack_mode"`
+		// PackID names the pack to renew. A renewal touches exactly one pack,
+		// which keeps a refund of the order trivially reversible.
+		PackID int `json:"pack_id"`
+		// ConfirmSwitch acknowledges that the buyer gives up the remaining days
+		// of an active membership that is not the same subscription (a
+		// different group, or the same group with a different spec).
+		ConfirmSwitch bool `json:"confirm_switch"`
 	}
 	CreatePaymentProduct struct {
 		Type  inventory.ProductType `json:"type"`
@@ -457,6 +474,21 @@ func discountPrice(price int64, discount int) int64 {
 		return price
 	}
 	return (price*d + 50) / 100
+}
+
+// mergeProps returns raw JSON object props with extra keys merged in. Order
+// properties are a json.RawMessage passthrough chain (Create -> payments row ->
+// fulfillPayment), so adding a key is the cheapest way to carry an extra value
+// from checkout to fulfillment without widening resolvedProduct.
+func mergeProps(props json.RawMessage, extra map[string]any) (json.RawMessage, error) {
+	merged := map[string]any{}
+	if len(props) > 0 {
+		_ = json.Unmarshal(props, &merged)
+	}
+	for key, value := range extra {
+		merged[key] = value
+	}
+	return json.Marshal(merged)
 }
 
 // applyDurationSpec prices a resolved product through the duration spec the
@@ -858,10 +890,15 @@ func (s *ListStoragePacksService) List(c *gin.Context) (*ListStoragePacksRespons
 	}
 
 	res := &ListStoragePacksResponse{Packs: make([]StoragePackResponse, 0, len(packs))}
+	now := time.Now()
 	for _, pack := range packs {
 		expireAt := pack.ExpireAt
 		if expireAt != nil && expireAt.IsZero() {
 			expireAt = nil
+		}
+		remainDays := 0
+		if expireAt != nil && expireAt.After(now) {
+			remainDays = int(expireAt.Sub(now) / (24 * time.Hour))
 		}
 		res.Packs = append(res.Packs, StoragePackResponse{
 			ID:          pack.ID,
@@ -869,6 +906,8 @@ func (s *ListStoragePacksService) List(c *gin.Context) (*ListStoragePacksRespons
 			Size:        pack.Size,
 			ActiveSince: pack.ActiveSince,
 			ExpireAt:    expireAt,
+			SKUID:       pack.SKUID,
+			RemainDays:  remainDays,
 		})
 		res.Total += pack.Size
 	}
@@ -1052,6 +1091,101 @@ func (s *CreatePaymentService) Create(c *gin.Context) (*PaymentResponse, error) 
 		props = json.RawMessage(fmt.Sprintf(`{"verification_id":%d}`, verificationID))
 		priceMark = cfg.CurrencySymbol
 		priceID = fmt.Sprintf("realname_%d", tpl.ID)
+	}
+
+	// Buying a membership while another subscription is still running is either
+	// a renewal (same group, same spec — nothing is lost) or a switch (a
+	// different group or spec — the remaining days are given up). A switch must
+	// be acknowledged explicitly, otherwise a crafted request could silently
+	// throw away paid-for time. The check runs here rather than in fulfillment
+	// so the buyer is told before paying.
+	if productType == ProductTypeGroup && product != nil && user != nil && user.ID > 0 && !s.ConfirmSwitch {
+		var groupProps struct {
+			GroupID  int `json:"group_id"`
+			Duration int `json:"duration"`
+		}
+		if len(product.Props) > 0 {
+			_ = json.Unmarshal(product.Props, &groupProps)
+		}
+		sub, err := loadGroupSubscription(c, user.ID)
+		if err != nil {
+			return nil, err
+		}
+		if sub.Active(time.Now()) {
+			// An unknown current spec (a subscription bought before group_sku
+			// existed, or granted by a gift code) cannot be compared, so it is
+			// treated as the same subscription: the fallback is a plain renewal,
+			// which never costs the buyer anything.
+			sameSubscription := sub.GroupID == groupProps.GroupID &&
+				(sub.SKU == "" || sub.SKU == skuID)
+			if !sameSubscription {
+				return nil, serializer.NewError(serializer.CodeParamErr,
+					"Current subscription is still active, confirm_switch is required to give up its remaining days", nil)
+			}
+		}
+	}
+
+	// A storage purchase either stacks a brand new pack or renews one the buyer
+	// already owns. Renewal is restricted to packs that have an expiry, are
+	// still running and were bought from the same SKU, because that is the only
+	// shape a refund can reverse precisely (see inventory.RenewStoragePack).
+	if productType == ProductTypeStorage && product != nil {
+		switch s.PackMode {
+		case "":
+			// Legacy behaviour: always stack a new pack.
+		case "renew":
+			if user == nil || user.ID <= 0 {
+				return nil, serializer.NewError(serializer.CodeNoPermissionErr, "Login required to renew a storage pack", nil)
+			}
+			if s.PackID <= 0 {
+				return nil, serializer.NewError(serializer.CodeParamErr, "Invalid storage pack", nil)
+			}
+			pack, err := dep.VASClient().GetStoragePackByID(c, s.PackID)
+			if err != nil {
+				return nil, serializer.NewError(serializer.CodeParamErr, "Storage pack not found", err)
+			}
+			if pack.UserID == nil || *pack.UserID != user.ID {
+				return nil, serializer.NewError(serializer.CodeNoPermissionErr, "Storage pack does not belong to the current user", nil)
+			}
+			if pack.ExpireAt == nil || !pack.ExpireAt.After(time.Now()) {
+				return nil, serializer.NewError(serializer.CodeParamErr,
+					"Only a storage pack that is still running can be renewed", nil)
+			}
+			if pack.SKUID == "" || pack.SKUID != skuID {
+				return nil, serializer.NewError(serializer.CodeParamErr,
+					"A storage pack can only be renewed with the same spec it was bought from", nil)
+			}
+			// A renewal extends the term of one pack, so it always covers exactly
+			// one unit and needs a finite duration.
+			var storageProps struct {
+				Duration int `json:"duration"`
+			}
+			if len(product.Props) > 0 {
+				_ = json.Unmarshal(product.Props, &storageProps)
+			}
+			if storageProps.Duration <= 0 {
+				return nil, serializer.NewError(serializer.CodeParamErr,
+					"A permanent storage pack cannot be renewed", nil)
+			}
+			quantity = 1
+			props, err = mergeProps(props, map[string]any{"renew_pack_id": pack.ID})
+			if err != nil {
+				return nil, serializer.NewError(serializer.CodeInternalSetting, "Failed to encode product props", err)
+			}
+		default:
+			return nil, serializer.NewError(serializer.CodeParamErr, "Invalid storage pack mode", nil)
+		}
+	}
+
+	// Snapshot the SKU into props so fulfillment can write it onto the granted
+	// entitlement (users.group_sku / storage_packs.sku_id) without re-reading
+	// the SKU configuration, which may have changed by then.
+	if productType == ProductTypeGroup && skuID != "" {
+		var err error
+		props, err = mergeProps(props, map[string]any{"sku_id": skuID})
+		if err != nil {
+			return nil, serializer.NewError(serializer.CodeInternalSetting, "Failed to encode product props", err)
+		}
 	}
 
 	usePoints := s.UsePoints || s.PaymentMethod == "points" ||
@@ -1597,7 +1731,8 @@ func (s *AdminGetPaymentService) Get(c *gin.Context) (*PaymentResponse, error) {
 }
 
 // Fulfill marks an order as fulfilled and applies its product.
-func (s *AdminFulfillPaymentService) Fulfill(c *gin.Context) (*PaymentResponse, error) {	dep := dependency.FromContext(c)
+func (s *AdminFulfillPaymentService) Fulfill(c *gin.Context) (*PaymentResponse, error) {
+	dep := dependency.FromContext(c)
 	payment, err := dep.VASClient().GetPaymentByID(c, s.ID)
 	if err != nil {
 		if errors.Is(err, inventory.ErrPaymentNotFound) {
@@ -2137,7 +2272,7 @@ func applyGiftCodeProduct(c *gin.Context, userID int, product GiftCodeProduct, c
 		if codeQty > 0 {
 			days *= int(codeQty)
 		}
-		if err := applyGroupProduct(c, userID, product.Group, days); err != nil {
+		if err := applyGroupProduct(c, userID, product.Group, days, ""); err != nil {
 			return err
 		}
 	}
@@ -2246,6 +2381,9 @@ func fulfillPayment(c context.Context, payment *inventory.Payment) (retErr error
 			Size     int64  `json:"size"`
 			Duration int    `json:"duration"`
 			Name     string `json:"name"`
+			// RenewPackID is set by Create when the buyer chose to renew an
+			// existing pack instead of stacking a new one.
+			RenewPackID int `json:"renew_pack_id"`
 		}
 		if len(payment.ProductProps) > 0 {
 			_ = json.Unmarshal(payment.ProductProps, &props)
@@ -2262,11 +2400,6 @@ func fulfillPayment(c context.Context, payment *inventory.Payment) (retErr error
 			return serializer.NewError(serializer.CodeParamErr, "Invalid storage product", nil)
 		}
 
-		var expire time.Time
-		if props.Duration > 0 {
-			expire = time.Now().AddDate(0, 0, props.Duration*int(payment.Qyt))
-		}
-
 		var userID int
 		if payment.Creator != nil {
 			userID = *payment.Creator
@@ -2275,12 +2408,50 @@ func fulfillPayment(c context.Context, payment *inventory.Payment) (retErr error
 			return serializer.NewError(serializer.CodeParamErr, "Storage product requires a user", nil)
 		}
 
+		if props.RenewPackID > 0 {
+			// A renewal extends one existing pack; it never creates a second one.
+			// RenewStoragePack re-validates ownership, expiry and spec inside its
+			// own transaction, so a stale or tampered order is refused here rather
+			// than silently granting a new pack.
+			if props.Duration <= 0 {
+				return serializer.NewError(serializer.CodeParamErr, "Invalid storage renewal duration", nil)
+			}
+			pack, err := dep.VASClient().RenewStoragePack(c, &inventory.RenewStoragePackArgs{
+				PackID:    props.RenewPackID,
+				Days:      props.Duration * int(payment.Qyt),
+				PaymentID: payment.ID,
+				UserID:    userID,
+				SKUID:     payment.PriceID,
+			})
+			if err != nil {
+				return serializer.NewError(serializer.CodeDBError, "Failed to renew storage pack", err)
+			}
+			entry := &audit.LogEntry{
+				PaymentID:   payment.ID,
+				StorageSize: pack.Size,
+				Reason:      "renew",
+				Name:        props.Name,
+				SKU:         payment.PriceID,
+			}
+			if pack.ExpireAt != nil {
+				entry.Expire = pack.ExpireAt.Format(time.RFC3339)
+			}
+			audit.Record(c, audit.EventStorageAdded, entry, audit.WithUser(userID))
+			return nil
+		}
+
+		var expire time.Time
+		if props.Duration > 0 {
+			expire = time.Now().AddDate(0, 0, props.Duration*int(payment.Qyt))
+		}
+
 		_, err := dep.VASClient().CreateStoragePack(c, &inventory.CreateStoragePackArgs{
 			UserID:    userID,
 			Name:      props.Name,
 			Size:      size,
 			ExpireAt:  expire,
 			PaymentID: &payment.ID,
+			SKUID:     payment.PriceID,
 		})
 		if err != nil {
 			return serializer.NewError(serializer.CodeDBError, "Failed to fulfill storage product", err)
@@ -2322,8 +2493,9 @@ func fulfillPayment(c context.Context, payment *inventory.Payment) (retErr error
 		}
 
 		var props struct {
-			GroupID  int `json:"group_id"`
-			Duration int `json:"duration"`
+			GroupID  int    `json:"group_id"`
+			Duration int    `json:"duration"`
+			SKUID    string `json:"sku_id"`
 		}
 		if len(payment.ProductProps) > 0 {
 			_ = json.Unmarshal(payment.ProductProps, &props)
@@ -2331,7 +2503,14 @@ func fulfillPayment(c context.Context, payment *inventory.Payment) (retErr error
 		if payment.Qyt <= 0 || int64(props.Duration) > int64(math.MaxInt)/payment.Qyt {
 			return serializer.NewError(serializer.CodeParamErr, "Invalid membership quantity", nil)
 		}
-		if err := applyGroupProduct(c, *payment.Creator, props.GroupID, props.Duration*int(payment.Qyt)); err != nil {
+		// The SKU recorded on the order wins over the props snapshot: it is the
+		// value the buyer actually paid for, and orders created before sku_id
+		// was written into props still carry it in price_id.
+		skuID := props.SKUID
+		if skuID == "" {
+			skuID = payment.PriceID
+		}
+		if err := applyGroupProduct(c, *payment.Creator, props.GroupID, props.Duration*int(payment.Qyt), skuID); err != nil {
 			return err
 		}
 	case ProductTypeShareLink:
@@ -2486,10 +2665,76 @@ func creditShareOwnerWithClient(ctx context.Context, ginCtx *gin.Context, client
 	return nil
 }
 
-// applyGroupProduct moves the user into a group for a number of days. Renewals
-// of the same, still-active group extend the existing expiry instead of
-// replacing it.
-func applyGroupProduct(c context.Context, userID, groupID, days int) error {
+// groupSubscription is the user's currently effective membership, as stored on
+// the users row. SKU is empty for users who bought before group_sku existed
+// (and for gift-code grants), which callers treat as "cannot tell which spec"
+// and fall back to the legacy renew-in-place behaviour.
+type groupSubscription struct {
+	GroupID int
+	Expire  *time.Time
+	SKU     string
+}
+
+// Active reports whether the subscription has not lapsed yet.
+func (s groupSubscription) Active(now time.Time) bool {
+	return s.Expire != nil && s.Expire.After(now)
+}
+
+// loadGroupSubscription reads the user's current membership. group_sku is a
+// bare SQL column (it is not in the ent schema), so this stays hand-written
+// SQL like the rest of the VAS group code.
+func loadGroupSubscription(c context.Context, userID int) (*groupSubscription, error) {
+	client := dependency.FromContext(c).DBClient()
+	drv := client.Driver()
+	if drv == nil {
+		return nil, serializer.NewError(serializer.CodeDBError, "Database driver is unavailable", nil)
+	}
+
+	query, args := rebindQuery(drv.Dialect(),
+		`SELECT group_users, group_expires, group_sku FROM users WHERE id = ? LIMIT 1`, userID)
+	rows := new(entsql.Rows)
+	if err := drv.Query(c, query, args, rows); err != nil {
+		return nil, serializer.NewError(serializer.CodeDBError, "Failed to get current group", err)
+	}
+	defer rows.Close()
+	if !rows.Next() {
+		return nil, serializer.NewError(serializer.CodeNotFound, "User not found", nil)
+	}
+
+	var (
+		sub    groupSubscription
+		expire sql.NullTime
+		sku    sql.NullString
+	)
+	if err := rows.Scan(&sub.GroupID, &expire, &sku); err != nil {
+		return nil, serializer.NewError(serializer.CodeDBError, "Failed to scan current group", err)
+	}
+	if expire.Valid {
+		t := expire.Time
+		sub.Expire = &t
+	}
+	if sku.Valid {
+		sub.SKU = sku.String
+	}
+	return &sub, nil
+}
+
+// applyGroupProduct moves the user into a group for a number of days.
+//
+// Three outcomes are distinguished, because "same group" alone does not mean
+// "same subscription":
+//
+//   - renew: same group and same spec (or the current spec is unknown) — the
+//     existing expiry is pushed forward, so nothing is lost;
+//   - switch_sku: same group but a different spec — the term restarts from now,
+//     the old remaining days are given up (that is what the buyer confirmed);
+//   - switch_group: a different group — the term restarts from now and the old
+//     group is remembered as previous_group so cancelling can fall back to it.
+//
+// skuID may be empty (gift codes have no spec); in that case the column is left
+// untouched so a gift code cannot erase the spec of a subscription the user
+// still holds.
+func applyGroupProduct(c context.Context, userID, groupID, days int, skuID string) error {
 	if groupID <= 0 {
 		return serializer.NewError(serializer.CodeParamErr, "Invalid group product", nil)
 	}
@@ -2522,46 +2767,59 @@ func applyGroupProduct(c context.Context, userID, groupID, days int) error {
 			fmt.Sprintf("Target user group %d does not exist or was deleted, please check the VAS group product configuration", groupID), nil)
 	}
 
-	now := time.Now()
-	query, args := rebindQuery(drv.Dialect(),
-		`SELECT group_users, group_expires FROM users WHERE id = ? LIMIT 1`, userID)
-	rows := new(entsql.Rows)
-	if err := drv.Query(c, query, args, rows); err != nil {
-		return serializer.NewError(serializer.CodeDBError, "Failed to get current group", err)
+	sub, err := loadGroupSubscription(c, userID)
+	if err != nil {
+		return err
 	}
-	defer rows.Close()
-	if !rows.Next() {
-		return serializer.NewError(serializer.CodeNotFound, "User not found", nil)
+
+	now := time.Now()
+	// group_sku is appended to every UPDATE only when the caller knows the spec.
+	skuSet := ""
+	var skuArg []any
+	if skuID != "" {
+		skuSet = ", group_sku = ?"
+		skuArg = []any{skuID}
 	}
 
 	var (
-		currentGroup  int
-		currentExpire sql.NullTime
+		query string
+		args  []any
 	)
-	if err := rows.Scan(&currentGroup, &currentExpire); err != nil {
-		return serializer.NewError(serializer.CodeDBError, "Failed to scan current group", err)
-	}
-	rows.Close()
-
 	if days <= 0 {
+		// A zero/negative duration is a permanent grant: the group is replaced
+		// and the expiry is cleared. This branch must stay ahead of the
+		// renew/switch split, otherwise a permanent SKU would be treated as a
+		// renewal and inherit the old expiry.
 		query, args = rebindQuery(drv.Dialect(),
-			`UPDATE users SET group_users = ?, group_expires = NULL WHERE id = ?`,
-			groupID, userID)
+			`UPDATE users SET group_users = ?, group_expires = NULL`+skuSet+` WHERE id = ?`,
+			append(append([]any{groupID}, skuArg...), userID)...)
+	} else if sub.GroupID != groupID {
+		query, args = rebindQuery(drv.Dialect(),
+			`UPDATE users SET group_users = ?, previous_group = ?, group_expires = ?`+skuSet+` WHERE id = ?`,
+			append(append([]any{groupID, sub.GroupID, now.AddDate(0, 0, days)}, skuArg...), userID)...)
+	} else if sub.SKU != "" && skuID != "" && sub.SKU != skuID {
+		// Same group, different spec: the buyer chose to give up the remaining
+		// days of the old spec, so the new term starts now.
+		//
+		// previous_group is set to the group itself on purpose. Both consumers
+		// of that column — cancelling the membership and refunding the order —
+		// treat it as "where to fall back to", and falling back to the same
+		// group is exactly the intended outcome here: the group stays, only the
+		// term is cleared. Leaving it untouched would let a refund jump the
+		// buyer to whatever group they held before some earlier switch, which is
+		// worse than what they paid for.
+		query, args = rebindQuery(drv.Dialect(),
+			`UPDATE users SET group_expires = ?, previous_group = ?`+skuSet+` WHERE id = ?`,
+			append(append([]any{now.AddDate(0, 0, days), groupID}, skuArg...), userID)...)
 	} else {
 		expire := now
-		if currentGroup == groupID && currentExpire.Valid && currentExpire.Time.After(now) {
-			expire = currentExpire.Time
+		if sub.Expire != nil && sub.Expire.After(now) {
+			expire = *sub.Expire
 		}
 		expire = expire.AddDate(0, 0, days)
-
-		if currentGroup == groupID {
-			query, args = rebindQuery(drv.Dialect(),
-				`UPDATE users SET group_expires = ? WHERE id = ?`, expire, userID)
-		} else {
-			query, args = rebindQuery(drv.Dialect(),
-				`UPDATE users SET group_users = ?, previous_group = ?, group_expires = ? WHERE id = ?`,
-				groupID, currentGroup, expire, userID)
-		}
+		query, args = rebindQuery(drv.Dialect(),
+			`UPDATE users SET group_expires = ?`+skuSet+` WHERE id = ?`,
+			append(append([]any{expire}, skuArg...), userID)...)
 	}
 
 	var res sql.Result

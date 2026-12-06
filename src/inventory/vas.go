@@ -25,6 +25,10 @@ var (
 	ErrRefundStatusConflict  = errors.New("refund request status was changed by another operation")
 	ErrRefundQRCodeNotFound  = errors.New("refund qr code not found")
 	ErrStoragePackNotFound   = errors.New("storage pack not found")
+	// ErrStoragePackRenewNotFound is returned when a refund asks to roll back
+	// a renewal segment that is not present in the pack's renew_log. Callers
+	// treat it as "nothing to revoke" rather than as a failure.
+	ErrStoragePackRenewNotFound = errors.New("storage pack renewal segment not found")
 )
 
 type (
@@ -59,6 +63,40 @@ type (
 		ExpireAt    *time.Time
 		UserID      *int
 		PaymentID   *int
+		// SKUID is the SKU the pack was purchased from. It is empty for packs
+		// granted by a gift code or by an admin, and renewal is refused for
+		// those packs because there is no spec to renew against.
+		SKUID string
+		// RenewLog keeps the renewal segments appended to this pack as JSON,
+		// so a refund can remove exactly the segments it created.
+		RenewLog string
+	}
+
+	// RenewStoragePackArgs describes a renewal applied to an existing pack.
+	// A renewal never creates a second pack: it pushes expire_at forward and
+	// records a segment in renew_log so a refund can subtract exactly the
+	// days it granted.
+	RenewStoragePackArgs struct {
+		PackID    int
+		Days      int
+		PaymentID int
+		// UserID, when > 0, requires the pack to belong to that user. The
+		// fulfillment path always sets it so one order can never be replayed
+		// against another user's pack.
+		UserID int
+		// SKUID, when not empty, requires the pack to have been bought from
+		// the same SKU. This is the server side half of the "renewal must
+		// keep the same spec" rule; the UI only offers same-SKU packs.
+		SKUID string
+	}
+
+	// StoragePackRenewEntry is one segment of storage_packs.renew_log.
+	StoragePackRenewEntry struct {
+		PaymentID int       `json:"payment_id"`
+		Days      int       `json:"days"`
+		From      time.Time `json:"from"`
+		To        time.Time `json:"to"`
+		At        time.Time `json:"at"`
 	}
 
 	// Payment records an order created for a product.
@@ -195,6 +233,13 @@ type (
 		CreateStoragePack(ctx context.Context, args *CreateStoragePackArgs) (*StoragePack, error)
 		// ListStoragePacks lists storage packs, optionally for one user.
 		ListStoragePacks(ctx context.Context, userID int) ([]*StoragePack, error)
+		// RenewStoragePack appends days to an existing pack, refusing when the
+		// pack has no expiry, belongs to another user or was not bought from
+		// the same SKU.
+		RenewStoragePack(ctx context.Context, args *RenewStoragePackArgs) (*StoragePack, error)
+		// RenewStoragePackRollback reverts one renewal segment when the order
+		// it belongs to is refunded.
+		RenewStoragePackRollback(ctx context.Context, packID int, paymentID int) error
 		// TotalStoragePackSize returns the sum of non-expired pack sizes.
 		TotalStoragePackSize(ctx context.Context, userID int, now time.Time) (int64, error)
 		// ExpireStoragePacks marks expired packs as expired for the user.
@@ -318,8 +363,9 @@ type (
 		ListPaymentsByCreator(ctx context.Context, userID int) ([]*Payment, error)
 		// ListRefundSnapshotByPayment returns request ids attached to payments.
 		ListActiveRefundIDsByUser(ctx context.Context, userID int) (map[int]string, error)
-		// GetUserGroupExpiry returns the user's current group id and expiry.
-		GetUserGroupExpiry(ctx context.Context, userID int) (int, *time.Time, error)
+		// GetUserGroupExpiry returns the user's current group id, expiry and the
+		// SKU the current term was bought under.
+		GetUserGroupExpiry(ctx context.Context, userID int) (int, *time.Time, string, error)
 
 		// CreatePromotionProfile registers a referral program membership.
 		CreatePromotionProfile(ctx context.Context, args *PromotionProfileCreateArgs) (*PromotionProfile, error)
@@ -828,9 +874,13 @@ func (c *vasClient) CreateStoragePack(ctx context.Context, args *CreateStoragePa
 	if !args.ExpireAt.IsZero() {
 		expire = args.ExpireAt
 	}
+	var skuID any
+	if args.SKUID != "" {
+		skuID = args.SKUID
+	}
 	query, queryArgs := c.rebind(
-		`INSERT INTO storage_packs (name, active_since, expire_at, size, user_storage_packs, payment_id) VALUES (?, ?, ?, ?, ?, ?)`,
-		args.Name, now, expire, args.Size, args.UserID, args.PaymentID,
+		`INSERT INTO storage_packs (name, active_since, expire_at, size, user_storage_packs, payment_id, sku_id) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		args.Name, now, expire, args.Size, args.UserID, args.PaymentID, skuID,
 	)
 	lastID, err := c.insertReturningID(ctx, query, queryArgs...)
 	if err != nil {
@@ -850,11 +900,13 @@ func (c *vasClient) CreateStoragePack(ctx context.Context, args *CreateStoragePa
 		ActiveSince: &now,
 		ExpireAt:    expireAt,
 		UserID:      &userID,
+		PaymentID:   args.PaymentID,
+		SKUID:       args.SKUID,
 	}, nil
 }
 
 func (c *vasClient) ListStoragePacks(ctx context.Context, userID int) ([]*StoragePack, error) {
-	query := `SELECT id, name, active_since, expire_at, size, user_storage_packs, payment_id FROM storage_packs`
+	query := `SELECT id, name, active_since, expire_at, size, user_storage_packs, payment_id, sku_id, renew_log FROM storage_packs`
 	var args []any
 	if userID > 0 {
 		query += ` WHERE user_storage_packs = ?`
@@ -871,32 +923,49 @@ func (c *vasClient) ListStoragePacks(ctx context.Context, userID int) ([]*Storag
 
 	var res []*StoragePack
 	for rows.Next() {
-		pack := &StoragePack{}
-		var (
-			activeSince, expireAt sql.NullTime
-			owner, paymentID      sql.NullInt64
-		)
-		if err := rows.Scan(&pack.ID, &pack.Name, &activeSince, &expireAt, &pack.Size, &owner, &paymentID); err != nil {
-			return nil, fmt.Errorf("failed to scan storage pack: %w", err)
-		}
-		if activeSince.Valid {
-			pack.ActiveSince = &activeSince.Time
-		}
-		if expireAt.Valid {
-			pack.ExpireAt = &expireAt.Time
-		}
-		if owner.Valid {
-			id := int(owner.Int64)
-			pack.UserID = &id
-		}
-		if paymentID.Valid {
-			id := int(paymentID.Int64)
-			pack.PaymentID = &id
+		pack, err := scanStoragePack(rows)
+		if err != nil {
+			return nil, err
 		}
 		res = append(res, pack)
 	}
 
 	return res, nil
+}
+
+// scanStoragePack reads one storage_packs row in the column order used by
+// ListStoragePacks and GetStoragePack.
+func scanStoragePack(rows *entsql.Rows) (*StoragePack, error) {
+	pack := &StoragePack{}
+	var (
+		activeSince, expireAt sql.NullTime
+		owner, paymentID      sql.NullInt64
+		skuID, renewLog       sql.NullString
+	)
+	if err := rows.Scan(&pack.ID, &pack.Name, &activeSince, &expireAt, &pack.Size, &owner, &paymentID, &skuID, &renewLog); err != nil {
+		return nil, fmt.Errorf("failed to scan storage pack: %w", err)
+	}
+	if activeSince.Valid {
+		pack.ActiveSince = &activeSince.Time
+	}
+	if expireAt.Valid {
+		pack.ExpireAt = &expireAt.Time
+	}
+	if owner.Valid {
+		id := int(owner.Int64)
+		pack.UserID = &id
+	}
+	if paymentID.Valid {
+		id := int(paymentID.Int64)
+		pack.PaymentID = &id
+	}
+	if skuID.Valid {
+		pack.SKUID = skuID.String
+	}
+	if renewLog.Valid {
+		pack.RenewLog = renewLog.String
+	}
+	return pack, nil
 }
 
 func (c *vasClient) TotalStoragePackSize(ctx context.Context, userID int, now time.Time) (int64, error) {
@@ -932,6 +1001,222 @@ func (c *vasClient) ExpireStoragePacks(ctx context.Context, now time.Time) (int6
 	}
 
 	return res.RowsAffected()
+}
+
+// lockStoragePackForRenew reads one pack and takes an exclusive row lock on it
+// so two concurrent renewals cannot both read the same expire_at and then
+// overwrite each other's result. SQLite has no FOR UPDATE and serializes
+// writers by itself, so the clause is only appended for MySQL/Postgres.
+//
+// It must run inside a transaction, otherwise the lock is released as soon as
+// the query returns.
+func (c *vasClient) lockStoragePackForRenew(ctx context.Context, id int) (*StoragePack, error) {
+	query := `SELECT id, name, active_since, expire_at, size, user_storage_packs, payment_id, sku_id, renew_log
+FROM storage_packs WHERE id = ?`
+	if d := c.client.Driver().Dialect(); d == dialect.MySQL || d == dialect.Postgres {
+		query += ` FOR UPDATE`
+	}
+	query, args := c.rebind(query, id)
+	rows := new(entsql.Rows)
+	if err := c.client.Driver().Query(ctx, query, args, rows); err != nil {
+		return nil, fmt.Errorf("failed to lock storage pack: %w", err)
+	}
+	defer rows.Close()
+	if !rows.Next() {
+		return nil, ErrStoragePackNotFound
+	}
+	return scanStoragePack(rows)
+}
+
+// parseStoragePackRenewLog decodes renew_log. An empty or NULL column is a
+// pack that was never renewed, which is not an error.
+func parseStoragePackRenewLog(raw string) ([]StoragePackRenewEntry, error) {
+	if strings.TrimSpace(raw) == "" {
+		return nil, nil
+	}
+	var entries []StoragePackRenewEntry
+	if err := json.Unmarshal([]byte(raw), &entries); err != nil {
+		return nil, fmt.Errorf("failed to parse storage pack renew log: %w", err)
+	}
+	return entries, nil
+}
+
+// RenewEntries decodes the pack's renewal segments. It is used by the refund
+// path to find the segment an order created, and by the UI to show how many
+// days were added on top of the original term.
+func (p *StoragePack) RenewEntries() ([]StoragePackRenewEntry, error) {
+	if p == nil {
+		return nil, nil
+	}
+	return parseStoragePackRenewLog(p.RenewLog)
+}
+
+// encodeStoragePackRenewLog encodes renew_log, writing NULL instead of "[]" so
+// a fully rolled back pack looks identical to one that was never renewed.
+func encodeStoragePackRenewLog(entries []StoragePackRenewEntry) (any, error) {
+	if len(entries) == 0 {
+		return nil, nil
+	}
+	encoded, err := json.Marshal(entries)
+	if err != nil {
+		return nil, fmt.Errorf("failed to encode storage pack renew log: %w", err)
+	}
+	return string(encoded), nil
+}
+
+// RenewStoragePack pushes an existing pack's expire_at forward by args.Days and
+// appends a segment to renew_log, all inside one transaction with a row lock.
+//
+// It refuses packs that never expire, packs that already lapsed and packs that
+// were not bought from the requested SKU, because a renewal is defined as "keep
+// the same spec, extend the term". Refusing the permanent pack also keeps the
+// invariant that expire_at is always set for a renewed pack, which
+// RenewStoragePackRollback relies on.
+func (c *vasClient) RenewStoragePack(ctx context.Context, args *RenewStoragePackArgs) (*StoragePack, error) {
+	if args == nil || args.PackID <= 0 {
+		return nil, fmt.Errorf("invalid storage pack")
+	}
+	if args.Days <= 0 {
+		return nil, fmt.Errorf("invalid storage pack renewal days")
+	}
+
+	txClient, tx, txCtx, err := WithTx(ctx, c)
+	if err != nil {
+		return nil, fmt.Errorf("failed to start storage pack renewal: %w", err)
+	}
+	defer func() {
+		_ = Rollback(tx)
+	}()
+
+	pack, err := txClient.lockStoragePackForRenew(txCtx, args.PackID)
+	if err != nil {
+		return nil, err
+	}
+
+	if pack.ExpireAt == nil {
+		return nil, fmt.Errorf("storage pack %d never expires", pack.ID)
+	}
+	if args.UserID > 0 && (pack.UserID == nil || *pack.UserID != args.UserID) {
+		return nil, fmt.Errorf("storage pack %d does not belong to the user", pack.ID)
+	}
+	if args.SKUID != "" && pack.SKUID != args.SKUID {
+		return nil, fmt.Errorf("storage pack %d was purchased from a different SKU", pack.ID)
+	}
+
+	now := time.Now()
+	if !pack.ExpireAt.After(now) {
+		return nil, fmt.Errorf("storage pack %d has expired", pack.ID)
+	}
+
+	entries, err := parseStoragePackRenewLog(pack.RenewLog)
+	if err != nil {
+		return nil, err
+	}
+
+	from := *pack.ExpireAt
+	to := from.AddDate(0, 0, args.Days)
+	entries = append(entries, StoragePackRenewEntry{
+		PaymentID: args.PaymentID,
+		Days:      args.Days,
+		From:      from,
+		To:        to,
+		At:        now,
+	})
+	encoded, err := encodeStoragePackRenewLog(entries)
+	if err != nil {
+		return nil, err
+	}
+
+	query, queryArgs := txClient.rebind(
+		`UPDATE storage_packs SET expire_at = ?, renew_log = ? WHERE id = ?`, to, encoded, pack.ID)
+	var res sql.Result
+	if err := txClient.client.Driver().Exec(txCtx, query, queryArgs, &res); err != nil {
+		return nil, fmt.Errorf("failed to renew storage pack: %w", err)
+	}
+
+	if err := Commit(tx); err != nil {
+		return nil, fmt.Errorf("failed to commit storage pack renewal: %w", err)
+	}
+
+	pack.ExpireAt = &to
+	if encoded == nil {
+		pack.RenewLog = ""
+	} else {
+		pack.RenewLog = encoded.(string)
+	}
+	return pack, nil
+}
+
+// RenewStoragePackRollback undoes one renewal segment: it subtracts the days
+// that segment granted and removes it from renew_log, so the same order can
+// never be rolled back twice.
+//
+// When the subtraction pushes expire_at into the past the pack simply lapses,
+// which mirrors RefundGroupDays: a refund only has to return the money, it is
+// not required to keep the entitlement alive.
+func (c *vasClient) RenewStoragePackRollback(ctx context.Context, packID int, paymentID int) error {
+	if packID <= 0 || paymentID <= 0 {
+		return fmt.Errorf("invalid storage pack renewal")
+	}
+
+	txClient, tx, txCtx, err := WithTx(ctx, c)
+	if err != nil {
+		return fmt.Errorf("failed to start storage pack renewal rollback: %w", err)
+	}
+	defer func() {
+		_ = Rollback(tx)
+	}()
+
+	pack, err := txClient.lockStoragePackForRenew(txCtx, packID)
+	if err != nil {
+		return err
+	}
+
+	entries, err := parseStoragePackRenewLog(pack.RenewLog)
+	if err != nil {
+		return err
+	}
+
+	idx := -1
+	for i := range entries {
+		if entries[i].PaymentID == paymentID {
+			idx = i
+			break
+		}
+	}
+	if idx < 0 {
+		return ErrStoragePackRenewNotFound
+	}
+
+	days := entries[idx].Days
+	remaining := make([]StoragePackRenewEntry, 0, len(entries)-1)
+	remaining = append(remaining, entries[:idx]...)
+	remaining = append(remaining, entries[idx+1:]...)
+	encoded, err := encodeStoragePackRenewLog(remaining)
+	if err != nil {
+		return err
+	}
+
+	// RenewStoragePack refuses packs without an expiry, so a renewed pack always
+	// has one. Refuse to write NULL here anyway: turning a hand-edited pack into
+	// a permanent one would gift the user far more than the refund takes back.
+	if pack.ExpireAt == nil {
+		return fmt.Errorf("storage pack %d has no expiry to roll back", pack.ID)
+	}
+	newExpire := pack.ExpireAt.AddDate(0, 0, -days)
+
+	query, queryArgs := txClient.rebind(
+		`UPDATE storage_packs SET expire_at = ?, renew_log = ? WHERE id = ?`, newExpire, encoded, pack.ID)
+	var res sql.Result
+	if err := txClient.client.Driver().Exec(txCtx, query, queryArgs, &res); err != nil {
+		return fmt.Errorf("failed to roll back storage pack renewal: %w", err)
+	}
+
+	if err := Commit(tx); err != nil {
+		return fmt.Errorf("failed to commit storage pack renewal rollback: %w", err)
+	}
+
+	return nil
 }
 
 func (c *vasClient) CreatePayment(ctx context.Context, args *PaymentCreateArgs) (*Payment, error) {

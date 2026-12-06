@@ -143,6 +143,16 @@ type RefundOrderView struct {
 	PromotionConfirmExpires *time.Time `json:"promotion_confirm_expires,omitempty"`
 }
 
+// reasonGroupSwitched marks an order the buyer gave up by switching groups.
+// Submitting and approving both compare against it, so the wording lives here.
+const reasonGroupSwitched = "the buyer has already switched to another group, this order's days cannot be revoked"
+
+// reasonSpecSwitched marks an order the buyer gave up by buying a different
+// spec of the same group. The switch_sku path resets group_expires just like a
+// group switch, so the days this order granted are gone even though group_users
+// never changed — comparing group ids alone cannot see it.
+const reasonSpecSwitched = "the buyer has already switched to another spec of this group, this order's days cannot be revoked"
+
 // fail converts an AppError into an API response.
 func fail(err serializer.AppError) serializer.Response {
 	return serializer.Response{Code: err.Code, Msg: err.Msg}
@@ -187,8 +197,13 @@ func paymentView(p *inventory.Payment) map[string]any {
 }
 
 // estimate computes the refund preview for one order. Storage orders look up
-// the expiry recorded on the pack the order created; membership orders use the
-// user's current group expiry.
+// the expiry recorded on the pack the order created, or — for a renewal order,
+// which creates no pack — the end of the term it bought; membership orders use
+// the user's current group expiry.
+//
+// A membership order is reported ineligible once the buyer has switched groups,
+// because that switch overwrote group_expires and destroyed the days the order
+// granted — nothing is left for a refund to reclaim.
 func estimate(c *gin.Context, cfg *setting.RefundSetting, p *inventory.Payment, userID int, now time.Time) *RefundCalculation {
 	provider := ProviderID(p)
 	feePercent, feeFixed := FeeForChannel(cfg, provider)
@@ -198,8 +213,46 @@ func estimate(c *gin.Context, cfg *setting.RefundSetting, p *inventory.Payment, 
 	vas := dependency.FromContext(c).VASClient()
 	switch p.ProductType {
 	case productTypeGroup:
-		_, groupExpire, err := vas.GetUserGroupExpiry(c, userID)
+		currentGroup, groupExpire, currentSKU, err := vas.GetUserGroupExpiry(c, userID)
 		if err == nil {
+			// Switching groups overwrites group_expires with the new term, so the
+			// days this order granted no longer exist in the database and cannot be
+			// revoked on refund. Refusing here keeps the buyer from getting the
+			// money back while keeping the new group's service.
+			//
+			// GetUserGroupExpiry reports group id 0 when the user has no group at
+			// all; that is not a switch, so only compare when both sides are known.
+			if granted := EntitlementGroupID(p); granted > 0 && currentGroup > 0 && currentGroup != granted {
+				return &RefundCalculation{
+					Paid:       p.PriceUnit,
+					TotalDays:  totalDays,
+					BaseAmount: p.PriceUnit,
+					Mode:       cfg.CalcMode,
+					Eligible:   false,
+					Reason:     reasonGroupSwitched,
+				}
+			}
+			// Same group, different spec is the same loss as a group switch: the
+			// switch_sku path in applyGroupProduct resets group_expires to the new
+			// spec's term, so the days bought here were overwritten while group_users
+			// never moved and the id comparison above stays silent. Revoking then
+			// would subtract this order's days from the *new* spec's term, charging
+			// the buyer for a term they never used.
+			//
+			// Only an explicit difference counts. "" means the snapshot predates SKU
+			// tracking (orders written before props.sku_id existed) or the user's
+			// group_sku was never recorded, and treating that as a mismatch would
+			// refuse every legacy order outright.
+			if granted := EntitlementSKU(p); granted != "" && currentSKU != "" && granted != currentSKU {
+				return &RefundCalculation{
+					Paid:       p.PriceUnit,
+					TotalDays:  totalDays,
+					BaseAmount: p.PriceUnit,
+					Mode:       cfg.CalcMode,
+					Eligible:   false,
+					Reason:     reasonSpecSwitched,
+				}
+			}
 			expire = groupExpire
 		}
 	case productTypeStorage:
@@ -208,7 +261,24 @@ func estimate(c *gin.Context, cfg *setting.RefundSetting, p *inventory.Payment, 
 			for _, pack := range packs {
 				if pack.PaymentID != nil && *pack.PaymentID == p.ID && pack.ExpireAt != nil {
 					expire = pack.ExpireAt
-					break
+				}
+				// A renewal order owns no pack of its own: it only pushed an
+				// existing pack's expiry forward and recorded the term it bought
+				// in renew_log. Without this the order looks like it has no
+				// entitlement at all, and every prorated refund of a renewal is
+				// rejected as "entitlement expiry not found" even though
+				// revokeEntitlement is ready to roll the segment back.
+				//
+				// The segment end is the right expiry to report: the days this
+				// order granted end there, even if later renewals pushed the
+				// pack further out.
+				if entries, parseErr := pack.RenewEntries(); parseErr == nil {
+					for _, entry := range entries {
+						if entry.PaymentID == p.ID {
+							term := entry.To
+							expire = &term
+						}
+					}
 				}
 			}
 		}
@@ -798,6 +868,16 @@ func (s *AdminResolveRefundService) Resolve(c *gin.Context) serializer.Response 
 		if confirm, confirmErr := dep.VASClient().GetPromotionOrderConfirmByOrder(c, payment.ID); confirmErr == nil && confirm.ConfirmedAt != nil {
 			return serviceError(ErrOrderNotRefundable, "This referred order is confirmed and can no longer be refunded")
 		}
+		// Re-check the group switch for the same reason: the buyer may have
+		// switched groups after submitting, which wipes the days this order
+		// granted. Approving then would pay out a refund nothing can claw back.
+		// A same-group spec switch is checked by the same estimate call — it
+		// resets group_expires too, only without changing the group id.
+		if calc := estimate(c, cfg, payment, owner.ID, now); !calc.Eligible && calc.Reason == reasonGroupSwitched {
+			return serviceError(ErrOrderNotRefundable, "This order can no longer be refunded: the buyer switched to another group")
+		} else if !calc.Eligible && calc.Reason == reasonSpecSwitched {
+			return serviceError(ErrOrderNotRefundable, "This order can no longer be refunded: the buyer switched to another spec of the same group")
+		}
 		amount := req.Amount
 		if s.Amount != nil && *s.Amount >= 0 {
 			amount = *s.Amount
@@ -960,6 +1040,29 @@ func revokeEntitlement(c *gin.Context, dep dependency.Dep, cfg *setting.RefundSe
 		packs, err := dep.VASClient().ListStoragePacks(c, owner.ID)
 		if err != nil {
 			return "", err
+		}
+		// A renewal order owns no pack of its own: it only pushed an existing
+		// pack's expiry forward and left a segment in renew_log. Look for that
+		// segment first, otherwise the loop below would report "no pack found"
+		// and the buyer would keep the extra days for free.
+		for _, pack := range packs {
+			entries, err := pack.RenewEntries()
+			if err != nil {
+				return "", err
+			}
+			for _, entry := range entries {
+				if entry.PaymentID != payment.ID {
+					continue
+				}
+				if err := dep.VASClient().RenewStoragePackRollback(c, pack.ID, payment.ID); err != nil {
+					if errors.Is(err, inventory.ErrStoragePackRenewNotFound) {
+						// Another refund already rolled this segment back.
+						return fmt.Sprintf("skipped: renewal of storage pack %d was already reverted", pack.ID), nil
+					}
+					return "", err
+				}
+				return fmt.Sprintf("applied: storage pack %d shortened by %d days", pack.ID, entry.Days), nil
+			}
 		}
 		for _, pack := range packs {
 			if pack.PaymentID != nil && *pack.PaymentID == payment.ID {

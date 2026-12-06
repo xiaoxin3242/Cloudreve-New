@@ -465,7 +465,7 @@ func (c *vasClient) CountRefundQRCodes(ctx context.Context, userID int) (int, er
 
 func (c *vasClient) GetStoragePackByID(ctx context.Context, id int) (*StoragePack, error) {
 	query, args := c.rebind(
-		`SELECT id, name, active_since, expire_at, size, user_storage_packs, payment_id
+		`SELECT id, name, active_since, expire_at, size, user_storage_packs, payment_id, sku_id, renew_log
 		 FROM storage_packs WHERE id = ?`, id)
 	rows := new(entsql.Rows)
 	if err := c.client.Driver().Query(ctx, query, args, rows); err != nil {
@@ -475,33 +475,7 @@ func (c *vasClient) GetStoragePackByID(ctx context.Context, id int) (*StoragePac
 	if !rows.Next() {
 		return nil, ErrStoragePackNotFound
 	}
-	var (
-		p      StoragePack
-		userID sql.NullInt64
-		payID  sql.NullInt64
-		expire sql.NullTime
-		active sql.NullTime
-	)
-	if err := rows.Scan(&p.ID, &p.Name, &active, &expire, &p.Size, &userID, &payID); err != nil {
-		return nil, err
-	}
-	if active.Valid {
-		t := active.Time
-		p.ActiveSince = &t
-	}
-	if expire.Valid {
-		t := expire.Time
-		p.ExpireAt = &t
-	}
-	if userID.Valid {
-		v := int(userID.Int64)
-		p.UserID = &v
-	}
-	if payID.Valid {
-		v := int(payID.Int64)
-		p.PaymentID = &v
-	}
-	return &p, nil
+	return scanStoragePack(rows)
 }
 
 func (c *vasClient) DeleteStoragePackByID(ctx context.Context, id int) error {
@@ -516,8 +490,6 @@ func (c *vasClient) DeleteStoragePackByID(ctx context.Context, id int) error {
 // RefundGroupDays subtracts days the order contributed from the user's group
 // expiry. When the expiry lapses the user falls back to the previous group,
 // mirroring the semantics of the natural expiry job.
-// RefundGroupDays subtracts days the order contributed from the user's group
-// expiry.
 //
 // The returned RevokeOutcome tells the caller what actually happened. Every
 // early exit used to return a bare nil, so "nothing to revoke" was
@@ -626,27 +598,36 @@ func (c *vasClient) ListActiveRefundIDsByUser(ctx context.Context, userID int) (
 	return res, rows.Err()
 }
 
-func (c *vasClient) GetUserGroupExpiry(ctx context.Context, userID int) (int, *time.Time, error) {
+// GetUserGroupExpiry reports the user's current group, its expiry and the SKU
+// that term was bought under.
+//
+// The SKU is returned alongside the group because "same group, different spec"
+// overwrites group_expires exactly like a group switch does, so callers that
+// need to know whether a term is still intact must compare both. It is "" for
+// users whose term predates SKU tracking, which callers must read as "unknown"
+// rather than as a mismatch.
+func (c *vasClient) GetUserGroupExpiry(ctx context.Context, userID int) (int, *time.Time, string, error) {
 	query, args := c.rebind(
-		`SELECT group_users, group_expires FROM users WHERE id = ?`, userID)
+		`SELECT group_users, group_expires, group_sku FROM users WHERE id = ?`, userID)
 	rows := new(entsql.Rows)
 	if err := c.client.Driver().Query(ctx, query, args, rows); err != nil {
-		return 0, nil, fmt.Errorf("failed to query user group: %w", err)
+		return 0, nil, "", fmt.Errorf("failed to query user group: %w", err)
 	}
 	defer rows.Close()
 	if !rows.Next() {
-		return 0, nil, ErrPaymentNotFound
+		return 0, nil, "", ErrPaymentNotFound
 	}
 	var (
 		groupID int
 		expire  sql.NullTime
+		sku     sql.NullString
 	)
-	if err := rows.Scan(&groupID, &expire); err != nil {
-		return 0, nil, err
+	if err := rows.Scan(&groupID, &expire, &sku); err != nil {
+		return 0, nil, "", err
 	}
 	if !expire.Valid {
-		return groupID, nil, nil
+		return groupID, nil, sku.String, nil
 	}
 	t := expire.Time
-	return groupID, &t, nil
+	return groupID, &t, sku.String, nil
 }

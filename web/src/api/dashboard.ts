@@ -554,11 +554,27 @@ export interface StoragePack {
   size: number;
   active_since?: string;
   expire_at?: string;
+  /** Spec the pack was bought from; only a same-SKU pack can be renewed. */
+  sku_id?: string;
+  /** Whole days until expire_at, floored at zero. 0 for a permanent pack. */
+  remain_days?: number;
 }
 
 export interface ListStoragePackResponse {
   packs: StoragePack[];
   total: number;
+}
+
+/**
+ * What the shop needs to know about the buyer's current membership. `sku` is
+ * empty when the subscription predates the group_sku column (or was granted by
+ * a gift code), which means "cannot compare" — the shop treats that as a plain
+ * renewal so the buyer is never asked to give up something it cannot identify.
+ */
+export interface MembershipSnapshot {
+  groupID?: number;
+  sku?: string;
+  expiresAt?: string;
 }
 
 export interface PurchaseShareResponse {
@@ -585,6 +601,21 @@ export interface CreatePaymentService {
   language?: string;
   use_points?: boolean;
   payment_method?: string;
+  /**
+   * Storage only: "renew" extends the pack named by pack_id. Only that literal
+   * is accepted — the server rejects any other value, so "stack a new pack" is
+   * expressed by omitting both fields rather than by sending a "new" marker.
+   * A renewal always covers exactly one pack so a refund of the order can be
+   * reversed precisely.
+   */
+  pack_mode?: "renew";
+  pack_id?: number;
+  /**
+   * Acknowledges giving up the remaining days of an active membership that is
+   * not the same subscription (a different group, or the same group with a
+   * different spec). The server refuses such an order without this flag.
+   */
+  confirm_switch?: boolean;
   product?: {
     type: ProductType;
     sku_id?: string;

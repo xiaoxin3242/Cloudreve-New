@@ -153,7 +153,8 @@ type (
 		Name      string
 		Size      int64
 		ExpireAt  time.Time
-		PaymentID *int // Set when the pack is purchased via an order, so refunds can revoke it.
+		PaymentID *int   // Set when the pack is purchased via an order, so refunds can revoke it.
+		SKUID     string // The SKU the pack was purchased from; empty for gift/admin grants.
 	}
 )
 

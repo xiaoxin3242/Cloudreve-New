@@ -224,34 +224,62 @@ func rebindMembershipSQL(dialect, query string, args ...any) (string, []any) {
 	return builder.String(), args
 }
 
-func getUserMembershipExpiry(c context.Context, dep dependency.Dep, userID int) (*time.Time, error) {
+// membershipState is the user's current membership as needed by the shop UI to
+// tell a renewal from a switch: the group id, the expiry and the spec the
+// subscription was bought from.
+//
+// SKU is empty for subscriptions bought before group_sku existed and for
+// gift-code grants; the shop UI treats that as "cannot compare" and falls back
+// to the plain renewal flow.
+type membershipState struct {
+	Expiry  *time.Time
+	GroupID int
+	SKU     string
+}
+
+// getUserMembershipState loads group_expires together with group_users and
+// group_sku. Both extra columns are bare SQL columns (group_sku is not in the
+// ent schema at all), so this stays hand-written SQL.
+func getUserMembershipState(c context.Context, dep dependency.Dep, userID int) (*membershipState, error) {
+	state := &membershipState{}
 	client := dep.DBClient()
 	if client == nil || client.Driver() == nil {
-		return nil, nil
+		return state, nil
 	}
 	drv := client.Driver()
 	query, args := rebindMembershipSQL(drv.Dialect(),
-		"SELECT group_expires FROM users WHERE id = ? AND deleted_at IS NULL LIMIT 1", userID)
+		"SELECT group_expires, group_users, group_sku FROM users WHERE id = ? AND deleted_at IS NULL LIMIT 1", userID)
 	rows := new(entsql.Rows)
 	if err := drv.Query(c, query, args, rows); err != nil {
 		return nil, serializer.NewError(serializer.CodeDBError, "Failed to load membership expiry", err)
 	}
 	defer rows.Close()
 	if !rows.Next() {
-		return nil, nil
+		return state, nil
 	}
-	var raw any
-	if err := rows.Scan(&raw); err != nil {
+	var (
+		raw     any
+		groupID sql.NullInt64
+		sku     sql.NullString
+	)
+	if err := rows.Scan(&raw, &groupID, &sku); err != nil {
 		return nil, serializer.NewError(serializer.CodeDBError, "Failed to read membership expiry", err)
 	}
+	if groupID.Valid {
+		state.GroupID = int(groupID.Int64)
+	}
+	if sku.Valid {
+		state.SKU = sku.String
+	}
 	if raw == nil {
-		return nil, nil
+		return state, nil
 	}
 	expiry, err := parseMembershipExpiry(raw)
 	if err != nil {
-		return nil, nil
+		return state, nil
 	}
-	return &expiry, nil
+	state.Expiry = &expiry
+	return state, nil
 }
 
 func parseMembershipExpiry(value any) (time.Time, error) {
@@ -309,10 +337,11 @@ func GetUserSettings(c *gin.Context) (*UserSettings, error) {
 		return nil, serializer.NewError(serializer.CodeDBError, "Failed to get user OAuth grants", err)
 	}
 
-	expiry, err := getUserMembershipExpiry(c, dep, u.ID)
+	membership, err := getUserMembershipState(c, dep, u.ID)
 	if err != nil {
 		return nil, err
 	}
+	expiry := membership.Expiry
 	identities, err := dep.ExternalIdentityClient().ListByUser(c, u.ID)
 	if err != nil {
 		return nil, serializer.NewError(serializer.CodeDBError, "Failed to get linked identities", err)
@@ -343,16 +372,23 @@ func GetUserSettings(c *gin.Context) (*UserSettings, error) {
 		})
 	}
 	settings := BuildUserSettings(u, passkeys, dep.UAParser(), grants, expiry, openIDs)
+	settings.GroupUsers = membership.GroupID
+	settings.GroupSKU = membership.SKU
 	settings.LoginActivity = BuildLoginActivities(loginLogs.Logs, dep.UAParser())
 	if credit, creditErr := dep.VASClient().Credit(c, u.ID); creditErr == nil {
 		settings.Credit = credit
 	}
 	if packs, packErr := dep.VASClient().ListStoragePacks(c, u.ID); packErr == nil {
 		settings.StoragePacks = make([]StoragePack, 0, len(packs))
+		now := time.Now()
 		for _, pack := range packs {
 			expireAt := pack.ExpireAt
 			if expireAt != nil && expireAt.IsZero() {
 				expireAt = nil
+			}
+			remainDays := 0
+			if expireAt != nil && expireAt.After(now) {
+				remainDays = int(expireAt.Sub(now) / (24 * time.Hour))
 			}
 			settings.StoragePacks = append(settings.StoragePacks, StoragePack{
 				ID:          pack.ID,
@@ -360,6 +396,8 @@ func GetUserSettings(c *gin.Context) (*UserSettings, error) {
 				Size:        pack.Size,
 				ActiveSince: pack.ActiveSince,
 				ExpireAt:    expireAt,
+				SKUID:       pack.SKUID,
+				RemainDays:  remainDays,
 			})
 		}
 	}
