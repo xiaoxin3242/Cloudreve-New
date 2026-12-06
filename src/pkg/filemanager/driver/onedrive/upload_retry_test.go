@@ -3,10 +3,13 @@ package onedrive
 import (
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/cloudreve/Cloudreve/v4/pkg/filemanager/chunk/backoff"
+	"github.com/cloudreve/Cloudreve/v4/pkg/filemanager/fs"
 )
 
 // TestRespErrorIsTransient pins down which Graph failures are worth a retry.
@@ -103,4 +106,35 @@ func TestIsTransientUploadError(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestIsNilSeeker pins the check that decides whether an upload body can be
+// replayed. fs.UploadRequest always implements Seek, so a bare type assertion
+// to io.Seeker succeeds even when its internal Seeker is nil; without this
+// extra check the extraction path (which opens a sequential stream out of the
+// archive and never sets Seeker) was treated as replayable, Seek(0) returned
+// "no seeker", and the retry was abandoned on the very first transient error.
+func TestIsNilSeeker(t *testing.T) {
+	t.Run("upload request without seeker", func(t *testing.T) {
+		req := &fs.UploadRequest{File: io.NopCloser(strings.NewReader("data"))}
+		if !isNilSeeker(req) {
+			t.Fatal("UploadRequest without Seeker must be reported as non-replayable")
+		}
+	})
+
+	t.Run("upload request with seeker", func(t *testing.T) {
+		req := &fs.UploadRequest{
+			File:   io.NopCloser(strings.NewReader("data")),
+			Seeker: strings.NewReader("data"),
+		}
+		if isNilSeeker(req) {
+			t.Fatal("UploadRequest with a Seeker must be reported as replayable")
+		}
+	})
+
+	t.Run("plain reader", func(t *testing.T) {
+		if isNilSeeker(strings.NewReader("data")) {
+			t.Fatal("a plain non-UploadRequest body must not be flagged")
+		}
+	})
 }

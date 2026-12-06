@@ -9,6 +9,7 @@ import (
 
 	"github.com/cloudreve/Cloudreve/v4/application/dependency"
 	"github.com/cloudreve/Cloudreve/v4/pkg/cluster"
+	"github.com/cloudreve/Cloudreve/v4/pkg/conf"
 	"github.com/cloudreve/Cloudreve/v4/pkg/filemanager/fs"
 	"github.com/cloudreve/Cloudreve/v4/pkg/serializer"
 	"github.com/cloudreve/Cloudreve/v4/service/diagnostics"
@@ -75,9 +76,15 @@ func reportExtractUploadFailure(ctx context.Context, dep dependency.Dep, node cl
 	detail := extractFailureDetail(archiveName, entryName, entrySize, targetPath, userID, taskID, err)
 
 	// A slave process does not start the diagnostics collector, so
-	// diagnostics.Report() is a no-op there. SlaveExtractArchiveTask already
-	// holds the master node handle, so forward explicitly.
-	if node != nil && !node.IsMaster() {
+	// diagnostics.Report() is a no-op there and the entry would be lost.
+	//
+	// The branch must be chosen by the process mode, NOT by node.IsMaster():
+	// SlaveExtractArchiveTask obtains its node handle from NodePool.Get(),
+	// which returns the *master* node (that handle is exactly how the slave
+	// talks back to the master), so IsMaster() is true inside a slave process
+	// as well. Testing it here silently routed every slave failure to the
+	// no-op local collector, which is why /admin/diagnostics stayed empty.
+	if node != nil && dep.ConfigProvider().System().Mode == conf.SlaveMode {
 		forwardExtractFailure(ctx, dep, node, &fs.StatelessLogService{
 			Source:  extractSource,
 			Level:   level,

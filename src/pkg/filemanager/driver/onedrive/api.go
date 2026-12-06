@@ -1,6 +1,7 @@
 package onedrive
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -343,11 +344,55 @@ func (client *client) SimpleUpload(ctx context.Context, dst string, body io.Read
 		Sleep: chunkRetrySleep,
 	}
 
+	// 解压任务交上来的 body 是压缩包内的顺序流（archives.FileInfo.Open 返回的
+	// fileInArchive），物理上无法回退：它既不是 io.Seeker，fs.UploadRequest 的
+	// Seeker 字段也没被赋值。若不做处理，下面的重试在解压路径上永远不会生效——
+	// Seek(0) 会直接返回 "no seeker"，重试立刻放弃，Graph 一次瞬时 500 就足以
+	// 让整个压缩包解压中断。
+	//
+	// 简单上传只处理 SmallFileSize（4MB）以内的文件，因此在这里把 payload 一次性
+	// 缓冲到内存即可，代价可控，换来的是每一次尝试都能完整重放。
+	var (
+		buffered []byte
+		seeker   io.Seeker
+		err      error
+	)
+	if s, ok := body.(io.Seeker); ok && !isNilSeeker(body) {
+		seeker = s
+	} else {
+		// 多读一个字节用于发现长度不一致。绝不能在这里静默截断：Content-Length
+		// 与实际正文不符会让 Graph 存下截断的内容，而调用方以为上传成功，
+		// 最终表现为"解压出来的文件不完整"这种最难排查的症状。
+		buffered, err = io.ReadAll(io.LimitReader(body, size+1))
+		if err != nil {
+			return nil, fmt.Errorf("failed to buffer upload payload for %q: %w", dst, err)
+		}
+		if int64(len(buffered)) > size {
+			return nil, fmt.Errorf("upload payload for %q is larger than the declared size %d", dst, size)
+		}
+	}
+
+	contentLength := int64(size)
+	if buffered != nil {
+		// 以实际读到的长度为准：调用方给的 size 来自压缩包元数据，个别情况下
+		// 与实际解出的字节数不一致，用错的值会让 Content-Length 与实际正文不符。
+		contentLength = int64(len(buffered))
+	}
+
 	for {
-		res, err := client.request(ctx, "PUT", requestURL, body, request.WithContentLength(int64(size)),
+		attemptBody := body
+		if buffered != nil {
+			attemptBody = bytes.NewReader(buffered)
+		} else if seeker != nil {
+			if _, seekErr := seeker.Seek(0, io.SeekStart); seekErr != nil {
+				return nil, fmt.Errorf("failed to rewind upload payload for %q: %w", dst, seekErr)
+			}
+		}
+
+		res, reqErr := client.request(ctx, "PUT", requestURL, attemptBody, request.WithContentLength(contentLength),
 			request.WithTimeout(0),
 		)
-		if err == nil {
+		if reqErr == nil {
 			var (
 				decodeErr error
 				uploadRes UploadResult
@@ -363,22 +408,27 @@ func (client *client) SimpleUpload(ctx context.Context, dst string, body io.Read
 		// Only transient failures (throttling, 5xx) are worth another attempt. A
 		// permanent rejection such as a conflict or an invalid path would fail
 		// the same way every time, so surface it immediately.
-		if !isTransientUploadError(err) {
-			return nil, err
+		if !isTransientUploadError(reqErr) {
+			return nil, reqErr
 		}
 
-		seeker, ok := body.(io.Seeker)
-		if !ok || !bo.Next(err) {
-			return nil, err
+		if !bo.Next(reqErr) {
+			return nil, reqErr
 		}
 
-		if _, seekErr := seeker.Seek(0, io.SeekStart); seekErr != nil {
-			client.l.Warning("Failed to rewind file body for upload retry, giving up: %s", seekErr)
-			return nil, err
-		}
-
-		client.l.Warning("Retrying OneDrive simple upload of %q, last error: %s", dst, err)
+		client.l.Warning("Retrying OneDrive simple upload of %q, last error: %s", dst, reqErr)
 	}
+}
+
+// isNilSeeker reports whether v holds a non-nil interface wrapping a nil
+// underlying value. fs.UploadRequest always implements Seek, so a plain type
+// assertion succeeds even when its internal Seeker is nil; calling Seek on such
+// a value returns "no seeker" instead of rewinding anything.
+func isNilSeeker(v any) bool {
+	if r, ok := v.(*fs.UploadRequest); ok {
+		return !r.Seekable()
+	}
+	return false
 }
 
 // isTransientUploadError reports whether err is a failure that may succeed on a
