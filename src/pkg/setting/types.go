@@ -238,6 +238,12 @@ type MCPEndpointConfig struct {
 type DavEndpointConfig struct {
 	DefaultEnabled bool
 	Redirect       string
+	// SiteHost is the bare hostname (no scheme, no port) of the main-site
+	// address. The guard enforces this switch ONLY for requests arriving on
+	// this host: gateway node or acceleration domains that terminate on the
+	// same process must keep serving WebDAV, otherwise a node domain routed
+	// back to the master 302s onto itself forever (ERR_TOO_MANY_REDIRECTS).
+	SiteHost string
 }
 
 type LegalDocuments struct {

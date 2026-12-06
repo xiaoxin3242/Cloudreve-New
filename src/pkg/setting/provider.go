@@ -2024,9 +2024,12 @@ func (s *settingProvider) MCPEndpoint(ctx context.Context) *MCPEndpointConfig {
 }
 
 func (s *settingProvider) DavEndpoint(ctx context.Context) *DavEndpointConfig {
+	// Hostname(), not Host: the request side carries no reliable port either
+	// (nginx may strip 443), so the comparison is hostname-scoped on purpose.
 	return &DavEndpointConfig{
 		DefaultEnabled: s.getBoolean(ctx, "dav_endpoint_default_enabled", true),
 		Redirect:       s.getString(ctx, "dav_endpoint_redirect", ""),
+		SiteHost:       s.SiteURL(ctx).Hostname(),
 	}
 }
 

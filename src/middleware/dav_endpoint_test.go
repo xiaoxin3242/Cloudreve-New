@@ -51,9 +51,59 @@ func TestDavEndpointGuard(t *testing.T) {
 
 	t.Run("disabled without redirect fails closed with 403", func(t *testing.T) {
 		served := false
-		r := davTestRouter(&fakeDavSettings{cfg: &setting.DavEndpointConfig{DefaultEnabled: false}}, &served)
+		r := davTestRouter(&fakeDavSettings{cfg: &setting.DavEndpointConfig{
+			DefaultEnabled: false,
+			SiteHost:       "www.example.com",
+		}}, &served)
+		w := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodGet, "/dav/foo", nil)
+		req.Host = "www.example.com"
+		r.ServeHTTP(w, req)
+		assert.False(t, served)
+		assert.Equal(t, http.StatusForbidden, w.Code)
+	})
+
+	t.Run("non-site hosts are exempt even when disabled (redirect loop guard)", func(t *testing.T) {
+		// Regression: a gateway node domain reverse-proxied back to the master
+		// must keep serving WebDAV, otherwise the 302 points at the node which
+		// lands back here and browsers die with ERR_TOO_MANY_REDIRECTS.
+		served := false
+		r := davTestRouter(&fakeDavSettings{cfg: &setting.DavEndpointConfig{
+			DefaultEnabled: false,
+			Redirect:       "https://webdav-ca.example.com",
+			SiteHost:       "www.example.com",
+		}}, &served)
+		w := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodGet, "/dav/foo", nil)
+		req.Host = "webdav-ca.example.com"
+		r.ServeHTTP(w, req)
+		assert.True(t, served)
+		assert.Equal(t, http.StatusOK, w.Code)
+	})
+
+	t.Run("empty site host fails open into serving", func(t *testing.T) {
+		// A broken siteURL must not lock every WebDAV host out.
+		served := false
+		r := davTestRouter(&fakeDavSettings{cfg: &setting.DavEndpointConfig{
+			DefaultEnabled: false,
+			Redirect:       "https://node.example.com",
+		}}, &served)
 		w := httptest.NewRecorder()
 		r.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/dav/foo", nil))
+		assert.True(t, served)
+		assert.Equal(t, http.StatusOK, w.Code)
+	})
+
+	t.Run("host comparison ignores ports and case", func(t *testing.T) {
+		served := false
+		r := davTestRouter(&fakeDavSettings{cfg: &setting.DavEndpointConfig{
+			DefaultEnabled: false,
+			SiteHost:       "www.example.com",
+		}}, &served)
+		w := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodGet, "/dav/foo", nil)
+		req.Host = "WWW.EXAMPLE.COM:443"
+		r.ServeHTTP(w, req)
 		assert.False(t, served)
 		assert.Equal(t, http.StatusForbidden, w.Code)
 	})
@@ -64,9 +114,12 @@ func TestDavEndpointGuard(t *testing.T) {
 		r := davTestRouter(&fakeDavSettings{cfg: &setting.DavEndpointConfig{
 			DefaultEnabled: false,
 			Redirect:       "https://node.example.com/dav/",
+			SiteHost:       "www.example.com",
 		}}, &served)
 		w := httptest.NewRecorder()
-		r.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/dav/QQ/Tencent%20Files/a.png?op=view", nil))
+		req := httptest.NewRequest(http.MethodGet, "/dav/QQ/Tencent%20Files/a.png?op=view", nil)
+		req.Host = "www.example.com"
+		r.ServeHTTP(w, req)
 		assert.False(t, served)
 		assert.Equal(t, http.StatusFound, w.Code)
 		assert.Equal(t, "https://node.example.com/dav/QQ/Tencent%20Files/a.png?op=view", w.Header().Get("Location"))
@@ -78,9 +131,11 @@ func TestDavEndpointGuard(t *testing.T) {
 		r := davTestRouter(&fakeDavSettings{cfg: &setting.DavEndpointConfig{
 			DefaultEnabled: false,
 			Redirect:       "https://node.example.com",
+			SiteHost:       "www.example.com",
 		}}, &served)
 		w := httptest.NewRecorder()
 		req := httptest.NewRequest("PROPFIND", "/dav/", nil)
+		req.Host = "www.example.com"
 		r.ServeHTTP(w, req)
 		assert.False(t, served)
 		assert.Equal(t, http.StatusFound, w.Code)
@@ -93,9 +148,12 @@ func TestDavEndpointGuard(t *testing.T) {
 			r := davTestRouter(&fakeDavSettings{cfg: &setting.DavEndpointConfig{
 				DefaultEnabled: false,
 				Redirect:       bad,
+				SiteHost:       "www.example.com",
 			}}, &served)
 			w := httptest.NewRecorder()
-			r.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/dav/foo", nil))
+			req := httptest.NewRequest(http.MethodGet, "/dav/foo", nil)
+			req.Host = "www.example.com"
+			r.ServeHTTP(w, req)
 			assert.False(t, served, bad)
 			assert.Equal(t, http.StatusForbidden, w.Code, bad)
 		}

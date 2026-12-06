@@ -196,6 +196,13 @@ const Settings = () => {
                     "cache_cleanup_enabled",
                     "static_cdn_enabled",
                     "static_cdn_domains",
+                    // MCP dedicated nodes and the main-site WebDAV endpoint
+                    // switch — without these keys the sections render empty
+                    // and previously saved values never load back.
+                    "mcp_endpoint_default_enabled",
+                    "mcp_endpoint_domains",
+                    "dav_endpoint_default_enabled",
+                    "dav_endpoint_redirect",
                   ]}
                 >
                   <SiteInformation />
